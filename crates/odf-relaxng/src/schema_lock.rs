@@ -8,27 +8,27 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::path::{Component, Path, PathBuf};
 
-/// 本 executable 固定的 schema lock revision。
+/// The schema lock revision pinned by this executable.
 pub const SCHEMA_LOCK_REVISION: &str = "2026-09-02.1";
-/// 本 executable 固定的 `schemas/schema-lock.json` SHA-256。
+/// The SHA-256 of `schemas/schema-lock.json` pinned by this executable.
 pub const SCHEMA_LOCK_SHA256: &str =
     "ff99441c133d76313ee76af2ac89f837e2a113a92c848d817c487c053f44a5e6";
 const RNG_NAMESPACE: &[u8] = b"http://relaxng.org/ns/structure/1.0";
 
-/// 不含底層 engine 型別的 schema asset identity。
+/// A schema asset identity that carries no underlying engine types.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaAssetIdentity {
-    /// Lock 中的穩定 asset ID。
+    /// The stable asset ID in the lock.
     pub asset_id: String,
-    /// ODF 版本。
+    /// The ODF version.
     pub odf_version: OdfVersion,
-    /// Schema 角色。
+    /// The schema role.
     pub role: SchemaRole,
-    /// Repository-relative schema path。
+    /// The repository-relative schema path.
     pub local_path: PathBuf,
-    /// 固定 bytes。
+    /// The pinned byte count.
     pub bytes: u64,
-    /// 固定 SHA-256。
+    /// The pinned SHA-256.
     pub sha256: String,
 }
 
@@ -38,7 +38,8 @@ struct SchemaAsset {
     includes: Vec<String>,
 }
 
-/// 已驗過 lock identity、六份 asset 與 routing 完整性的固定 catalog。
+/// A fixed catalog whose lock identity, six assets, and routing completeness
+/// have already been verified.
 #[derive(Debug, Clone)]
 pub struct SchemaCatalog {
     repository_root: PathBuf,
@@ -46,12 +47,13 @@ pub struct SchemaCatalog {
 }
 
 impl SchemaCatalog {
-    /// 從可信 repository root 的固定位置載入 catalog。
+    /// Loads the catalog from its fixed location under a trusted repository root.
     ///
     /// # Errors
     ///
-    /// Lock／asset 遺失、hash 不符、格式錯誤、路徑逃逸、routing 不完整或 schema reference 未登錄時
-    /// fail closed。
+    /// Fails closed when the lock or an asset is missing, a hash mismatches,
+    /// the format is invalid, a path escapes its root, routing is
+    /// incomplete, or a schema reference is not registered.
     pub fn load_from_repository_root(
         repository_root: impl AsRef<Path>,
     ) -> Result<Self, AdapterError> {
@@ -67,13 +69,13 @@ impl SchemaCatalog {
         })
     }
 
-    /// 回傳固定 lock revision。
+    /// Returns the pinned lock revision.
     #[must_use]
     pub const fn lock_revision(&self) -> &'static str {
         SCHEMA_LOCK_REVISION
     }
 
-    /// 回傳 `(version, role)` 對應的 asset identity。
+    /// Returns the asset identity for a `(version, role)` pair.
     #[must_use]
     pub fn asset(&self, version: OdfVersion, role: SchemaRole) -> Option<&SchemaAssetIdentity> {
         self.assets
@@ -81,11 +83,14 @@ impl SchemaCatalog {
             .map(|asset| &asset.identity)
     }
 
-    /// 重新讀取並重驗指定 asset；不快取未再次驗 hash 的 schema bytes。
+    /// Re-reads and re-verifies the given asset; schema bytes are never
+    /// cached without re-checking their hash.
     ///
     /// # Errors
     ///
-    /// Routing 遺失、檔案不是 regular file、bytes／hash 變動或 reference policy 不符時 fail closed。
+    /// Fails closed when routing is missing, the file is not a regular
+    /// file, the bytes or hash have changed, or the reference policy does
+    /// not hold.
     pub fn read_verified_asset(
         &self,
         version: OdfVersion,
@@ -338,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn 固定lock載入六份schema且routing完整() {
+    fn the_fixed_lock_loads_all_six_schemas_with_complete_routing() {
         let catalog = SchemaCatalog::load_from_repository_root(repository_root()).unwrap();
         assert_eq!(catalog.lock_revision(), SCHEMA_LOCK_REVISION);
         for version in OdfVersion::ALL.iter().copied() {
@@ -354,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn lock任一byte改變都failclosed() {
+    fn any_byte_change_in_the_lock_fails_closed() {
         let mut bytes = std::fs::read(repository_root().join("schemas/schema-lock.json")).unwrap();
         bytes.push(b' ');
         let error = parse_fixed_lock(&bytes).unwrap_err();
@@ -365,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn 遺失asset回穩定missing代碼() {
+    fn missing_asset_returns_the_stable_missing_code() {
         let asset = SchemaAsset {
             identity: SchemaAssetIdentity {
                 asset_id: "missing".to_owned(),
@@ -386,7 +391,7 @@ mod tests {
     }
 
     #[test]
-    fn 未登錄include不會被靜默接受() {
+    fn an_unregistered_include_is_never_silently_accepted() {
         let schema = br#"<grammar xmlns="http://relaxng.org/ns/structure/1.0">
           <include href="missing.rng"/>
         </grammar>"#;
@@ -410,7 +415,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_asset任一byte改變都failclosed() {
+    fn any_byte_change_in_a_schema_asset_fails_closed() {
         let catalog = SchemaCatalog::load_from_repository_root(repository_root()).unwrap();
         let identity = catalog
             .asset(OdfVersion::V1_2, SchemaRole::Manifest)
@@ -430,7 +435,7 @@ mod tests {
     }
 
     #[test]
-    fn schema路徑不可逃出固定root() {
+    fn a_schema_path_cannot_escape_the_pinned_root() {
         assert!(valid_relative_schema_path(Path::new(
             "schemas/odf/1.4/schema.rng"
         )));

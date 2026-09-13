@@ -1,28 +1,31 @@
 use serde::{Deserialize, Serialize};
 
-/// Adapter 支援的 ODF 版本白名單。
+/// The set of ODF versions this adapter accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum OdfVersion {
-    /// ODF 1.1（ADR-0090：跟進 odfvalidator，缺席之 `office:version` 亦路由至此）。
+    /// ODF 1.1. A document with no `office:version` attribute also routes here.
     #[serde(rename = "1.1")]
     V1_1,
-    /// ODF 1.2。
+    /// ODF 1.2.
     #[serde(rename = "1.2")]
     V1_2,
-    /// ODF 1.3。
+    /// ODF 1.3.
     #[serde(rename = "1.3")]
     V1_3,
-    /// ODF 1.4。
+    /// ODF 1.4.
     #[serde(rename = "1.4")]
     V1_4,
 }
 
 impl OdfVersion {
-    /// 受理版本全集（ADR-0090 §2.2：版本字串的唯一手寫處是本 enum 的 serde rename，
-    /// 本常數是其枚舉器；其餘表面由此導出或以測試綁定）。以下方測試與 enum 文本封閉。
+    /// The full set of accepted versions. The version strings are hand-written
+    /// exactly once, in this enum's serde renames; this constant enumerates
+    /// them, and the rest of the surface is derived from it or pinned by
+    /// tests. The test below checks this constant closed against the enum's
+    /// own source text.
     pub const ALL: &'static [Self] = &[Self::V1_1, Self::V1_2, Self::V1_3, Self::V1_4];
 
-    /// 回傳 lock 使用的版本字串。
+    /// Returns the version string used by the lock.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -34,18 +37,18 @@ impl OdfVersion {
     }
 }
 
-/// ODF schema 在 validation pipeline 中的角色。
+/// The role an ODF schema plays in the validation pipeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SchemaRole {
-    /// `content.xml`、`styles.xml`、`meta.xml` 與 `settings.xml` 使用的主 schema。
+    /// The main schema used by `content.xml`, `styles.xml`, `meta.xml`, and `settings.xml`.
     Document,
-    /// `META-INF/manifest.xml` 使用的 manifest schema。
+    /// The manifest schema used by `META-INF/manifest.xml`.
     Manifest,
 }
 
 impl SchemaRole {
-    /// 回傳 lock 使用的角色字串。
+    /// Returns the role string used by the lock.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -55,24 +58,24 @@ impl SchemaRole {
     }
 }
 
-/// Phase 3 首輪允許進入 RELAX NG adapter 的固定 XML part。
+/// The fixed set of XML parts accepted by the RELAX NG adapter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum XmlPart {
-    /// `content.xml`。
+    /// `content.xml`.
     Content,
-    /// `styles.xml`。
+    /// `styles.xml`.
     Styles,
-    /// `meta.xml`。
+    /// `meta.xml`.
     Meta,
-    /// `settings.xml`。
+    /// `settings.xml`.
     Settings,
-    /// `META-INF/manifest.xml`。
+    /// `META-INF/manifest.xml`.
     Manifest,
 }
 
 impl XmlPart {
-    /// 回傳 repository-independent ODF part name。
+    /// Returns the repository-independent ODF part name.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -84,7 +87,7 @@ impl XmlPart {
         }
     }
 
-    /// 回傳此 part 使用的 schema 角色。
+    /// Returns the schema role used by this part.
     #[must_use]
     pub const fn schema_role(self) -> SchemaRole {
         match self {
@@ -99,7 +102,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn 版本與角色序列化符合lock字串() {
+    fn version_and_role_serialize_to_lock_strings() {
         assert_eq!(
             serde_json::to_string(&OdfVersion::V1_3).unwrap(),
             r#""1.3""#
@@ -115,8 +118,6 @@ mod tests {
 
 #[cfg(test)]
 mod adr0090_prototype {
-    // 判準 4 之測試名由 ADR-0090 §4.4 以 grep 錨點指認，含大寫 ASCII，故不改名。
-    #![allow(non_snake_case)]
     use super::*;
     use std::collections::BTreeSet;
 
@@ -124,7 +125,7 @@ mod adr0090_prototype {
     /// strings equal ALL's `as_str` set, and each rename string deserialises to a variant with
     /// that `as_str`. Adding a variant without adding it to ALL turns this red.
     #[test]
-    fn adr0090_ALL與enum文本封閉() {
+    fn all_matches_enum_variants_and_round_trips() {
         const SRC: &str = include_str!("types.rs");
         let start = SRC.find("pub enum OdfVersion {").unwrap();
         let body = &SRC[start..];

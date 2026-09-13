@@ -1,24 +1,25 @@
 use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter};
 
-/// 對外穩定的診斷代碼；不得直接暴露底層 engine error enum。
+/// A stable, externally visible diagnostic code; the underlying engine's
+/// error enum must never be exposed directly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum DiagnosticCode {
-    /// XML 不是 well-formed 或 namespace 不合法。
+    /// The XML is not well-formed, or a namespace is invalid.
     OdfXmlMalformed,
-    /// 文件不符合選定的 RELAX NG schema。
+    /// The document does not conform to the selected RELAX NG schema.
     OdfSchemaInvalid,
-    /// lock 中缺少必要 schema。
+    /// A required schema is missing from the lock.
     OdfSchemaAssetMissing,
-    /// schema lock 或 asset bytes 與 executable 固定值不符。
+    /// The schema lock or asset bytes do not match the values pinned in the executable.
     OdfSchemaHashMismatch,
-    /// schema lock 格式、路徑、routing 或 include policy 不成立。
+    /// The schema lock's format, paths, routing, or include policy are invalid.
     OdfValidatorFailure,
 }
 
 impl DiagnosticCode {
-    /// 回傳 protocol 使用的固定大寫代碼。
+    /// Returns the fixed, uppercase code used by the protocol.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -31,40 +32,40 @@ impl DiagnosticCode {
     }
 }
 
-/// 診斷類別；排序順序也是公開穩定順序。
+/// A diagnostic category; the ordering is also the stable, public ordering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DiagnosticCategory {
-    /// XML parsing／namespace 層。
+    /// The XML parsing / namespace layer.
     Xml,
-    /// RELAX NG schema verdict 層。
+    /// The RELAX NG schema verdict layer.
     Schema,
-    /// Lock、asset 或 validator 執行失敗。
+    /// A lock, asset, or validator execution failure.
     ToolFailure,
 }
 
-/// 診斷嚴重度。
+/// A diagnostic's severity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
-    /// 文件或工具的硬錯誤。
+    /// A hard error in the document or tool.
     Error,
-    /// 不改變 verdict 的警告。
+    /// A warning that does not change the verdict.
     Warning,
 }
 
-/// 由固定 source bytes 重算的 1-based 位置。
+/// A 1-based position recomputed from the fixed source bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SourcePosition {
-    /// 1-based 行號。
+    /// 1-based line number.
     pub line: u32,
-    /// 1-based Unicode scalar 欄號。
+    /// 1-based Unicode scalar column number.
     pub column: u32,
 }
 
 impl SourcePosition {
-    /// 只有非零行列才能成為公開位置。
+    /// Only a non-zero line and column may become a public position.
     #[must_use]
     pub const fn new(line: u32, column: u32) -> Option<Self> {
         if line == 0 || column == 0 {
@@ -75,29 +76,30 @@ impl SourcePosition {
     }
 }
 
-/// Adapter 對上層公開的穩定 diagnostic；第三方 raw message 不在此契約內。
+/// The stable diagnostic the adapter exposes to higher layers; third-party
+/// raw messages are not part of this contract.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ValidationDiagnostic {
-    /// 穩定診斷代碼。
+    /// The stable diagnostic code.
     pub code: DiagnosticCode,
-    /// 嚴重度。
+    /// The severity.
     pub severity: Severity,
-    /// 分類層次。
+    /// The category.
     pub category: DiagnosticCategory,
-    /// Repository-independent ODF part name。
+    /// Repository-independent ODF part name.
     pub part: String,
-    /// 可可靠取得時的 1-based 行號。
+    /// The 1-based line number, when it can be reliably determined.
     pub line: Option<u32>,
-    /// 可可靠取得時的 1-based Unicode scalar 欄號。
+    /// The 1-based Unicode scalar column number, when it can be reliably determined.
     pub column: Option<u32>,
-    /// Lock 中的 schema asset ID。
+    /// The schema asset ID in the lock.
     pub schema_asset_id: Option<String>,
-    /// 固定 validator identity。
+    /// The fixed validator identity.
     pub validator: String,
-    /// 固定、資料最小化的短訊息。
+    /// A fixed, data-minimized short message.
     pub message: String,
-    /// 訊息中可結構化取得的元素或屬性 expanded name。
+    /// The element or attribute expanded name available in structured form from the message.
     pub subject: Option<String>,
 }
 
@@ -153,7 +155,8 @@ impl ValidationDiagnostic {
     }
 }
 
-/// Adapter fail-closed 錯誤；只顯示穩定代碼，不顯示 host path 或底層訊息。
+/// The adapter's fail-closed error; it exposes only the stable code, never
+/// the host path or the underlying message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdapterError {
     diagnostic: ValidationDiagnostic,
@@ -166,13 +169,13 @@ impl AdapterError {
         }
     }
 
-    /// 借用對外安全的 diagnostic。
+    /// Borrows the diagnostic that is safe to expose externally.
     #[must_use]
     pub const fn diagnostic(&self) -> &ValidationDiagnostic {
         &self.diagnostic
     }
 
-    /// 取出對外安全的 diagnostic。
+    /// Takes out the diagnostic that is safe to expose externally.
     #[must_use]
     pub fn into_diagnostic(self) -> ValidationDiagnostic {
         self.diagnostic
@@ -192,7 +195,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn 零值位置永不成為公開位置() {
+    fn zero_line_or_column_never_becomes_a_public_position() {
         assert_eq!(SourcePosition::new(0, 1), None);
         assert_eq!(SourcePosition::new(1, 0), None);
         assert_eq!(
@@ -202,7 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_diagnostic不含底層訊息() {
+    fn schema_diagnostic_omits_the_underlying_message() {
         let diagnostic = ValidationDiagnostic::schema_invalid(
             "content.xml",
             "odf-1.3-document-rng",
@@ -218,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn adapter_error只顯示固定代碼() {
+    fn adapter_error_displays_only_the_fixed_code() {
         let error = AdapterError::tool_failure(DiagnosticCode::OdfValidatorFailure, None);
         assert_eq!(error.to_string(), "ODF_VALIDATOR_FAILURE");
     }

@@ -42,10 +42,13 @@ struct RowCandidate {
     simple: bool,
 }
 
-/// 對 exact ODF 1.4 document grammar規劃窄版simple-cell row分塊。
+/// Plans narrow, simple-cell row chunking against the exact ODF 1.4 document grammar.
 ///
-/// activation predicate刻意排除任何可能帶ID／IDREF、公式、合併、covered、validation、annotation、
-/// rich text或其他跨cell語意的結構。不能證明在窄版子語言內時，一律退回完整engine。
+/// The activation predicate deliberately excludes any structure that might
+/// carry an ID/IDREF, a formula, merging, covered cells, validation,
+/// annotations, rich text, or other cross-cell semantics. Whenever
+/// membership in this narrow sublanguage cannot be proven, it always falls
+/// back to the full engine.
 pub(crate) fn plan(identity: &SchemaAssetIdentity, part: &str, xml: &str) -> ContentPlan {
     if CHUNK_TARGET_CELLS == 0 || CHUNK_TARGET_CELLS > CHUNK_MAX_CELLS {
         return ContentPlan::ToolFailure;
@@ -368,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn planner_固定一萬simple_cell分塊且child守恆() {
+    fn planner_chunks_ten_thousand_simple_cells_and_preserves_children() {
         let plan = plan(&identity(), "content.xml", &boundary());
         let ContentPlan::Chunked(plan) = plan else {
             panic!("expected chunked plan: {plan:?}");
@@ -380,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn planner_id_formula_covered與第二個large_row皆不啟用() {
+    fn planner_disables_chunking_for_id_formula_covered_and_a_second_large_row() {
         let source = boundary();
         let mutations = [
             source.replacen(
@@ -414,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn planner_schema與part不符時絕不啟用() {
+    fn planner_never_activates_on_schema_or_part_mismatch() {
         let source = boundary();
         let mut other = identity();
         other.sha256 = "0".repeat(64);

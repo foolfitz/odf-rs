@@ -8,33 +8,35 @@ use crate::{
 use oxixml_relaxng::{NoResolver, RelaxNg, RelaxNgBuilder, RelaxNgError, ValidationErrorKind};
 use serde::{Deserialize, Serialize};
 
-/// 已固定 schema identity 的 compiled validator；底層 engine 型別保持 private。
+/// A compiled validator with a pinned schema identity; the underlying
+/// engine type stays private.
 #[derive(Debug)]
 pub struct OdfSchema {
     identity: SchemaAssetIdentity,
     engine: RelaxNg,
 }
 
-/// 單一 XML part 的 stable validation 結果。
+/// The stable validation result for a single XML part.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ValidationReport {
-    /// 被驗證的 ODF part。
+    /// The ODF part that was validated.
     pub part: String,
-    /// Schema asset ID。
+    /// The schema asset ID.
     pub schema_asset_id: String,
-    /// 文件是否通過選定 schema；XML malformed 時也是 false。
+    /// Whether the document passed the selected schema; also false when the XML is malformed.
     pub schema_valid: bool,
-    /// 已依 category、part、line、column、code 排序的 diagnostics。
+    /// Diagnostics, sorted by category, part, line, column, and code.
     pub diagnostics: Vec<ValidationDiagnostic>,
 }
 
 impl SchemaCatalog {
-    /// 依固定 `(version, role)` routing 讀取、重驗並 compile schema。
+    /// Reads, re-verifies, and compiles the schema for a fixed `(version, role)` routing.
     ///
     /// # Errors
     ///
-    /// Routing／asset／hash／reference policy或schema compile失敗時回傳安全的tool failure。
+    /// Returns a safe tool failure when routing, the asset, its hash, the
+    /// reference policy, or schema compilation fails.
     pub fn compile(
         &self,
         version: OdfVersion,
@@ -46,17 +48,19 @@ impl SchemaCatalog {
 }
 
 impl OdfSchema {
-    /// 回傳不含底層 engine 型別的固定 asset identity。
+    /// Returns the pinned asset identity, which carries no underlying engine type.
     #[must_use]
     pub const fn identity(&self) -> &SchemaAssetIdentity {
         &self.identity
     }
 
-    /// 驗證單一固定角色的 XML part。
+    /// Validates a single XML part against its fixed role.
     ///
     /// # Errors
     ///
-    /// Part角色與compiled schema不符時fail closed；文件invalid則正常回傳`schema_valid=false`報告。
+    /// Fails closed when the part's role does not match the compiled
+    /// schema's role; an invalid document instead returns a normal report
+    /// with `schema_valid = false`.
     pub fn validate(&self, part: XmlPart, xml: &str) -> Result<ValidationReport, AdapterError> {
         if part.schema_role() != self.identity.role {
             return Err(AdapterError::tool_failure(
@@ -321,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn 六份canonical_schema全部可compile() {
+    fn all_six_canonical_schemas_compile() {
         let catalog = SchemaCatalog::load_from_repository_root(repository_root()).unwrap();
         for version in OdfVersion::ALL.iter().copied() {
             for role in [SchemaRole::Document, SchemaRole::Manifest] {
@@ -333,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn phase0三條engine修正需求保留正負verdict() {
+    fn engine_fix_regressions_preserve_positive_and_negative_verdicts() {
         for stem in [
             "xml-syntax-name-element-prefix",
             "inherited-xsd-token-pattern",
@@ -354,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn qname_context未宣告prefix不會false_valid() {
+    fn qname_context_undeclared_prefix_does_not_yield_a_false_valid() {
         let schema = test_schema(QNAME_FIXTURE_ROOT, "qname-context.rng");
         assert!(verdict(&schema, QNAME_FIXTURE_ROOT, "declared-prefix.xml"));
         assert!(verdict(&schema, QNAME_FIXTURE_ROOT, "unprefixed.xml"));
@@ -371,14 +375,14 @@ mod tests {
     }
 
     #[test]
-    fn qname_value綁錯uri不會false_valid() {
+    fn qname_value_bound_to_the_wrong_uri_does_not_yield_a_false_valid() {
         let schema = test_schema(FIXTURE_ROOT, "qname-value-uri.rng");
         assert!(verdict(&schema, FIXTURE_ROOT, "qname-value-uri.valid.xml"));
         assert!(!verdict(&schema, FIXTURE_ROOT, "qname-value-uri.wrong.xml"));
     }
 
     #[test]
-    fn position_matrix唯一精確且歧義為null() {
+    fn position_matrix_is_exact_when_unique_and_null_when_ambiguous() {
         let cases = [
             (
                 "element-root-allowed.rng",
@@ -425,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed與角色錯配不冒充schema_invalid() {
+    fn malformed_xml_and_role_mismatch_are_not_reported_as_schema_invalid() {
         let schema = test_schema(FIXTURE_ROOT, "empty-root.rng");
         let malformed = schema.validate(XmlPart::Content, "<root>").unwrap();
         assert!(!malformed.schema_valid);
@@ -472,7 +476,7 @@ mod tests {
     }
 
     #[test]
-    fn qname_adversarial_matrix十六案符合預先登錄() {
+    fn qname_adversarial_matrix_matches_the_pre_registered_sixteen_cases() {
         let root = Path::new(P3_QNAME_ROOT);
         let spec: QNameSpec =
             serde_json::from_str(&fixture(root.join("fixture-spec.json"))).unwrap();
@@ -555,7 +559,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_matrix九份正向與二十七mutation符合固定verdict() {
+    fn schema_matrix_nine_positive_cases_and_twenty_seven_mutations_match_fixed_verdicts() {
         let root = Path::new(P3_CORPUS_ROOT);
         let lock: serde_json::Value =
             serde_json::from_str(&fixture(root.join("corpus-lock.json"))).unwrap();
@@ -643,7 +647,7 @@ mod tests {
     }
 
     #[test]
-    fn mathml回歸使用odf主schema且namespace反例被拒絕() {
+    fn mathml_regression_uses_the_odf_main_schema_and_rejects_the_namespace_counterexample() {
         let root = Path::new(P3_DIFFERENTIAL_ROOT);
         let spec: serde_json::Value =
             serde_json::from_str(&fixture(root.join("fixtures/mathml-spec.json"))).unwrap();

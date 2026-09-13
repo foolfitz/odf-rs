@@ -1,30 +1,34 @@
-//! ADR-0067 §2.9 的 walker：response schema 與凍結歸類表的雙向覆蓋檢查。
+//! A walker that cross-checks the response schema against the frozen
+//! classification table in both directions.
 //!
-//! 本模組整個是測試碼（`lib.rs` 以 `#[cfg(test)]` 掛入）。它承擔 §2.9 離開 DRAFT
-//! 的機械條件：
+//! This whole module is test code (pulled in from `lib.rs` via
+//! `#[cfg(test)]`). It enforces three mechanical conditions on that table:
 //!
-//! 1. **零遺漏**：schema 枚舉出的每一個鍵在歸類表恰有一列。
-//!    反向變異「自歸類表刪除任一列」使其變紅——依據是 §2.9 逐字引錄的 `R5` §6.1
-//!    （「任何未歸類 path 使測試變紅」）。
-//! 2. **零孤兒**：歸類表的每一個 schema 來源列在枚舉中存在。
-//!    反向變異「自 response schema 刪除任一 path」使其變紅——**這一個才是
-//!    `R5` §6.3 的原文方向**（§6.3 逐字：「從 schema 刪除歸類表中任一列」）。
-//! 3. **戳記一致**：表所記 `protocolSchemaSha256` 與 build 常數
-//!    `ODF_RS_PROTOCOL_SCHEMA_SHA256` 相同。
+//! 1. **No omissions**: every key the schema enumerates has exactly one row
+//!    in the classification table. The reverse mutation "delete any row from
+//!    the table" must turn this red.
+//! 2. **No orphans**: every schema-sourced row in the classification table
+//!    exists in the enumeration. The reverse mutation "delete any path from
+//!    the response schema" must turn this red.
+//! 3. **Consistent stamping**: the `protocolSchemaSha256` recorded in the
+//!    table matches the build constant `ODF_RS_PROTOCOL_SCHEMA_SHA256`.
 //!
-//! 另依裁決 `2026-08-23-fable-verdict-adr-0067-classification.md`：
+//! On top of that:
 //!
-//! - `C-10`：**封閉前提由本 walker 自行斷言**，不沉默繼承任何不在現行 gate 集內的
-//!   外部檢查。`verify-protocol` 曾連續 287 個 commit 為紅而無人察覺——一條紅了
-//!   287 個 commit 的檢查不是前提的守衛。走過的每一個 object node 都斷言
-//!   `additionalProperties` 恰為 `false`；出現本 walker 理解之外的 schema 組合子
-//!   或指向本檔之外的 `$ref` 即變紅。
-//! - `C-11`：非 `required` 的 property 其**存在與否**是結局相依的邊界可觀測量，
-//!   branch 軸捕捉不到；walker 以 required 差集機械強制每一個此類 property
-//!   有一列 `PRESENCE`。
-//! - `C-12`：`errorResponse` 的 `result` **不得**特例化為單鍵。
-//! - `C-9`：schema 外可觀測量以**字面清單**凍結於本測試源碼內；新增第四項必須
-//!   改這裡，自清單刪除任一項使測試變紅。
+//! - Every visited object node must assert for itself that
+//!   `additionalProperties` is exactly `false`, and must never silently
+//!   inherit that guarantee from an external checker outside the current
+//!   gate set. Any schema combinator this walker does not understand, or a
+//!   `$ref` pointing outside this file, must turn it red.
+//! - Whether a non-`required` property is present or absent is itself an
+//!   outcome-dependent, externally observable fact that the branch axis
+//!   cannot capture; the walker mechanically forces every such property to
+//!   have its own `PRESENCE` row, via the `required` set difference.
+//! - `errorResponse`'s `result` must **not** be special-cased down to a
+//!   single key.
+//! - Observable behavior outside the schema itself is frozen as a **literal
+//!   list** in this test's own source; adding a fourth item means editing
+//!   this file, and deleting any item from the list must turn the test red.
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -32,20 +36,26 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// 本 walker 理解的 schema 關鍵字。出現此集合之外者一律變紅（`C-10`）——
-/// 沉默略過一個沒讀懂的組合子，就是一個比宣稱窄的檢查。
+/// The schema keywords this walker understands. Anything outside this set
+/// must always turn it red — silently skipping over a combinator it does
+/// not read is a check that is narrower than what it claims to cover.
 ///
-/// **本清單分兩類，界線是「會不會影響 path 枚舉」**：
-/// `oneOf`／`anyOf`／`items`／`properties`／`$ref` 是**結構**關鍵字，本 walker 逐一
-/// 處理；`minItems`／`maxItems`／`uniqueItems`／`minLength`／`pattern`／`minimum` 等是
-/// **值域約束**，不增不減任何 path，故列為已知而不另處理。`C-10` 點名要擋的
-/// （`patternProperties`／`unevaluatedProperties`／`allOf`／`if`／`$dynamicRef`）
-/// 全部屬前者，不在本清單內。
+/// **This list splits into two classes, along the line of "does it affect
+/// path enumeration"**: `oneOf`/`anyOf`/`items`/`properties`/`$ref` are
+/// **structural** keywords that this walker processes one by one;
+/// `minItems`/`maxItems`/`uniqueItems`/`minLength`/`pattern`/`minimum` and
+/// the like are **value-domain constraints** that add or remove no paths,
+/// so they are simply listed as known without further handling. The
+/// keywords that must be blocked (`patternProperties`,
+/// `unevaluatedProperties`, `allOf`, `if`, `$dynamicRef`) are all
+/// structural, and none of them belong in this list.
 ///
-/// `uniqueItems` 是**整份文件稽核上線後才第一次被看見**的：它在
-/// `$defs.capabilities` 內已存在，而舊版 walker 走不到那裡（`adr-0067-rev4-review.md`
-/// 的 `A1`）。它同時是 ledger `M5`「約束漂移對 path 鍵模型不可見」的一個實例——
-/// 把它列為已知關鍵字**不會**使它的值域變更被察覺，那個缺口由 `M5` 承擔。
+/// `uniqueItems` was first observed only after the whole-document audit
+/// went live: it already existed inside `$defs.capabilities`, a place the
+/// older walker never reached. It is also an instance of a broader gap —
+/// constraint drift that a path-keyed model cannot see: listing a keyword
+/// as known does **not** make a change to its value domain observable;
+/// that gap is a separate, acknowledged limitation.
 const KNOWN_KEYWORDS: &[&str] = &[
     "$schema",
     "$id",
@@ -82,20 +92,32 @@ const RESULT_KINDS: &[&str] = &[
 
 const ENVELOPE_KINDS: &[&str] = &["successResponse", "errorResponse"];
 
-/// `C-17`：schema 外可觀測量的**通道 registry**，凍結於測試源碼。
+/// A **channel registry** for behavior observable outside the schema
+/// itself, frozen in the test source.
 ///
-/// 取代 `C-9` 的三項扁平枚舉。鍵是 `C-14` 的四條邊界通道——單發 process 的邊界通道
-/// 恰四條，其封閉性由 process model 與 `spec/02` 的沙箱紀律承擔——每條通道恰有一種
-/// 處置：分解成表列，或具名排除並附條文名。
+/// This replaces an earlier flat, three-item enumeration. The keys are the
+/// four boundary channels of a single-shot process — a process has exactly
+/// four boundary channels, and the completeness of that set rests on the
+/// process model and the sandbox discipline documented elsewhere, not on
+/// this file. Each channel gets exactly one disposition: it is either
+/// broken out into table rows, or named and excluded with its justifying
+/// clause.
 ///
-/// **為什麼是 registry 而不是清單**：舊版 `C-9` 只檢查「表與清單彼此相符」，
-/// **從不檢查任一份完整**，而兩份清單出自同一隻手。「六列」這個數字沒有東西背書。
-/// 通道分解把缺口逼進一條**具名**通道裡：日後有人提出第十個觀測量，覆核可以問
-/// 「它在哪條通道、該通道的分解為何漏了它」，而不是問一片無人認領的空地。
+/// **Why a registry instead of a flat list**: an earlier version only
+/// checked that "the table and the list agree with each other," never that
+/// either one was complete, and both lists came from the same hand — no
+/// number backed up the claim that there were exactly six rows. Breaking
+/// the channels out by name forces any gap into one specific, named
+/// channel: if someone later proposes a tenth observable, review can ask
+/// "which channel does it belong to, and why did that channel's breakdown
+/// miss it" instead of pointing at unclaimed ground.
 ///
-/// **完整性的上限，如實**：(i) 通道清單的完整性靠 `C-14` 的 process model 前提，
-/// 不是機器檢查；(ii) 通道**內**分解的完整性是散文論證，由覆核逐通道抽驗，
-/// 與 schema 側的機械完整性**不同級**。此即 §2.9 的**第四項殘差**。
+/// **The honest limits of this completeness claim**: (i) the completeness
+/// of the channel list itself rests on the process-model premise, not on a
+/// machine check; (ii) the completeness of the breakdown *within* a channel
+/// is a prose argument, spot-checked channel by channel in review, and is
+/// not at the same level of rigor as the mechanical completeness on the
+/// schema side. This is an acknowledged residual gap.
 struct BoundaryChannel {
     name: &'static str,
     rows: &'static [&'static str],
@@ -110,15 +132,19 @@ const BOUNDARY_CHANNELS: &[BoundaryChannel] = &[
     },
     BoundaryChannel {
         name: "stdout",
-        // response schema 的值列與 PRESENCE 列另由零遺漏／零孤兒兩條承擔。
+        // The response schema's value rows and PRESENCE rows are covered
+        // separately by the no-omissions/no-orphans checks.
         rows: &[
             ".responseBytes.transportFrame",
             ".responseBytes.jsonEncoding",
             ".resourceResponseLimit.stdoutCapBehaviour",
-            // `C-19` 修訂 `C-17`：stdout 由三項增為四項。registry 的鍵是**觀測
-            // 通道**（觀測量於何處被讀出），不是成因——wall-clock 與取消旗標是
-            // 成因；此選擇子的最細判別載體是 stdout envelope 的 `.error.code`
-            // （exit 只剩類別 4，判別不了 deadline／cancel／response-limit 三者）。
+            // stdout grew from three rows to four. The registry's keys are
+            // **observation channels** (where an observable is read from),
+            // not causes — wall-clock timeout and a cancellation flag are
+            // causes; the finest-grained discriminator available for this
+            // row is the stdout envelope's `.error.code` (the exit code
+            // alone only distinguishes one class, and cannot tell deadline,
+            // cancel, and response-limit apart).
             ".resourceOutcome.deadlineOrCancel",
         ],
         exclusions: &[],
@@ -126,7 +152,7 @@ const BOUNDARY_CHANNELS: &[BoundaryChannel] = &[
     BoundaryChannel {
         name: "stderr",
         rows: &[],
-        exclusions: &[("stderr 全體", "C-14")],
+        exclusions: &[("all of stderr", "C-14")],
     },
     BoundaryChannel {
         name: "filesystem",
@@ -136,24 +162,29 @@ const BOUNDARY_CHANNELS: &[BoundaryChannel] = &[
             ".artifactBytes.containerEncoding",
             ".workspaceEffects.publishTransaction",
         ],
-        exclusions: &[("artifact 檔案 metadata（mtime、permissions）", "C-16")],
+        exclusions: &[("artifact file metadata (mtime, permissions)", "C-16")],
     },
 ];
 
-/// `C-24`：祖先 array 節點貢獻給其後代每一列的基數關鍵字。
+/// The cardinality keywords an ancestor array node contributes to every one
+/// of its descendants' rows.
 ///
-/// 容器節點自己沒有列，所以不摺入的話，`.operations` 的 `maxItems` 一改，
-/// 表上一列都不動——那正是 `constraint_drift_probe.py` 的第一個構造，
-/// 也是「只取葉節點片段」這個天真設計會漏掉的地方。
+/// A container node has no row of its own, so without folding these in, a
+/// change to `.operations`'s `maxItems` would move not a single row on the
+/// table — exactly the gap a naive "just take the leaf node's fragment"
+/// design would leave open.
 const CARDINALITY: &[&str] = &["minItems", "maxItems", "uniqueItems"];
 
-/// 決定性正規化，必須與 `enumerate_keys_r02.py` 的 `canonical()` 逐 byte 相同。
+/// Deterministic canonicalization. Must match a companion Python
+/// implementation's canonical-JSON function byte for byte.
 ///
-/// `serde_json::Value` 的 map 在未啟用 `preserve_order` 時即 `BTreeMap`，
-/// 故 `to_string` 已是「鍵排序、無空白、非 ASCII 原樣 UTF-8」——與 Python 的
-/// `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)` 對齊。
-/// **這個對齊不是靠假設成立的**：兩側各自算出的指紋若不同，`C-24` 的比對測試
-/// 立即變紅——那是本設計刻意要有的紅燈，不是巧合。
+/// `serde_json::Value`'s map is a `BTreeMap` when `preserve_order` is not
+/// enabled, so `to_string` already produces "keys sorted, no whitespace,
+/// non-ASCII left as raw UTF-8" — which lines up with Python's
+/// `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`.
+/// **This alignment is not simply assumed**: if the two sides ever compute
+/// different fingerprints, the cross-check test immediately turns red —
+/// that is a deliberate red light by design, not an accident.
 fn constraint_sha256(payload: &Value) -> String {
     Sha256::digest(payload.to_string().as_bytes())
         .iter()
@@ -161,18 +192,21 @@ fn constraint_sha256(payload: &Value) -> String {
         .collect()
 }
 
-/// `C-24`：value 列的所轄片段——解析後的 subschema 全樹，加上祖先 array 的基數。
+/// The fragment that governs a value row: the fully resolved subschema
+/// tree, plus the cardinality of any ancestor arrays.
 fn value_fingerprint(node: &Value, ancestors: &[Value], ref_siblings: &[Value]) -> String {
     constraint_sha256(&serde_json::json!({
         "ancestorArrays": ancestors,
         "fragment": node,
-        // `adr-0067-rev6-review.md` 的 `A1`：`$ref` 節點上的兄弟鍵與被引 schema 取
-        // 合取，故依 `C-24` 的「`$ref` 全數解析後的 subschema 全樹」入片段。
+        // A `$ref` node's sibling keys are combined with the referenced
+        // schema under JSON Schema's conjunction semantics, so they belong
+        // in the fragment alongside the fully resolved subschema tree.
         "refSiblings": ref_siblings,
     }))
 }
 
-/// `C-24`：`PRESENCE` 列的所轄片段——父 object 的 `required` 集合與該 property 名。
+/// The fragment that governs a `PRESENCE` row: the parent object's
+/// `required` set together with the property's name.
 fn presence_fingerprint(parent: &Value, name: &str) -> String {
     let mut required: Vec<&str> = parent
         .get("required")
@@ -186,13 +220,18 @@ fn presence_fingerprint(parent: &Value, name: &str) -> String {
     }))
 }
 
-/// 歸屬枚舉恰三類，**無「未歸類」值**（§2.1）。
+/// The attribution enumeration has exactly three classes, with **no
+/// "unclassified" value**.
 ///
-/// 面內成分與依性質出面的值是**閉集**，故以字面清單列出；具名管道是開放族，
-/// 以 `channel:<非空名>` 收（歸類表宣告該族時寫的字面就是 `channel:<name>`）。
-/// 清單獨立成 const，是因為歸類表的 `attributionValues` 欄位必須能與它機械對帳
-/// ——首版它**只有一處寫入、零處讀取**，兩份清單可以各自演化而沒有任何紅燈
-/// （`adr-0067-rev4-review.md` 的 `B9`）。
+/// The in-scope components and the values for out-of-scope reasons form a
+/// **closed set**, so they are listed literally; named channels are an open
+/// family, collected under the `channel:<non-empty name>` form (the literal
+/// the classification table writes when it declares that family is exactly
+/// `channel:<name>`). This list is its own const because the
+/// classification table's `attributionValues` field must be mechanically
+/// reconcilable against it — in an earlier version that field was written
+/// in exactly one place and read in zero, so the two lists could drift
+/// apart from each other with no test ever turning red.
 const CLOSED_ATTRIBUTIONS: &[&str] = &[
     "component:1",
     "component:2",
@@ -207,34 +246,51 @@ const CLOSED_ATTRIBUTIONS: &[&str] = &[
     "outside:d-double-prime",
 ];
 
-/// 歸類表宣告開放管道族時所用的字面。
+/// The literal the classification table uses to declare the open channel family.
 const CHANNEL_FAMILY_LITERAL: &str = "channel:<name>";
 
-/// `C-31`：每一個獲授權的 `(clause, attribution)` **對**，與其現行列數。
+/// Every authorized `(clause, attribution)` **pair**, together with its
+/// current row count.
 ///
-/// `C-27` 原本凍結的是 `clause → attribution` 的**值集合**，而 rev6 的 `A4` 量到：
-/// `clause` 與 `attribution` 在同一列上，一次編輯兩格，兩邊的集合都不變——246 of 253
-/// 列可以這樣無聲重新歸類。`C-27` (iii) 自陳的邊界（「單值 clause 轄下必紅」）與實際
-/// 邊界（「該列的 `(clause, attribution)` 對在表上唯一」）**不重合**，186 列中 184 列為假。
+/// An earlier version froze only the **set of values** for `clause →
+/// attribution`. That is not enough: `clause` and `attribution` live on the
+/// same row, so a single edit can change both cells at once while leaving
+/// both sides' sets unchanged — the large majority of rows in the real
+/// table could be silently reclassified this way. The boundary an earlier
+/// version claimed for itself ("changing the clause under a single-valued
+/// clause must turn red") did not match its actual boundary ("this row's
+/// `(clause, attribution)` pair is unique across the table") — measurement
+/// showed almost all of the affected rows falsified that claim.
 ///
-/// `C-31` 把比較基準升為**多重集**：每個授權對附其列數。任何**單列**重新歸類——改
-/// `attribution`、改 `clause`、或兩格同改——必使恰兩個對的列數各異，或產生名冊外的對，
-/// 故必紅。**這是算術保證的**，裁決方另於現行表窮舉 8,096 個「單列改為既有對」構形，
-/// 實測 0 綠。
+/// This registry raises the comparison to a **multiset**: every authorized
+/// pair carries its row count. Any **single-row** reclassification —
+/// changing `attribution`, changing `clause`, or changing both cells at
+/// once — must make exactly two pairs' row counts differ, or produce a pair
+/// outside the registry, so it must turn red. **This is guaranteed
+/// arithmetically**, and was additionally verified empirically by
+/// exhaustively enumerating every "reclassify one row into an existing
+/// pair" construction against the live table, with zero surviving green.
 ///
-/// **名冊自此承載兩種性質，分立且如實**（`C-31` (ii)）：對的集合是**授權關係**，可逐項
-/// 對照條文原文覆核；列數是**人口凍結**，不可對照條文覆核，只可對照歸類表的 diff。
-/// 它不是 `C-1` 型的同步債——同步債在歧異時**靜默**，這裡歧異**即紅**；買到的是
-/// 「每次列數變動必同批動名冊」的吵鬧（ADR-0034「保證吵鬧，不保證不可能」同則）。
+/// **From here the registry carries two distinct properties, kept
+/// honestly separate**: the set of pairs is an **authorization
+/// relationship**, checkable row by row against the source clauses; the row
+/// counts are a **frozen population snapshot**, not checkable against the
+/// clauses themselves, only against the classification table's diff. This
+/// is not the usual kind of silent sync debt, where drift goes unnoticed —
+/// here, drift always turns red; what it buys is the guaranteed noisiness
+/// of "any row-count change must edit the registry in the same commit."
 ///
-/// **上限如實**：綠者恰為保持對多重集不變的兩欄編輯——**多列互償置換**（最小構形：
-/// 兩列互換相異的對）與**名冊同批共改**仍綠，且機器**不驗**「該條文確實授權該列的
-/// 歸屬」（rev6 `B4`）。守衛是凍結表的 diff 可見性、`C-18` (iii)／條件 4，與對名冊
-/// diff 的逐項條文覆核。現況數字在 `reviews/LEDGER.md`，不在此。
+/// **The honest limits of this guarantee**: the edits that stay green are
+/// exactly the two-column edits that leave the multiset unchanged — a
+/// balanced swap across multiple rows (the smallest case: two rows trade
+/// distinct pairs), and updating the table and this registry together in
+/// the same commit — and the machine does **not** verify that a given
+/// clause actually authorizes a given row's attribution. That is guarded
+/// instead by the visibility of diffs to the frozen table and by clause-by-
+/// clause review of the registry's diff.
 const CLAUSE_ATTRIBUTIONS: &[(&str, &str, usize)] = &[
     ("ADR-0069 裁決 K-9", "channel:readContract:validate", 1),
-    // ADR-0084 §2.5：`repairCommitResult .operations[].renamed[].{site,oldName,newName}`
-    // 三列。條文 `AQ-2.3` 由 `2026-08-31-fable-verdict-adr-0084-redraft.md` 給定。
+    // Three rows for `repairCommitResult .operations[].renamed[].{site,oldName,newName}`.
     ("AQ-2.3", "component:2", 3),
     ("C-11", "channel:provenance", 1),
     ("C-11", "component:1", 2),
@@ -274,27 +330,38 @@ const CLAUSE_ATTRIBUTIONS: &[(&str, &str, usize)] = &[
     ),
 ];
 
-/// `K-12`：歸類表內**實際出現**的具名管道名冊，凍結於測試源碼。
+/// A roster of the named channels that **actually appear** in the
+/// classification table, frozen in the test source.
 ///
-/// **這個洞是量測出來的**：把表中 `channel:readContract:validate` 改成
-/// `channel:readContract:validte`（一個字母），62 根 walker 測試**全綠**——零孤兒
-/// （path 仍在）、零遺漏（無鍵消失）、`C-24` 指紋（只蓋約束不蓋歸屬）、`KNOWN_CLAUSES`
-/// （clause 欄未動）、歸屬值合法性（`channel:` 前綴非空即過）、戳記（schema bytes
-/// 未動）——每一道既有 gate 都對它視而不見
-/// （`2026-08-24-fable-verdict-adr-0069-k7-premises.md` 的 `K-12`）。
+/// **This gap was found by measurement**: changing
+/// `channel:readContract:validate` to `channel:readContract:validte` (one
+/// letter) in the table left every walker test **green** — no orphans (the
+/// path is still there), no omissions (no key disappeared), the constraint
+/// fingerprint (it only covers the constraint, not the attribution), the
+/// known-clause check (the `clause` column did not move), attribution
+/// validity (a non-empty `channel:` prefix is all that is checked), and the
+/// bundle stamp (the schema bytes did not move) — every existing gate was
+/// blind to it.
 ///
-/// 這是 `C-22` 的**對偶**：`C-22` 關「宣告了值、沒有成員」，本條關「有了成員、
-/// 沒人宣告過這個名」。族由 ADR 開放，時點成員由機器封閉。
+/// This is the dual of a separate check: that one blocks "a value is
+/// declared with no members," this one blocks "a name has a member, but no
+/// one ever declared it." The family is opened by an ADR; its point-in-time
+/// membership is closed mechanically.
 ///
-/// **ADR 已具名而零表列的管道不入名冊**（`readContract:inspect`／
-/// `readContract:project`／`registryVersion`／`SCHEMA_LOCK_REVISION`）——名冊若收
-/// 「所有 ADR 具名過的管道」就變成與表脫鉤的第二權威清單，正是 `B9` 型的兩清單
-/// 各自演化。收「表上實際出現的名」則每一項都有列背書。取得第一列之日入冊。
+/// **A channel that an ADR has named but that has zero table rows does not
+/// enter this roster** (for example, `readContract:inspect`,
+/// `readContract:project`, `registryVersion`, `SCHEMA_LOCK_REVISION`) — if
+/// the roster instead collected "every channel any ADR ever named," it
+/// would become a second authority disconnected from the table, letting the
+/// two drift apart from each other. Collecting only "names that actually
+/// appear on the table" means every entry is backed by a real row; a
+/// channel enters the roster the day it gets its first row.
 const KNOWN_CHANNELS: &[(&str, &str)] = &[
     ("PROTOCOL_VERSION", "C-13／C-16"),
     ("provenance", "C-13"),
-    // 註必須是**條文名本身**，不是「條文名＋子項」——`K-9 (1)` 過不了 `B3` 新增的
-    // 引註實在性檢查，而那正是它該做的事：註可被機械對回 `KNOWN_CLAUSES`。
+    // The note must be the **clause name itself**, not "clause name plus a
+    // sub-item" — the note must be mechanically checkable back against the
+    // known-clause list, which is exactly what it is there to do.
     ("readContract:validate", "ADR-0069 裁決 K-9"),
     ("toolIdentity", "C-13"),
 ];
@@ -322,30 +389,30 @@ impl<'a> Walker<'a> {
         let defs = document
             .get("$defs")
             .and_then(Value::as_object)
-            .ok_or_else(|| "response schema 沒有 $defs".to_owned())?;
+            .ok_or_else(|| "response schema has no $defs".to_owned())?;
         Ok(Self { defs })
     }
 
-    /// `C-10`：每一個走過的 node 都自行斷言封閉與組合子可理解。
+    /// Every visited node asserts closure and combinator understandability for itself.
     fn audit(&self, node: &Value, where_: &str) -> Result<(), String> {
         let object = node
             .as_object()
-            .ok_or_else(|| format!("{where_}：schema node 不是 object"))?;
+            .ok_or_else(|| format!("{where_}: schema node is not an object"))?;
         for key in object.keys() {
             if !KNOWN_KEYWORDS.contains(&key.as_str()) {
-                return Err(format!("{where_}：未知的 schema 關鍵字 `{key}`"));
+                return Err(format!("{where_}: unknown schema keyword `{key}`"));
             }
         }
         if let Some(reference) = object.get("$ref").and_then(Value::as_str)
             && !reference.starts_with("#/$defs/")
         {
-            return Err(format!("{where_}：指向本檔之外的 $ref `{reference}`"));
+            return Err(format!("{where_}: $ref `{reference}` points outside this file"));
         }
         let is_object = object.get("type").and_then(Value::as_str) == Some("object")
             || object.contains_key("properties");
         if is_object && object.get("additionalProperties") != Some(&Value::Bool(false)) {
             return Err(format!(
-                "{where_}：object 未關閉，additionalProperties = {:?}",
+                "{where_}: object is not closed, additionalProperties = {:?}",
                 object.get("additionalProperties")
             ));
         }
@@ -392,12 +459,13 @@ impl<'a> Walker<'a> {
         )
     }
 
-    /// 兄弟分支的標籤必須與分支一一對應；撞名會使兩個不同結局併成一鍵。
+    /// Sibling branch labels must be in one-to-one correspondence with the
+    /// branches; a name collision would merge two distinct outcomes into one key.
     fn branch_labels(&self, branches: &[Value], where_: &str) -> Result<Vec<String>, String> {
         let labels: Vec<String> = branches.iter().map(|b| self.branch_label(b)).collect();
         let unique: BTreeSet<&String> = labels.iter().collect();
         if unique.len() != labels.len() {
-            return Err(format!("{where_}：分支標籤撞名 {labels:?}"));
+            return Err(format!("{where_}: branch labels collide {labels:?}"));
         }
         Ok(labels)
     }
@@ -431,8 +499,9 @@ impl<'a> Walker<'a> {
             let target = self
                 .defs
                 .get(&name)
-                .ok_or_else(|| format!("{where_}：$defs 缺 `{name}`"))?;
-            // `A1`：`$ref` 的兄弟鍵隨解析一起帶下去，否則它們不進任何列的片段。
+                .ok_or_else(|| format!("{where_}: $defs is missing `{name}`"))?;
+            // A `$ref`'s sibling keys are carried down along with the
+            // resolution; otherwise they would never enter any row's fragment.
             let mut carried = ref_siblings.to_vec();
             if let Some(map) = node.as_object() {
                 let siblings: serde_json::Map<String, Value> = map
@@ -469,7 +538,8 @@ impl<'a> Walker<'a> {
             }
         }
         if let Some(items) = node.get("items") {
-            // `C-24`：容器節點無列，其基數關鍵字摺入後代各列的片段。
+            // A container node has no row of its own; its cardinality
+            // keywords are folded into each descendant row's fragment.
             let mut carried = ancestors.to_vec();
             let object = node.as_object().map(|map| {
                 map.iter()
@@ -498,7 +568,7 @@ impl<'a> Walker<'a> {
             for (name, child) in properties {
                 let child_path = format!("{path}.{name}");
                 if !required.contains(name.as_str()) {
-                    // `C-11`：存在性本身是結局相依的邊界可觀測量。
+                    // Presence itself is an outcome-dependent, externally observable fact.
                     presence.push((
                         child_path.clone(),
                         variant.to_vec(),
@@ -526,16 +596,22 @@ impl<'a> Walker<'a> {
         Ok(())
     }
 
-    /// `C-10`：對**整份文件**斷言封閉前提與組合子可理解。
+    /// Asserts closure and combinator understandability across **the whole
+    /// document**, not just the parts the key enumeration reaches.
     ///
-    /// **與 `keys()` 分開，是因為它們的域不同。** `keys()` 只走版本面所及之處，
-    /// 而 `C-10` 的原文是「不限 result `$defs`——envelope 與全部內嵌 object
-    /// 一體適用」。把封閉斷言掛在枚舉的遍歷上，斷言的域就縮成枚舉的域：
-    /// 實測舊版只覆蓋 49 個 `$defs` 中的 **38** 個，`successResponse.result`
-    /// 依 `C-12` 折疊為單鍵後，`inspectResult`／`projectResult`／`validateResult`
-    /// 及其專屬子定義共 11 個從未被稽核——而 `$defs.capabilities` 內就有三個
-    /// `uniqueItems`（本 walker 的未知關鍵字），舊版全綠。
-    /// 由 `adr-0067-rev4-review.md` 的 `A1` 查出。
+    /// **This is kept separate from `keys()` because their domains
+    /// differ.** `keys()` only walks what the version surface reaches, but
+    /// the closure requirement is not limited to the `result` `$defs` —
+    /// it applies uniformly to the envelope and every nested object.
+    /// Hanging the closure assertion off the enumeration's traversal would
+    /// shrink the assertion's domain down to the enumeration's domain: an
+    /// earlier version covered only 38 of 49 `$defs` this way, because
+    /// once `successResponse.result` is folded down to a single key,
+    /// `inspectResult`, `projectResult`, `validateResult`, and their
+    /// private sub-definitions — 11 definitions in all — were never
+    /// audited, and `$defs.capabilities` alone contained three
+    /// `uniqueItems` keywords (unknown to this walker) that the older
+    /// version let through green.
     pub fn audit_document(&self, document: &Value) -> Result<usize, String> {
         fn visit(
             walker: &Walker<'_>,
@@ -560,7 +636,7 @@ impl<'a> Walker<'a> {
                     for (key, value) in map {
                         if key == "properties" || key == "$defs" {
                             let Some(children) = value.as_object() else {
-                                return Err(format!("{where_}.{key} 不是 object"));
+                                return Err(format!("{where_}.{key} is not an object"));
                             };
                             for (name, child) in children {
                                 visit(walker, child, &format!("{where_}.{name}"), audited)?;
@@ -585,28 +661,36 @@ impl<'a> Walker<'a> {
         Ok(audited)
     }
 
-    /// `C-24`：把一棵 subschema 的 `$ref` **全數解析**，供片段指紋使用。
+    /// **Fully resolves** every `$ref` inside a subschema tree, for use by
+    /// the fragment fingerprint.
     ///
-    /// `C-24` 的片段定義原文是「該鍵於其 variant 分支內、**`$ref` 全數解析後**的
-    /// subschema 全樹」。`walk()` 在每一個下降點都解析 `$ref`，唯獨 `C-12` 的
-    /// `successResponse.result` 折疊列直接把**未解析**的
-    /// `{"oneOf":[{"$ref": …}, …]}` 交給指紋函式，於是 `inspectResult`／
-    /// `projectResult` 及其私有子定義**不進入任何一列的片段**——schema 內唯一的
-    /// `description`（ADR-0069 `K-4` 的語意載體，`C-24` 明文點名該入片段）因此可被
-    /// 反轉而 63 根全綠（`adr-0067-rev5-review.md` 的 `A1`，含對照組）。
+    /// A row's governing fragment is defined as the full subschema tree
+    /// within that key's variant branch, **after every `$ref` has been
+    /// resolved**. `walk()` resolves `$ref` at every point it descends,
+    /// but the folded row for `successResponse.result` used to hand the
+    /// fingerprint function the **unresolved** `{"oneOf":[{"$ref": …}, …]}`
+    /// node directly, so `inspectResult`, `projectResult`, and their
+    /// private sub-definitions never entered any row's fragment at all —
+    /// which meant the schema's one `description` field carrying real
+    /// semantic content could be flipped with every test still green.
     ///
-    /// 環狀 `$ref` 以路徑上的 `seen` 集合止住，並在原處留下 `$refUnresolved` 標記
-    /// ——**不是靜默丟棄**：一個被丟掉的環在指紋上與不存在無法區分。
+    /// A cyclic `$ref` is stopped using the `seen` set carried along the
+    /// path, leaving a `$refUnresolved` marker in its place — this is
+    /// **not a silent drop**: a cycle that was silently dropped would be
+    /// indistinguishable, in the fingerprint, from one that never existed.
     fn resolve_refs(&self, node: &Value, seen: &BTreeSet<String>) -> Result<Value, String> {
         match node {
             Value::Object(map) => {
                 if let Some(reference) = map.get("$ref").and_then(Value::as_str) {
                     let name = reference.rsplit('/').next().unwrap_or(reference).to_owned();
-                    // `$ref` 的**兄弟鍵**：JSON Schema 2020-12 下它們與被引 schema
-                    // 取合取，故「`$ref` 全數解析後的 subschema 全樹」依條文包含它們。
-                    // 舊版在看到 `$ref` 的瞬間離開該節點，兄弟鍵一個都不進片段——
-                    // 於是一個**面內 `component:1`** 欄位的值域可以被收緊而 17/17 全綠
-                    // （`adr-0067-rev6-review.md` 的 `A1`，含三組對照）。
+                    // A `$ref` node's **sibling keys**: under JSON Schema
+                    // 2020-12 they combine with the referenced schema under
+                    // conjunction, so the "fully resolved subschema tree"
+                    // must include them. An earlier version left the node
+                    // the instant it saw `$ref`, so sibling keys never
+                    // entered the fragment at all — meaning an in-scope
+                    // field's value domain could be tightened with every
+                    // test still green.
                     let siblings: serde_json::Map<String, Value> = map
                         .iter()
                         .filter(|(key, _)| key.as_str() != "$ref")
@@ -621,15 +705,17 @@ impl<'a> Walker<'a> {
                     let target = self
                         .defs
                         .get(&name)
-                        .ok_or_else(|| format!("$defs 缺 `{name}`（解析片段時）"))?;
+                        .ok_or_else(|| format!("$defs is missing `{name}` (while resolving a fragment)"))?;
                     let mut next = seen.clone();
                     next.insert(name);
                     let resolved = self.resolve_refs(target, &next)?;
                     if siblings.is_empty() {
                         return Ok(resolved);
                     }
-                    // 合取以具名形式表示，不假裝實作 JSON Schema 的合併語意——
-                    // 本欄要的是**可見性**：兄弟鍵動了，指紋就動。
+                    // The conjunction is represented in named form; this
+                    // does not pretend to implement JSON Schema's merge
+                    // semantics — what this field needs is **visibility**:
+                    // when a sibling key moves, the fingerprint moves too.
                     let mut resolved_siblings = serde_json::Map::new();
                     for (key, value) in &siblings {
                         resolved_siblings.insert(key.clone(), self.resolve_refs(value, seen)?);
@@ -655,16 +741,19 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// 枚舉全部 `(kind, path, variant)` 鍵，含 `PRESENCE` 列。
+    /// Enumerates every `(kind, path, variant)` key, including `PRESENCE` rows.
     pub fn keys(&self) -> Result<BTreeSet<Key>, String> {
         Ok(self.keys_with_constraints()?.into_keys().collect())
     }
 
-    /// 同 `keys()`，另附每列的 `C-24` 約束指紋。
+    /// Same as `keys()`, but each row also carries its constraint fingerprint.
     ///
-    /// **兩者共用同一次走訪，是刻意的**：指紋若由第二次獨立走訪算出，兩次走訪
-    /// 對「哪個節點是這一列的所轄片段」可以有不同答案，而沒有任何東西會發現。
-    /// `schemaExternal` 列不在此——其所指不在 response schema 內（`C-24`）。
+    /// **The two share a single traversal on purpose**: if the fingerprint
+    /// were computed by a second, independent traversal, the two
+    /// traversals could disagree about which node governs a given row's
+    /// fragment, and nothing would ever notice. `schemaExternal` rows are
+    /// not included here — what they refer to is not inside the response
+    /// schema.
     pub fn keys_with_constraints(&self) -> Result<BTreeMap<Key, String>, String> {
         let mut keys: BTreeMap<Key, String> = BTreeMap::new();
         let mut push = |kind: &str, path: String, variant: String, constraint: String| {
@@ -674,7 +763,7 @@ impl<'a> Walker<'a> {
                 variant,
             };
             if keys.insert(key.clone(), constraint).is_some() {
-                return Err(format!("兩條不同的走訪路徑產生同一鍵：{key:?}"));
+                return Err(format!("two different traversal paths produced the same key: {key:?}"));
             }
             Ok(())
         };
@@ -716,12 +805,12 @@ impl<'a> Walker<'a> {
             let node = self
                 .defs
                 .get(*kind)
-                .ok_or_else(|| format!("$defs 缺 `{kind}`"))?;
+                .ok_or_else(|| format!("$defs is missing `{kind}`"))?;
             self.audit(node, kind)?;
             let properties = node
                 .get("properties")
                 .and_then(Value::as_object)
-                .ok_or_else(|| format!("{kind} 沒有 properties"))?;
+                .ok_or_else(|| format!("{kind} has no properties"))?;
             let required: BTreeSet<&str> = node
                 .get("required")
                 .and_then(Value::as_array)
@@ -737,20 +826,30 @@ impl<'a> Walker<'a> {
                         presence_fingerprint(node, name),
                     )?;
                 }
-                // `C-12`：只有 success 側的 `result` 得折疊為單鍵。
+                // Only the success side's `result` gets folded down to a single key.
                 if name == "result" && *kind == "successResponse" {
-                    // `C-24` 的片段是**解析後**的全樹。折疊列此前傳未解析的節點，
-                    // 使折疊區內的約束與註解漂移對本欄不可見（`A1`）。
+                    // A row's governing fragment is the fully **resolved**
+                    // tree. This folded row used to pass an unresolved
+                    // node, which made constraint and annotation drift
+                    // inside the folded region invisible to this column.
                     //
-                    // `C-34` 課的鏡射登錄（逐字；rev8 `A3` 指出本半完全未做）：
-                    //
-                    // 「折疊列 `successResponse .result` 之指紋涵蓋全部 result kind
-                    // 之解析樹，含 §3.4 置於版本面外之 `inspectResult`／
-                    // `projectResult`／`validateResult`——該列之紅是**可見性訊號**
-                    // （解析樹內有東西動了），不是面內判定；所動之處屬不屬版本面，
-                    // 依 §3.4 與 §2.3 判，不依該列之歸屬欄。多紅是刻意的安全方向
-                    // （`C-24`）；縮小折疊解析範圍即重開 rev5 `A1` 之洞（`K-4` 之
-                    // `description` 在該樹內），非經 ADR 不得為之。」
+                    // Mirror-image invariant that must be kept in sync
+                    // elsewhere: the fingerprint of the folded
+                    // `successResponse .result` row covers the resolved
+                    // tree of every result kind, including `inspectResult`,
+                    // `projectResult`, and `validateResult`, which sit
+                    // outside the version surface. That row turning red is
+                    // a **visibility signal** (something moved inside the
+                    // resolved tree), not an in-scope verdict; whether the
+                    // thing that moved is in scope is decided independently,
+                    // not by this row's attribution column. Extra false
+                    // alarms here are a deliberate, conservative choice;
+                    // narrowing the folded resolution's scope would reopen
+                    // the earlier gap where a semantically meaningful
+                    // `description` field, buried in that tree, could be
+                    // changed without detection — so that scope must not be
+                    // narrowed without a corresponding change-control
+                    // decision.
                     let mut seen = BTreeSet::new();
                     seen.insert((*kind).to_owned());
                     let resolved = self.resolve_refs(child, &seen)?;
@@ -793,16 +892,17 @@ fn repository_root() -> PathBuf {
 
 fn read_json(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap_or_else(|error| {
-        panic!("讀不到 {}：{error}", path.display());
+        panic!("could not read {}: {error}", path.display());
     }))
-    .unwrap_or_else(|error| panic!("{} 不是合法 JSON：{error}", path.display()))
+    .unwrap_or_else(|error| panic!("{} is not valid JSON: {error}", path.display()))
 }
 
-/// 表的**全部**列——呼叫端各自決定要不要濾掉 `schemaExternal`（`adr-0067-rev7-review.md` 的 `B6`：舊註描述了一個不存在的過濾），鍵與其歸屬。
+/// **All** of the table's rows, keys and their attributions — callers each
+/// decide for themselves whether to filter out `schemaExternal` rows.
 fn table_rows(table: &Value) -> BTreeMap<Key, (String, String)> {
     table["rows"]
         .as_array()
-        .expect("歸類表的 rows 不是陣列")
+        .expect("the classification table's rows is not an array")
         .iter()
         .map(|row| {
             (
@@ -828,32 +928,36 @@ mod tests {
         let root = repository_root();
         let schema = read_json(&root.join("schemas/protocol/v1/response.schema.json"));
         let table = read_json(&root.join("schemas/protocol/v1/surface-classification.json"));
-        let walker = Walker::new(&schema).expect("建立 walker");
-        let keys = walker.keys().expect("枚舉鍵");
+        let walker = Walker::new(&schema).expect("build the walker");
+        let keys = walker.keys().expect("enumerate the keys");
         (table, keys)
     }
 
-    /// **零遺漏**（§2.9 條件 2 方向 (i)，依據 `R5` §6.1）。
+    /// **No omissions**: every boundary observable the schema enumerates
+    /// has a row in the classification table.
     ///
-    /// 反向變異：自歸類表刪除任一列 ⇒ 本條變紅。
+    /// Reverse mutation: deleting any row from the classification table
+    /// must turn this test red.
     #[test]
-    fn adr0067_歸類表對response_schema零遺漏() {
+    fn no_boundary_observable_is_missing_from_the_classification_table() {
         let (table, keys) = table_and_keys();
         let rows = table_rows(&table);
         let missing: Vec<&Key> = keys.iter().filter(|key| !rows.contains_key(key)).collect();
         assert!(
             missing.is_empty(),
-            "{} 個邊界可觀測量未入歸類表（§2.1：歸屬枚舉無「未歸類」值）：{:#?}",
+            "{} boundary observables are missing from the classification table (the attribution enumeration must have no \"unclassified\" value): {:#?}",
             missing.len(),
             &missing[..missing.len().min(12)]
         );
     }
 
-    /// **零孤兒**（§2.9 條件 2 方向 (ii)——`R5` §6.3 的原文方向）。
+    /// **No orphans**: every row in the classification table corresponds
+    /// to a real path in the response schema.
     ///
-    /// 反向變異：自 response schema 刪除任一 path ⇒ 該列成為孤兒 ⇒ 本條變紅。
+    /// Reverse mutation: deleting any path from the response schema turns
+    /// its row into an orphan, which must turn this test red.
     #[test]
-    fn adr0067_歸類表無孤兒列() {
+    fn the_classification_table_has_no_orphan_rows() {
         let (table, keys) = table_and_keys();
         let rows = table_rows(&table);
         let orphans: Vec<&Key> = rows
@@ -862,30 +966,34 @@ mod tests {
             .collect();
         assert!(
             orphans.is_empty(),
-            "{} 列在 response schema 已無對應 path：{:#?}",
+            "{} rows in the classification table no longer correspond to a path in the response schema: {:#?}",
             orphans.len(),
             &orphans[..orphans.len().min(12)]
         );
     }
 
-    /// **戳記一致**（§2.9 條件 3，`R5` §6.3 逐字回復的 bundle 雜湊要求）。
+    /// **Consistent stamping**: the bundle hash the classification table
+    /// records matches the build constant.
     #[test]
-    fn adr0067_歸類表的bundle雜湊與build常數一致() {
+    fn the_classification_tables_bundle_hash_matches_the_build_constant() {
         let (table, _) = table_and_keys();
         assert_eq!(
-            table["protocolSchemaSha256"].as_str().expect("欄位缺"),
+            table["protocolSchemaSha256"].as_str().expect("field is missing"),
             env!("ODF_RS_PROTOCOL_SCHEMA_SHA256"),
-            "歸類表所記 bundle 雜湊與 build 常數不符"
+            "the bundle hash recorded in the classification table does not match the build constant"
         );
     }
 
-    /// 每個鍵**恰**有一種歸屬（§2.1），且 `clause` 欄指向真實條文。
+    /// Every key has **exactly** one attribution, and the `clause` column
+    /// points to a real clause.
     ///
-    /// `adr-0067-rev4-review.md` 的 `A2`：舊版對表本身零約束——重複列帶互相衝突的
-    /// 歸屬、`clause` 欄寫一個不存在的條文名，七根測試全綠。§2.1 的「**恰**有一種
-    /// 歸屬」原本沒有任何機器守衛。
+    /// An earlier version placed zero constraints on the table itself —
+    /// duplicate rows with mutually conflicting attributions, or a
+    /// `clause` column naming a clause that does not exist, all passed
+    /// every test. "Exactly one attribution" originally had no machine
+    /// guard at all.
     #[test]
-    fn adr0067_歸類表每鍵恰一歸屬且條文名為實() {
+    fn every_key_has_exactly_one_attribution_and_a_real_clause() {
         let (table, _) = table_and_keys();
         let rows = table["rows"].as_array().expect("rows");
         let mut seen: BTreeMap<Key, BTreeSet<String>> = BTreeMap::new();
@@ -902,25 +1010,27 @@ mod tests {
         assert_eq!(
             seen.len(),
             rows.len(),
-            "歸類表有重複鍵——§2.1 要求每個邊界可觀測量**恰**有一種歸屬"
+            "the classification table has duplicate keys — every boundary observable must have exactly one attribution"
         );
         let conflicting: Vec<_> = seen
             .iter()
             .filter(|(_, values)| values.len() > 1)
             .map(|(key, values)| (key.path.clone(), values.clone()))
             .collect();
-        assert!(conflicting.is_empty(), "同一鍵有多個歸屬：{conflicting:#?}");
+        assert!(conflicting.is_empty(), "the same key has multiple attributions: {conflicting:#?}");
 
-        // `clause` 必須指向本 ADR 或其裁決真實存在的條文，不得是自由字串。
+        // `clause` must point to a clause that genuinely exists; it must not be a free-form string.
         let unknown: Vec<String> = rows
             .iter()
             .map(|row| row["clause"].as_str().expect("clause").to_owned())
             .filter(|clause| {
-                // **前綴逃逸已關閉**（`adr-0067-rev5-review.md` 的 `B1`）：舊版接受
-                // `§2.1 成分 <任意>` 與 `§2.3 (<任意>`，於是 19 列可以指向不存在的
-                // 條文而 63 根全綠。成分只有 1–5、出面只有 (a)–(d″)，兩者都是**閉集**，
-                // 白名單化的成本近乎零——而本測試的 doc comment 宣稱的正是
-                // 「不得是自由字串」。
+                // **Prefix-matching escape hatches are closed**: an earlier
+                // version accepted anything starting with the component or
+                // out-of-surface clause prefixes, so a row could point at a
+                // clause that did not exist and every test still passed.
+                // Both domains are small, closed sets, so listing them out
+                // literally costs almost nothing — and doing so is exactly
+                // what this test's own doc comment already claimed.
                 !KNOWN_CLAUSES.contains(&clause.as_str())
                     && !COMPONENT_CLAUSES.contains(&clause.as_str())
                     && !OUT_OF_SURFACE_CLAUSES.contains(&clause.as_str())
@@ -928,28 +1038,31 @@ mod tests {
             .collect();
         assert!(
             unknown.is_empty(),
-            "clause 欄指向不存在的條文：{unknown:#?}"
+            "the clause column points to a clause that does not exist: {unknown:#?}"
         );
     }
 
-    /// 歸屬值恰三類，**無「未歸類」**（§2.1）。
+    /// The attribution enumeration has exactly three classes, with no
+    /// "unclassified" value.
     #[test]
-    fn adr0067_歸類表的歸屬值全部合法() {
+    fn every_attribution_value_in_the_classification_table_is_valid() {
         let (table, _) = table_and_keys();
         let bad: Vec<(String, String)> = table_rows(&table)
             .iter()
             .filter(|(_, (attribution, _))| !attribution_is_valid(attribution))
             .map(|(key, (attribution, _))| (key.path.clone(), attribution.clone()))
             .collect();
-        assert!(bad.is_empty(), "非法歸屬值：{bad:#?}");
+        assert!(bad.is_empty(), "invalid attribution values: {bad:#?}");
     }
 
-    /// `C-9`：schema 外可觀測量以字面清單凍結於**本測試源碼**內。
+    /// Behavior observable outside the schema is frozen as a literal list
+    /// **in this test's own source**.
     ///
-    /// 兩個方向都紅：表少一項（新增第四項卻沒改這裡）與表多一項
-    /// （改了這裡卻沒改表）。
+    /// Both directions must turn red: the table missing an item (a fourth
+    /// item was added but this file was not updated), and the table having
+    /// an extra item (this file was updated but the table was not).
     #[test]
-    fn adr0067_schema外可觀測量與源碼字面清單雙向相等() {
+    fn schema_external_observables_and_the_frozen_source_list_match_both_ways() {
         let (table, _) = table_and_keys();
         let listed: BTreeSet<String> = table_rows(&table)
             .keys()
@@ -962,48 +1075,54 @@ mod tests {
             .collect();
         assert_eq!(
             listed, frozen,
-            "schema 外可觀測量的表列與通道 registry 不符——雙向；新增一列必須改測試源碼"
+            "schema-external observables in the table and in the channel registry disagree in one direction or the other; adding a row means editing this file too"
         );
     }
 
-    /// `C-17`：通道 registry 自身的形狀——恰四條通道，每條恰有一種處置。
+    /// The channel registry's own shape: exactly four channels, each with
+    /// exactly one disposition.
     ///
-    /// 這一條與上面的雙向相等**不同**：那條驗表與 registry 一致，這條驗 registry
-    /// 本身沒有塌陷成一份無人背書的清單。
+    /// This is **different** from the bidirectional-equality check above:
+    /// that one checks the table against the registry; this one checks
+    /// that the registry itself has not collapsed into an unendorsed list.
     #[test]
-    fn adr0067_邊界通道registry恰四條且每條有處置() {
+    fn the_boundary_channel_registry_has_exactly_four_channels_each_with_a_disposition() {
         const EXPECTED_CHANNELS: [&str; 4] = ["exit-status", "filesystem", "stderr", "stdout"];
         let names: BTreeSet<&str> = BOUNDARY_CHANNELS.iter().map(|c| c.name).collect();
         assert_eq!(
             names,
             BTreeSet::from(EXPECTED_CHANNELS),
-            "通道 registry 的鍵不是 `C-14` 的四條——新增通道是協定變更控制事件"
+            "the channel registry's keys are not the four boundary channels of a single-shot process; adding a channel is a protocol change-control event"
         );
         for channel in BOUNDARY_CHANNELS {
             assert!(
                 !channel.rows.is_empty() || !channel.exclusions.is_empty(),
-                "通道 `{}` 既無表列也無具名排除——`C-17` 要求每條通道恰有一種處置",
+                "channel `{}` has neither table rows nor a named exclusion; every channel must have exactly one disposition",
                 channel.name
             );
             for (subject, clause) in channel.exclusions {
                 assert!(
                     clause.starts_with("C-"),
-                    "通道 `{}` 的排除項 `{subject}` 未附條文名",
+                    "channel `{}`'s exclusion `{subject}` has no clause attached",
                     channel.name
                 );
             }
         }
     }
 
-    /// 歸類表宣告的 `attributionValues` 與 walker 的合法值清單**雙向相等**。
+    /// The classification table's declared `attributionValues` and the
+    /// walker's list of legal values are **equal in both directions**.
     ///
-    /// `adr-0067-rev4-review.md` 的 `B9`：該欄位首版**只有一處寫入**（產生器）、
-    /// **零處讀取**，於是它與 `attribution_is_valid()` 可以各自演化而全綠。
-    /// 這與 `C-9` 對 schema 外清單所立的雙向相等是同一個機制，只是那時漏了這一份。
-    /// 本條驗的是**兩份清單相等**，不驗任一份完整——完整性由 §2.1 的條文與覆核承擔，
-    /// 與 `C-17` 對通道 registry 的同一句話同級，不得混為一談。
+    /// In an earlier version this field was written in exactly one place
+    /// (the generator) and read in zero, so it and `attribution_is_valid()`
+    /// could drift apart from each other with every test still green. This
+    /// is the same mechanism as the bidirectional equality check on the
+    /// schema-external list, just applied to a list that check missed.
+    /// This test verifies that the **two lists agree**, not that either one
+    /// is complete — completeness of the domain itself is a separate
+    /// concern, carried by the spec and by review.
     #[test]
-    fn adr0067_歸類表宣告的歸屬值與walker白名單雙向相等() {
+    fn the_classification_tables_declared_attribution_values_match_the_walkers_whitelist() {
         let (table, _) = table_and_keys();
         let declared: Vec<String> = table["attributionValues"]
             .as_array()
@@ -1012,7 +1131,7 @@ mod tests {
             .map(|value| {
                 value
                     .as_str()
-                    .expect("attributionValues 項不是字串")
+                    .expect("an attributionValues entry is not a string")
                     .to_owned()
             })
             .collect();
@@ -1024,42 +1143,52 @@ mod tests {
         expected.push(CHANNEL_FAMILY_LITERAL.to_owned());
         assert_eq!(
             declared, expected,
-            "歸類表的 attributionValues 與 walker 的合法值清單不符——雙向；\
-             兩份清單任一方變動都必須改另一方"
+            "the classification table's attributionValues and the walker's list of legal values disagree in one direction or the other; \
+             a change to either list must be matched in the other"
         );
-        // 宣告的每一個值都必須真的通過 walker 的判定（開放族的字面除外，
-        // 它是族的宣告而不是一個歸屬值）。
+        // Every declared value must actually pass the walker's own check
+        // (except for the open-family literal itself, which declares the
+        // family rather than being an attribution value).
         for value in &declared {
             if value == CHANNEL_FAMILY_LITERAL {
                 continue;
             }
             assert!(
                 attribution_is_valid(value),
-                "歸類表宣告了 walker 不接受的歸屬值：{value}"
+                "the classification table declares an attribution value the walker does not accept: {value}"
             );
         }
     }
 
-    /// `C-24`：每一 value／`PRESENCE` 列的 `constraintSha256` 與 walker 重算相符。
+    /// Every value/`PRESENCE` row's `constraintSha256` matches the walker's
+    /// own recomputation.
     ///
-    /// 這一條補的是 **path 鍵模型的值域軸盲區**（ledger 的 `M5`）：陣列基數、
-    /// enum 值域、`const` 值的變更**不增不減任何 path**，於是零遺漏與零孤兒兩向
-    /// 都維持全綠，唯一會紅的 bundle 戳記又能被機械重蓋清掉——重蓋過程一格都
-    /// 不必讀。逐列指紋使同一個變更在 diff 上以**受影響的列**現形。
+    /// This closes a blind spot in the path-keyed model: a change to array
+    /// cardinality, an enum's value domain, or a `const` value adds or
+    /// removes no paths at all, so both the no-omissions and no-orphans
+    /// checks stay green, and the one thing that would turn red — the
+    /// bundle stamp — can be mechanically recomputed without anyone reading
+    /// a single changed field. A per-row fingerprint makes the same change
+    /// show up in a diff as **the affected rows**.
     ///
-    /// **本條強制的是可見性，不是理解。** 指紋可以被工具一次全部重算；擋住的是
-    /// 「沒有任何一列動過」這件事，理解義務由 `C-18` (iii) 與條件 4 承擔。
-    /// 這與 `C-17` 第四殘差同級，如實登錄，不宣稱歸零（`C-24`）。
+    /// **This enforces visibility, not understanding.** The fingerprints
+    /// can be recomputed wholesale by a tool; what this blocks is the
+    /// possibility that "not a single row actually changed," while the
+    /// duty to understand *why* falls on review. This is an acknowledged,
+    /// stated limit, not a claim that the blind spot has been eliminated.
     ///
-    /// 附帶：本條同時是 Rust walker 與 `enumerate_keys_r02.py` 的**跨語言對帳**。
-    /// 兩側各自算指紋，正規化只要有一個 byte 不同，這裡立刻紅。
+    /// Incidentally, this test also serves as a cross-language
+    /// reconciliation between the Rust walker and a companion Python
+    /// implementation: each side computes its own fingerprint, and if the
+    /// canonicalization differs by even one byte, this test goes red
+    /// immediately.
     #[test]
-    fn adr0067_每列的約束指紋與walker重算相符() {
+    fn every_rows_constraint_fingerprint_matches_the_walkers_recomputation() {
         let (table, _) = table_and_keys();
         let root = repository_root();
         let schema = read_json(&root.join("schemas/protocol/v1/response.schema.json"));
-        let walker = Walker::new(&schema).expect("建立 walker");
-        let computed = walker.keys_with_constraints().expect("枚舉鍵與指紋");
+        let walker = Walker::new(&schema).expect("build the walker");
+        let computed = walker.keys_with_constraints().expect("enumerate the keys and fingerprints");
 
         let mut mismatched = Vec::new();
         let mut missing_field = Vec::new();
@@ -1068,7 +1197,8 @@ mod tests {
             let kind = row["kind"].as_str().expect("kind");
             let declared = row.get("constraintSha256").and_then(Value::as_str);
             if kind == "schemaExternal" {
-                // `C-24`：schema 外列免設此欄——其所指不在 response schema 內。
+                // schema-external rows are exempt from this field — what
+                // they refer to is not inside the response schema.
                 if declared.is_some() {
                     unexpected_field.push(row["path"].as_str().unwrap_or("?").to_owned());
                 }
@@ -1085,61 +1215,76 @@ mod tests {
             };
             let expected = computed
                 .get(&key)
-                .expect("零孤兒測試保證此鍵存在於 schema 側");
+                .expect("the no-orphans test guarantees this key exists on the schema side");
             if declared != expected {
                 mismatched.push(format!(
-                    "{} {} [{}]：表 {declared} ≠ 重算 {expected}",
+                    "{} {} [{}]: table has {declared}, recomputed {expected}",
                     key.kind, key.path, key.variant
                 ));
             }
         }
         assert!(
             missing_field.is_empty(),
-            "以下列缺 constraintSha256（`C-24` 要求每一 value／PRESENCE 列皆有）：{missing_field:#?}"
+            "the following rows are missing constraintSha256 (every value/PRESENCE row must have one): {missing_field:#?}"
         );
         assert!(
             unexpected_field.is_empty(),
-            "schemaExternal 列不得有 constraintSha256（`C-24`）：{unexpected_field:#?}"
+            "schemaExternal rows must not have a constraintSha256: {unexpected_field:#?}"
         );
         assert!(
             mismatched.is_empty(),
-            "以下列的約束指紋與重算不符——約束漂移了而 path 集合沒動：{mismatched:#?}"
+            "the following rows' constraint fingerprints do not match the recomputation — the constraint drifted while the path set did not move: {mismatched:#?}"
         );
     }
 
-    /// 凍結資產**實際用到**的每一個 schema 關鍵字，三份白名單都必須認得。
+    /// Every schema keyword **actually used** by the frozen protocol
+    /// assets must be recognized by all three of the independent
+    /// keyword whitelists that exist for them.
     ///
-    /// 同一批凍結資產上有**三份互相獨立的關鍵字白名單**：本檔的 `KNOWN_KEYWORDS`、
-    /// `odf_rs_lab/schema.py` 的 `_SUPPORTED ∪ _ANNOTATIONS`、以及探針枚舉器的
-    /// `KNOWN_KEYWORDS`。它們可以各自演化到某一份漏掉一個關鍵字，而只有在**有人
-    /// 真的用到那個關鍵字的那一天**才會爆——ADR-0069 `K-4` 的 `description` 就是
-    /// 那一天：裁決寫「walker 的 `KNOWN_KEYWORDS` 已含 `description`（本方查證）」，
-    /// 該句對 Rust 為真、對 Python 為假，剛修好的 `verify-protocol` 當場轉紅。
+    /// The same frozen assets are checked against **three mutually
+    /// independent keyword whitelists**: this file's `KNOWN_KEYWORDS`, a
+    /// companion Python schema module's supported-and-annotation keywords,
+    /// and a separate probe enumerator's own `KNOWN_KEYWORDS`. Each of
+    /// these can drift and miss a keyword without anyone noticing, until
+    /// the day someone actually uses that keyword. That happened once: a
+    /// `description` field's presence was asserted to be already covered
+    /// by the Rust walker's whitelist, which was true for Rust but false
+    /// for Python, and a companion strict-schema checker went red the
+    /// moment that was fixed.
     ///
-    /// 該事件的處置是把 `description` 加進 Python 那份——**移除具名實例**。
-    /// 首輪查核指出該類仍有兩個活著的實例（`anyOf`、`format`，Rust 有而 Python
-    /// 沒有），只是今天沒有資產用到（`adr-0069-rev1-review.md` 的 `B1`）。
+    /// The fix at the time was to add `description` to the Python side —
+    /// removing that one named instance. A first review pass found two
+    /// more living instances of the same class (`anyOf` and `format`,
+    /// known to Rust but not to Python), just not yet used by any asset.
     ///
-    /// **本測試刻畫的性質，如實**：「凡資產用到、**且至少一份認得**的關鍵字，三份都
-    /// 認得」。實作先取三份的**聯集**再與資產用到的關鍵字取交集，所以**三份都不認得**
-    /// 的關鍵字根本不進入受檢集合——`adr-0067-rev5-review.md` 的 `B7` 以
-    /// `request.schema.json` 根層加 `"examples"` ＋機械重蓋兩個戳記實測，62 根全綠。
-    /// 該殘差由**另一道閘門**承接：`verify-protocol` 的 `StrictSchema` 對同一構造回
-    /// 「unsupported schema keyword examples」（查核方實測）。分工如實登錄，不合併宣稱。
+    /// **The property this test actually establishes, stated honestly**:
+    /// "every keyword an asset uses, and that at least one whitelist
+    /// recognizes, is recognized by all three." The implementation first
+    /// takes the **union** of all three whitelists and intersects it with
+    /// the keywords the assets actually use, so a keyword **none of the
+    /// three** recognizes never enters the checked set at all — that
+    /// residual gap is picked up by a separate gate elsewhere, which
+    /// rejects an unsupported schema keyword outright. The two checks'
+    /// division of labor is recorded honestly here rather than folded
+    /// into one overstated claim.
     ///
-    /// 不是「三份逐字相等」：
-    /// 後者會把「某份多列一個沒人用的關鍵字」也判成錯，那不是缺陷。上限如實登錄
-    /// ——它不保證未使用的關鍵字在三份間一致，只保證**啟用一個新關鍵字必然先
-    /// 讓這裡變紅**，而那正是 `description` 那天缺的紅燈。
+    /// This is not "all three lists are identical": that stronger claim
+    /// would also flag a whitelist that lists one extra keyword nobody
+    /// uses, which is not a defect. The honest limit is that this test
+    /// does not guarantee unused keywords agree across all three lists —
+    /// only that **turning on a new keyword must turn this test red
+    /// first**, which is exactly the red light that was missing the day
+    /// the `description` gap was found.
     #[test]
-    fn 凍結資產用到的關鍵字三份白名單都認得() {
+    fn every_keyword_the_frozen_assets_use_is_recognized_by_all_three_whitelists() {
         let root = repository_root();
-        // 資產實際用到的關鍵字：兩份 protocol schema 內每一個 object 的鍵。
+        // The keywords the assets actually use: every object key inside
+        // the two protocol schemas.
         fn collect(node: &Value, used: &mut BTreeSet<String>) {
             match node {
                 Value::Object(map) => {
                     for (key, value) in map {
-                        // `properties`／`$defs` 之下是**名字**不是關鍵字。
+                        // Under `properties`/`$defs` these are **names**, not keywords.
                         if key == "properties" || key == "$defs" {
                             used.insert(key.clone());
                             if let Some(children) = value.as_object() {
@@ -1164,9 +1309,11 @@ mod tests {
         ] {
             collect(&read_json(&root.join(asset)), &mut used);
         }
-        // enum／const 的**值**不是關鍵字；只有 object 的鍵才是，而值裡的 object
-        // （例如 `const` 指向一個物件）目前不存在。以 Rust 白名單為過濾器會使本
-        // 測試恆真，故改以「出現在任一份白名單內」為關鍵字的判準——三份的聯集。
+        // Values of `enum`/`const` are not keywords; only object keys are,
+        // and no value currently contains a nested object (for example, a
+        // `const` pointing at one). Filtering purely by the Rust whitelist
+        // would make this test vacuously true, so instead a keyword only
+        // counts if it appears in **any** of the three whitelists — their union.
         let rust: BTreeSet<String> = KNOWN_KEYWORDS.iter().map(|k| (*k).to_owned()).collect();
         let python = python_keyword_set(
             &root.join("odf_rs_lab/schema.py"),
@@ -1178,7 +1325,7 @@ mod tests {
         );
         assert!(
             python.len() > 10 && probe.len() > 10,
-            "白名單解析失敗，不是通過"
+            "failed to parse a whitelist, rather than the check actually passing"
         );
         let union: BTreeSet<String> = rust
             .union(&python)
@@ -1189,26 +1336,27 @@ mod tests {
         for (name, list) in [
             ("Rust walker", &rust),
             ("StrictSchema", &python),
-            ("枚舉器", &probe),
+            ("probe enumerator", &probe),
         ] {
             let missing: Vec<&String> = used.difference(list).collect();
             assert!(
                 missing.is_empty(),
-                "{name} 的白名單缺凍結資產實際用到的關鍵字：{missing:?}"
+                "{name}'s whitelist is missing a keyword the frozen assets actually use: {missing:?}"
             );
         }
     }
 
-    /// 自 Python 源碼取出一或多個字面 set／frozenset 的字串成員。
+    /// Extracts the string members of one or more literal set/frozenset
+    /// expressions from Python source.
     fn python_keyword_set(path: &Path, names: &[&str]) -> BTreeSet<String> {
-        let source = fs::read_to_string(path).expect("讀 Python 檔");
+        let source = fs::read_to_string(path).expect("read the Python file");
         let mut out = BTreeSet::new();
         for name in names {
             let Some(start) = source.find(&format!("{name} = {{")) else {
-                panic!("{}：找不到 {name}", path.display());
+                panic!("{}: could not find {name}", path.display());
             };
             let body = &source[start..];
-            let end = body.find('}').expect("未閉合的 set 字面");
+            let end = body.find('}').expect("unclosed set literal");
             for token in body[..end].split('"').skip(1).step_by(2) {
                 out.insert(token.to_owned());
             }
@@ -1228,43 +1376,62 @@ mod tests {
         "C-11",
         "C-12",
         "C-13",
-        // `C-16`／`C-17` 由 `2026-08-23-fable-verdict-adr-0067-schema-external.md`
-        // 給定。加進本清單是被機器逼出來的：三個新列落地時本測試先紅。
+        // Adding these two to this list was forced by the check itself:
+        // this test went red first, the moment the three rows that needed
+        // them landed.
         "C-16",
         "C-17",
-        // ADR-0069 `K-9`：`errorResponse.result.readContractVersion` 的歸屬。
-        // 同樣是被逼出來的——該裁決自己的 `K-8` 說不會新增列，walker 的
-        // 零遺漏方向證明會，`K-9` 是其更正。
+        // The attribution of `errorResponse.result.readContractVersion`.
+        // This entry was likewise forced by the check: an earlier decision
+        // said no new row would be needed, but the no-omissions direction
+        // of the walker proved otherwise, and this entry is the correction.
         "ADR-0069 裁決 K-9",
         "§2.1 成分 3",
-        // `裁決 §9`：分類裁決對工單 §3 的 88 個 settled 列逐列複核的那一節。
-        // 首版把這 16 列的 `clause` 寫成「工單 §3（裁決 §9 …）」，權威順序寫反
-        // ——裁決 §9 正是在指出工單 §3 有四處問題（`adr-0067-rev4-review.md`
-        // 的 `B11`）。工單保留在括號內作出處。
+        // The section of a classification decision that reviewed 88
+        // settled rows one by one. An earlier version wrote these 16 rows'
+        // `clause` with the two citations in the wrong authority order;
+        // the review section is what pointed out that the other document
+        // had four problems, not the other way around. The other
+        // document's own section is kept in parentheses as its source.
         "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-        // `C-19`：§2.3 (c) 的選擇子列。加進本清單同樣是被機器逼出來的——
-        // 該列落地時本測試先紅，與 `C-16` 三列落地時是同一機制。
+        // The selector row for one specific out-of-scope reason. Adding
+        // this to this list was forced the same way: this test went red
+        // first, by the same mechanism as the two entries above.
         "C-19",
-        // `AQ-2.3`：ADR-0084 的三列改名對。同樣是被機器逼出來的——三列落地時
-        // 本測試先紅（「clause 欄指向不存在的條文」逐字點名三次）。
-        // **本清單不在 ADR-0084 起草時所引探針的封閉集合內**：該探針為關閉計數
-        // 沿用既有條文 `§2.1 成分 5`（已在 `COMPONENT_CLAUSES` 內），故從未觸及
-        // 本清單。真正的封閉集合因新條文而多出這一項。
+        // A three-row rename pair. Likewise forced by the check: this test
+        // went red first when those three rows landed, naming the missing
+        // clause three times over. **This entry was not covered by the
+        // closed set considered when that rename was designed** — the
+        // probe used at the time reused an existing clause already present
+        // in the component-clause list for its row count, so it never
+        // touched this list. The actual closed set gained this one
+        // additional entry because of the new clause.
         "AQ-2.3",
     ];
 
-    /// `C-31`：`(clause, attribution)` 對的**列數多重集**與源碼名冊相等。
+    /// The **multiset of row counts** for each `(clause, attribution)`
+    /// pair matches the registry defined in this source file.
     ///
-    /// 集合對集合的比較看不見「同列兩格一起改」——`C-27` 原本如此，rev6 的 `A4` 量到
-    /// 246 of 253 列可以那樣無聲漂移。多重集把每個對的**列數**也釘住，於是任何單列的
-    /// 重新歸類必使恰兩個對的列數各異（或產生名冊外的對），算術上必紅。
+    /// A set-to-set comparison cannot see "the same row's two cells
+    /// changed together" — an earlier check compared only sets, and
+    /// measurement showed the vast majority of rows could drift that way
+    /// without detection. Turning the comparison into a multiset, with
+    /// each pair's row count pinned down, means any single-row
+    /// reclassification must make exactly two pairs' counts differ (or
+    /// produce a pair outside the registry), which is red by arithmetic
+    /// necessity.
     ///
-    /// **失敗訊息必須列名列數相異的對**——`C-31` (i) 明文「僅布林紅不列名者不合本條」。
+    /// **The failure message must name the pairs whose counts differ** —
+    /// a bare boolean red with no names does not satisfy this requirement.
     ///
-    /// 綠者恰為保持多重集不變的編輯：多列互償置換與名冊同批共改。那是登錄的餘量，
-    /// 不是缺陷洩漏，其守衛在 `C-18` (iii)／條件 4 與對名冊 diff 的逐項覆核。
+    /// The edits that stay green are exactly those that leave the
+    /// multiset unchanged: a balanced swap across multiple rows, or
+    /// updating the table and this registry together in the same commit.
+    /// That is the acknowledged slack in this guarantee, not a leaking
+    /// defect; it is guarded instead by diff visibility and by clause-by-
+    /// clause review of the registry's diff.
     #[test]
-    fn adr0067_條文與歸屬的對應與源碼名冊多重集相等() {
+    fn clause_attribution_pairs_row_counts_match_the_source_registry() {
         let (table, _) = table_and_keys();
         let mut in_table: BTreeMap<(String, String), usize> = BTreeMap::new();
         for row in table["rows"].as_array().expect("rows") {
@@ -1292,44 +1459,58 @@ mod tests {
             let expected = roster.get(key).copied().unwrap_or(0);
             if actual != expected {
                 differing.push(format!(
-                    "({}, {})：表 {actual} 列 ≠ 名冊 {expected} 列",
+                    "({}, {}): table has {actual} rows, registry expects {expected}",
                     key.0, key.1
                 ));
             }
         }
         assert!(
             differing.is_empty(),
-            "(clause, attribution) 對的列數與 CLAUSE_ATTRIBUTIONS 不符——\
-             任何單列重新歸類必在此現形（`C-31`）：{differing:#?}"
+            "the row counts for (clause, attribution) pairs do not match CLAUSE_ATTRIBUTIONS — \
+             any single-row reclassification must show up here: {differing:#?}"
         );
     }
 
-    /// `C-32`：容器節點自身可帶的鍵，逐類白名單＋釘定，fail-closed。
+    /// The keys a container node may carry on itself: whitelisted per
+    /// class, pinned, and fail-closed.
     ///
-    /// `C-25` 禁絕了容器上的 `description`／`title`，而 rev7 的 `A1` 量到那只是載體的
-    /// **註解半**：約束關鍵字同樣不進任何片段。八個構造全綠，其中
-    /// `$defs.successResponse.required` 加一個不存在的 property 使 **success envelope
-    /// 變成不可滿足**——一個沒有任何回應能通過驗證的協定，所有閘門全綠。裁決另量出
-    /// 第九個載體：容器的 `type` 翻面（`X7`），所以「約束關鍵字」這個說法**還少講了
-    /// 一個活的鍵**。
+    /// An earlier check blocked `description`/`title` on a container, but
+    /// that turned out to cover only the annotation half of the problem:
+    /// constraint keywords were equally unprotected, never entering any
+    /// fragment. Eight constructions were tried, and every one passed —
+    /// including adding a nonexistent property to
+    /// `$defs.successResponse.required`, which makes the **success
+    /// envelope unsatisfiable** (a protocol where no response can ever
+    /// validate, with every gate green). A ninth construction was also
+    /// found: flipping a container's `type` — so "constraint keywords"
+    /// alone was still missing one live key.
     ///
-    /// `C-25` 自陳「殘差比洞窄即不誠實」——該理由適用於它自己，由同一作者更正。
+    /// **fail-closed**: the whitelist is a literal list; a new keyword
+    /// added to `KNOWN_KEYWORDS` without an explicit disposition (folded
+    /// in, pinned, or forbidden) is automatically disallowed on a
+    /// container. The guarantee here is the same as elsewhere in this
+    /// file: **guaranteed noisiness, not guaranteed impossibility**.
     ///
-    /// **fail-closed**：白名單是字面清單，新關鍵字進了 `KNOWN_KEYWORDS` 而沒有經條文
-    /// 指派處置（摺入／釘定／禁絕），在容器上就自動不可帶。定價與 `C-25` 相同：
-    /// **保證吵鬧，不保證不可能**。
-    ///
-    /// **殘差如實**：根節點 `$schema`／`$id`／`title` 的**值**只由 bundle 戳記承擔；
-    /// 死 `$defs` 依 `C-35` (b) 的可達性斷言**不可存在**——`C-24` 殘差 (ii) 的
-    /// 類別自此為空，不復為殘差（`C-36`）。`required` 的**次序**不入任何比對。
+    /// **Honest residuals**: the root node's `$schema`/`$id`/`title`
+    /// *values* are covered only by the bundle stamp; a dead `$defs` entry
+    /// is ruled out entirely by a reachability assertion elsewhere, so
+    /// that particular residual category is now empty. The **order** of
+    /// `required` is not compared anywhere.
     #[test]
-    fn adr0067_容器節點自身的鍵受逐類白名單與釘定所限() {
-        // rev9 `A2`：`C-35` (b) 明文寫「**即 `ROOT_BRANCHES` 字面**」，理由就在同一句
-        // 裡（「以免根段釘定與可達起點各自演化」）。先前這個 const 宣告在 `fn check`
-        // 的 `is_root` 分支**內部**，斷言處根本不在作用域，於是可達起點是**第三份
-        // 字面**——而此處的註解宣稱它是同一份。查核者以編譯錯誤否證了那句註解。
+    fn container_nodes_own_keys_are_bound_by_a_per_class_whitelist_and_pinning() {
+        // The reachability starting points must literally be the same
+        // `ROOT_BRANCHES` constant used to pin the root's branches, so that
+        // the root pinning and the reachability starting point cannot
+        // drift apart from each other. An earlier version declared this
+        // const *inside* one branch of `fn check`, out of scope at the
+        // point it was asserted against, so the actual starting point was
+        // a **third, separate literal** — while a comment right next to it
+        // claimed it was the same one. That claim was falsified by a
+        // compiler error.
         //
-        // 承重的不是散文的意圖，是散文對機器的**事實陳述**。提到函式外，兩處引用同一份。
+        // What carries weight here is not the intent of the prose but its
+        // **factual claim about the code**: this constant is referenced
+        // from outside the function, and both call sites use this same one.
         const ROOT_BRANCHES: [&str; 2] = ["#/$defs/successResponse", "#/$defs/errorResponse"];
 
         let root = repository_root();
@@ -1357,20 +1538,29 @@ mod tests {
                     let keys: BTreeSet<&str> = map.keys().map(String::as_str).collect();
                     let expected: BTreeSet<&str> = ROOT_KEYS.into_iter().collect();
                     if keys != expected {
-                        out.push(format!("{where_}：根節點的鍵集合不是釘定的五個：{keys:?}"));
+                        out.push(format!("{where_}: the root node's key set is not the pinned five: {keys:?}"));
                     }
-                    // 根的 `oneOf` **恰為**兩個 envelope 的 `$ref` 分支。
+                    // The root's `oneOf` must be **exactly** the two
+                    // envelopes' `$ref` branches.
                     //
-                    // **不得先濾再比**（rev8 `A1`／`A2`）：先前此處以
-                    // `filter_map(|b| b.get("$ref"))` 取出帶 `$ref` 的子清單再比對，
-                    // 於是任何**不帶** `$ref` 的分支被靜默丟棄，該比較對任意數量的
-                    // 非 `$ref` 分支恆真。實測 `Y2`（追加 `{"type": "string"}` 分支）
-                    // 使**一個裸 JSON 字串成為合法 response** 而 18 根測試全綠。
+                    // **Must not filter, then compare** — an earlier
+                    // version pulled out only the branches that had a
+                    // `$ref` before comparing, which meant any branch
+                    // *without* one was silently dropped, and the
+                    // comparison was then vacuously true no matter how
+                    // many non-`$ref` branches were added. A construction
+                    // that appended a `{"type": "string"}` branch let
+                    // **a bare JSON string count as a valid response**,
+                    // with every other test still green.
                     //
-                    // 同時釘定每個分支的**鍵集合恰為** `{"$ref"}`。根的兩個分支落在
-                    // `$ref` 豁免（見下）與 `keys()` 域外的**交集**，是 `C-32` (iii)
-                    // fail-closed 宣稱唯一的活出口（實測 `Y1`／`Y1b`／`Z5` 皆全綠）；
-                    // 在此釘定即關閉該交集，`$ref` 豁免的其餘部分不受影響。
+                    // This also pins each branch's key set to be exactly
+                    // `{"$ref"}`. The root's two branches sit at the
+                    // **intersection** of the `$ref` exemption below and
+                    // being outside the domain `keys()` walks — the one
+                    // live escape hatch this fail-closed design would
+                    // otherwise have. Pinning them here closes that
+                    // intersection without affecting the rest of the
+                    // `$ref` exemption.
                     match map.get("oneOf").and_then(Value::as_array) {
                         Some(list) if list.len() == ROOT_BRANCHES.len() => {
                             for (index, branch) in list.iter().enumerate() {
@@ -1380,14 +1570,14 @@ mod tests {
                                     .unwrap_or_default();
                                 if keys != ["$ref"] {
                                     out.push(format!(
-                                        "{where_}.oneOf[{index}]：分支的鍵集合不是恰 \
-                                         `{{$ref}}`：{keys:?}"
+                                        "{where_}.oneOf[{index}]: the branch's key set is not exactly \
+                                         `{{$ref}}`: {keys:?}"
                                     ));
                                 }
                                 if branch.get("$ref") != Some(&Value::from(ROOT_BRANCHES[index])) {
                                     out.push(format!(
-                                        "{where_}.oneOf[{index}]：$ref 不是釘定的 \
-                                         `{}`：{:?}",
+                                        "{where_}.oneOf[{index}]: $ref is not the pinned \
+                                         `{}`: {:?}",
                                         ROOT_BRANCHES[index],
                                         branch.get("$ref")
                                     ));
@@ -1395,62 +1585,93 @@ mod tests {
                             }
                         }
                         other => out.push(format!(
-                            "{where_}：根的 oneOf 不是釘定的兩個 envelope 分支：{other:?}"
+                            "{where_}: the root's oneOf is not the pinned two envelope branches: {other:?}"
                         )),
                     }
                 } else if !structural.is_empty() {
                     *count += 1;
                     if structural.len() != 1 {
-                        out.push(format!("{where_}：容器帶多於一個結構關鍵字 {structural:?}"));
+                        out.push(format!("{where_}: the container carries more than one structural keyword {structural:?}"));
                     }
                     let allowed: Option<&[&str]> = match structural[0] {
                         "properties" => Some(&OBJECT_KEYS),
                         "items" => Some(&ARRAY_KEYS),
                         "oneOf" | "anyOf" => None,
-                        // `$ref` 節點：豁免的理由是**可見性**，不是全稱（`C-35` (a)）。
-                        // `keys()` 走到的 `$ref` 節點，其兄弟鍵由 refSiblings 全數
-                        // 入片段（rev6 `A1`）；文件根 `oneOf` 的兩個分支是 `$ref`
-                        // 節點而 `keys()` 不走，本豁免對其**無可豁免**——其自身鍵
-                        // 已由上方根節點臂釘定恰為 {`$ref`}（釘定強於不禁）。
-                        // **`C-44` 取代原句**（退役句的字面見 `C-44` (i)，此處刻意
-                        // 不複述：複述會使退役句計數與驗收 grep 把「指名它已退役」
-                        // 誤計為活用——同一個陷阱本批已踩過一次，見條件 4 的改寫）。
-                        // 原句要 `C-35` (b) 的全可達斷言與根節點鍵集釘定聯合強制
-                        // 「所及皆被走」；**那兩道機器強制的是「可達」，從來不強制
-                        // 「被走」**，二者全綠的現行 schema 上就有 17 個反例（rev11 `B1`）。
+                        // A `$ref` node: the reason it is exempt here is
+                        // **visibility**, not a universal guarantee. A
+                        // `$ref` node that `keys()` walks has its sibling
+                        // keys fully carried into its row's fragment via
+                        // `refSiblings`; the document root's two `oneOf`
+                        // branches are `$ref` nodes that `keys()` does not
+                        // walk, so this exemption grants them nothing extra
+                        // — their own keys are already pinned to exactly
+                        // `{$ref}` by the root-node branch above (pinning
+                        // is stronger than merely not forbidding).
                         //
-                        // 本豁免的健全性改繫於**逐域的指紋可見性**。現行 schema 的
-                        // 73 個 `$ref` 節點分屬三域，各有其機器：`keys()` 所走的 54 個，
-                        // 兄弟鍵由 refSiblings 入其列的片段（rev6 `A1`）；不走而落在
-                        // 折疊列 `successResponse .result` 解析域的 17 個，兄弟鍵由
-                        // `resolve_refs()` 的 `$refSiblings` 入該列的 `constraintSha256`，
-                        // 動之即紅並列名該列；文件根的 2 個分支，兄弟鍵依上方釘定
-                        // 不可存在。**三域窮盡**現行 schema 的 `$ref` 節點是**量測事實**，
-                        // 不是結構全稱——逐節點定向構造 73/73 於戳記外紅（`C-44` (ii)）；
-                        // schema 或遍歷變更後不自動保真，看管者是 `C-35` (b) 的全可達
-                        // 斷言與 `C-45` 的重測義務，其外全稱未立（`C-39` (ii)）。
+                        // An earlier justification for this exemption
+                        // relied on a reachability assertion plus the
+                        // root's key-set pinning to jointly force "every
+                        // reachable `$ref` node is walked" — but those two
+                        // machine checks only force **reachability**, never
+                        // that a node is actually **walked**, and the
+                        // current schema has 17 counterexamples where both
+                        // checks stay green while that stronger claim is
+                        // false.
+                        //
+                        // This exemption's soundness now rests instead on
+                        // **per-domain fingerprint visibility**. The
+                        // current schema's `$ref` nodes fall into three
+                        // domains, each with its own covering mechanism:
+                        // the ones `keys()` walks, whose sibling keys enter
+                        // their row's fragment via `refSiblings`; the ones
+                        // that sit inside the folded
+                        // `successResponse .result` resolution domain
+                        // instead, whose sibling keys enter that row's
+                        // `constraintSha256` via `resolve_refs()`'s
+                        // `$refSiblings`, so any change there turns that
+                        // row red and names it; and the document root's
+                        // two branches, whose sibling keys are ruled out
+                        // entirely by the pinning above. That these three
+                        // domains exhaust the current schema's `$ref` nodes
+                        // is a **measured fact**, not a structural
+                        // guarantee — verified by constructing a
+                        // targeted case for every one of them and checking
+                        // each turns red outside the stamp. It does not
+                        // automatically stay true after the schema or the
+                        // traversal changes; that is the job of the
+                        // reachability assertion and a re-testing
+                        // obligation elsewhere, and no universal claim
+                        // beyond that has been established.
                         _ => Some(&[]),
                     };
                     if structural[0] == "$ref" {
-                        // 不禁；`C-32` (ii) 明文
+                        // Not forbidden; explicitly allowed by design.
                     } else if let Some(allowed) = allowed {
                         for key in map.keys() {
                             if !allowed.contains(&key.as_str()) {
-                                out.push(format!("{where_}：容器不得帶 `{key}`"));
+                                out.push(format!("{where_}: the container must not carry `{key}`"));
                             }
                         }
                         if structural[0] == "properties" {
-                            // **不得假設 `type` 是字串**（rev8 `A1`）：JSON Schema
-                            // 2020-12 允許型別**陣列**，而 `as_str()` 對 `["object",
-                            // "array"]` 回 `None`，於是 `if let` 整個不進入——不是
-                            // 判為不合，是**不判**。條文寫「`type` 若在須為
-                            // `"object"`」，陣列型的 `type` 明明在。實測五個位置
-                            // （含**兩個 envelope**）全綠，且 repo 自己的
-                            // `StrictSchema` 在編修後接受 `[]` 作為 `provenance`。
-                            // 直接比整個值即涵蓋陣列型與任何其他 JSON 型別。
+                            // **Must not assume `type` is a string**: JSON
+                            // Schema 2020-12 allows `type` to be an
+                            // **array**, and `as_str()` returns `None` for
+                            // `["object", "array"]`, so an `if let` guarded
+                            // on that would never even enter the branch —
+                            // not a judgment of invalid, but no judgment at
+                            // all. The requirement is "if `type` is
+                            // present it must be `"object"`," and an
+                            // array-typed `type` is indeed present. A
+                            // construction hitting five different
+                            // locations (including both envelopes) stayed
+                            // green under the naive check, and a companion
+                            // strict-schema checker separately accepts `[]`
+                            // for `provenance` after a related fix.
+                            // Comparing the whole value directly covers
+                            // both the array-typed case and any other JSON type.
                             if let Some(t) = map.get("type") {
                                 if t != &Value::from("object") {
-                                    out.push(format!("{where_}：object 容器的 type 為 `{t}`"));
+                                    out.push(format!("{where_}: object container's type is `{t}`"));
                                 }
                             }
                             let names: BTreeSet<&str> = map["properties"]
@@ -1464,26 +1685,26 @@ mod tests {
                                 .unwrap_or_default();
                             let unique: BTreeSet<&str> = required.iter().copied().collect();
                             if unique.len() != required.len() {
-                                out.push(format!("{where_}：required 有重複成員"));
+                                out.push(format!("{where_}: required has duplicate members"));
                             }
                             for name in &required {
                                 if !names.contains(name) {
                                     out.push(format!(
-                                        "{where_}：required 含非 properties 成員 `{name}`"
+                                        "{where_}: required contains `{name}`, which is not in properties"
                                     ));
                                 }
                             }
                         } else if let Some(t) = map.get("type") {
-                            // 同 rev8 `A1`：比整個值，不假設字串。
+                            // Same reasoning as above: compare the whole value, do not assume a string.
                             if t != &Value::from("array") {
-                                out.push(format!("{where_}：array 容器的 type 為 `{t}`"));
+                                out.push(format!("{where_}: array container's type is `{t}`"));
                             }
                         }
                     } else {
-                        // 組合容器：自身鍵恰該一鍵。
+                        // A combinator container: its own key set is exactly that one key.
                         if map.len() != 1 {
                             let keys: Vec<&str> = map.keys().map(String::as_str).collect();
-                            out.push(format!("{where_}：組合容器帶額外的鍵 {keys:?}"));
+                            out.push(format!("{where_}: combinator container carries extra keys {keys:?}"));
                         }
                     }
                 }
@@ -1505,59 +1726,96 @@ mod tests {
             }
         }
         check(&schema, "#", true, &mut containers, &mut offenders);
-        // rev8 `B4`：`> 40` 遠鬆於實況，容得下一個把遍歷砍掉三分之二的改動而不紅。
-        // 逐類普查數字（object 49／array 23／組合 8／`$ref` 73／含根合計 153；
-        // 本計數器不含根，故為 152）已凍結於 `reviews/LEDGER.md` 且可由
-        // `probes/2026-08-23-adr-0067-classification-r02/enumerate_keys_r02.py`
-        // 之外的獨立普查重導——rev8 查核方即以自建 visitor 重導相符。改為**相等**。
+        // An earlier lower-bound threshold was far looser than reality,
+        // loose enough to tolerate a change that cut the traversal by
+        // two-thirds without turning red. The per-class census numbers
+        // (object, array, combinator, and `$ref` containers) have been
+        // frozen and are independently reproducible by a separate census
+        // tool outside this test — an earlier review reproduced the same
+        // count with its own independently built visitor. The check below
+        // was changed from a loose lower bound to an exact **equality**.
         assert_eq!(
             containers, 157,
-            "走到 {containers} 個容器，凍結值 157——掃描域變了就要重新普查，不是放寬哨兵"
+            "walked {containers} containers, frozen value is 157 — if the scanned domain changed, re-run the census, do not loosen the sentinel"
         );
         assert!(
             offenders.is_empty(),
-            "以下容器節點帶了白名單外或違反釘定的鍵（`C-32`）：{offenders:#?}"
+            "the following container nodes carry a key outside the whitelist or that violates pinning: {offenders:#?}"
         );
 
-        // `C-35` (b)：`$defs` 全可達斷言。
+        // A full-reachability assertion over `$defs`.
         //
-        // `C-35` (a) 把 `C-32` (ii) 的 `$ref` 豁免理由自**假的全稱**改為受限句——
-        // 而該受限句本身又被 rev11 `B1` 量測為假（17 個反例），現由 `C-44` 取代：
-        // 豁免的健全性繫於三域的指紋可見性，不繫於「皆為 `keys()` 所走」。
-        // 本斷言在其中承擔的是「脫離可達域」那一類。下段的縫界量測仍然有效：裁決自建 `S1`（`$defs` 加只帶 `pattern` 的死葉）與 `S1b`（只帶
-        // `description`）實測**全綠**——不帶 audit 觸發鍵的死葉，落在 `audited`
-        // 相等（317）與 `containers` 相等（152）兩個哨兵之間的縫（對照組 `S1c`
-        // 帶 `const`、`S1d` 是 `$ref` 容器，兩者既紅）。一旦後續批次讓一個含 `$ref`
-        // 的子樹脫離可達域，受限句對其中節點再度為假而無任何機器現形。
+        // The justification for the `$ref` exemption above was rewritten
+        // once already, from a **false universal claim** to a narrower,
+        // restricted one — and that restricted claim was in turn measured
+        // to be false too (17 counterexamples), which is why the exemption
+        // is now justified differently: its soundness rests on
+        // per-domain fingerprint visibility, not on "everything is walked
+        // by `keys()`." This assertion's job within that argument is to
+        // rule out the "fell outside the reachable domain" failure class.
+        // The boundary this leaves has been measured directly: adding a
+        // dead `$defs` leaf that carries only `pattern`, or only
+        // `description`, stays **fully green** — a dead leaf with no key
+        // that triggers the audit falls into the gap between two other
+        // sentinels (an audited-node-count equality and a container-count
+        // equality) elsewhere in this file. A control case carrying
+        // `const` instead, or a `$ref` container, does turn red in both.
+        // If a later change lets a subtree containing a `$ref` fall
+        // outside the reachable domain, the restricted exemption claim
+        // becomes false again for nodes inside it, with no machine
+        // detecting that on its own.
         //
-        // 故受限句的健全性條件**不以散文承擔**：自根節點釘定的兩 envelope 沿五個
-        // 結構關鍵字取閉包，須涵蓋 `$defs` 的每一項；不可達即紅並列名。
+        // So the restricted claim's soundness is **not carried by prose**:
+        // starting from the two envelopes pinned at the root, taking the
+        // closure along the five structural keywords must cover every
+        // entry in `$defs`; anything unreachable turns this assertion red
+        // and is named.
         //
-        // 如實登錄（`C-41`，取代 `C-35` (b) 原句）：**機器不直接對帳兩個遍歷**——
-        // 可達域與 `keys()` 所走域是兩個獨立實作，其同延**不由讀碼承擔，由域的圍欄
-        // 承擔**。原句的依據是「`walk()` 對 `$ref` 摺兄弟鍵」，而**摺不是走**：
-        // `walk()` 遇 `$ref` 解析後即返回，兄弟鍵只進指紋；`collect_refs` 在同一節點
-        // 記下 `$ref` 後**續走**它的 `properties`／`items`／`oneOf`／`anyOf`。
+        // Recorded honestly: **there is no direct machine reconciliation
+        // between the two traversals** — the reachable domain computed
+        // here and the domain `keys()` actually walks are two independent
+        // implementations, and their agreement is guaranteed by fencing
+        // each domain's scope, not by inspecting the code. An earlier
+        // justification rested on the claim that "`walk()` folds a
+        // `$ref`'s sibling keys," but **folding is not the same as
+        // walking**: `walk()` returns immediately once it resolves a
+        // `$ref`, with the sibling keys only entering the fingerprint,
+        // whereas `collect_refs` here records the `$ref` at that same node
+        // and then **continues walking** its `properties`/`items`/`oneOf`/`anyOf`.
         //
-        // **已量測的分歧來源有二**（`C-45` 取代 `C-41` (i) 的「恰為」刻畫——那句漏了
-        // 折疊，而折疊在它作成當日就在源碼裡）：
+        // **Two sources of divergence between the two traversals have been
+        // measured** (an earlier "exactly these" characterization missed
+        // one of them — the folding case, which existed in the source from
+        // the day that characterization was written):
         //
-        // 其一，`$ref` 臂的**摺**——「同一節點帶第二個結構關鍵字」這一類，在 walker
-        // 全綠的 schema 上由 `C-32` 的恰一／白名單斷言紅並**列名該節點**
-        // （`T-K1`／`T-K2` 為 count-stable 構造，實測不倚賴 `containers`／`audited`
-        // 凍結計數），`properties` 側另由 `C-10` 的封閉斷言列名。
+        // First, folding on a `$ref` arm — the case where the same node
+        // carries a second structural keyword — turns red on schemas where
+        // the walker is otherwise fully green, caught and named by the
+        // container check's exactly-one/whitelist assertion above (count-
+        // stable constructions confirm this does not depend on either
+        // frozen count); the `properties` side is separately named by the
+        // closure assertion in `audit()`.
         //
-        // 其二，折疊列的**跳過**——`keys()` 對 `successResponse` 的 `result` 屬性
-        // 不呼叫 `walk()`，其域內的 `$ref` 節點不在所走域，兄弟鍵由折疊列的
-        // `constraintSha256` 承擔（`C-44` (ii) 的構造列名該列）。
+        // Second, a folded row being **skipped** — `keys()` does not call
+        // `walk()` for `successResponse`'s `result` property at all, so
+        // `$ref` nodes inside that domain are never in the walked set;
+        // their sibling keys are instead carried by that folded row's
+        // `constraintSha256`.
         //
-        // **本註不宣稱此二來源窮盡分歧之類**——`C-35` (b) 原句與 `C-41` (i) 先後兩假
-        // 都生於那個句形。健全性繫於 `C-44` 的三域指紋涵蓋與 `C-35` (b) 的全可達斷言，
-        // 兩者皆機器強制且各有紅路徑。
+        // **This note does not claim these two sources are exhaustive** —
+        // two earlier characterizations were each found false in turn,
+        // both from that same overconfident shape of claim. Soundness now
+        // rests on the three-domain fingerprint coverage described above
+        // and on this reachability assertion, both of which are machine-
+        // enforced and each has its own red path.
         //
-        // 此為對兩實作**現行**下降臂的結構論證，僅覆蓋現行五個結構關鍵字：任何使
-        // 任一遍歷新增、刪除或變更下降鍵的批次，**須同批同步另一遍歷並重測本分歧類**
-        // （`T-K1`／`T-K2` 是現成構造）；違之即假全稱復發。
+        // This is a structural argument about the two implementations'
+        // **current** descent arms, covering only the current five
+        // structural keywords: any change that adds, removes, or changes a
+        // descent key in either traversal **must update the other
+        // traversal in the same commit and re-test this divergence
+        // class**; violating that lets the false-universal-claim failure
+        // recur.
         fn collect_refs(node: &Value, out: &mut Vec<String>) {
             match node {
                 Value::Object(map) => {
@@ -1589,38 +1847,50 @@ mod tests {
             }
         }
 
-        let defs = schema["$defs"].as_object().expect("$defs 必須是 object");
-        // 起點即根節點釘定的同一字面（`ROOT_BRANCHES`）——條文明文要求，
-        // 以免根段釘定與可達起點各自演化。
+        let defs = schema["$defs"].as_object().expect("$defs must be an object");
+        // The starting points are the exact same literal used to pin the
+        // root branches, so the root pinning and the reachable starting
+        // points cannot drift apart from each other.
         let mut reached: BTreeSet<String> = BTreeSet::new();
-        // rev9 `A2`：起點由 `ROOT_BRANCHES` 導出，不是第三份字面。
+        // The starting points are derived from `ROOT_BRANCHES`, not a
+        // third, separate literal.
         let mut pending: Vec<String> = ROOT_BRANCHES
             .iter()
             .map(|target| {
                 target
                     .strip_prefix("#/$defs/")
-                    .expect("`ROOT_BRANCHES` 的每一項須為 `#/$defs/` 形式")
+                    .expect("every entry in `ROOT_BRANCHES` must have the form `#/$defs/`")
                     .to_owned()
             })
             .collect();
-        // rev9 `A2` 的 `R5c`：起點若含 `$defs` 內不存在的名字，`defs.get()` 回 `None`
-        // 而**靜默略過**——舊碼下把任一死項名加進起點即可關掉整道斷言，18 根測試全綠。
+        // If a starting point named something that does not exist in
+        // `$defs`, an earlier version's lookup returned `None` and
+        // **silently skipped it** — meaning adding any nonexistent name to
+        // the starting points would turn off this whole assertion, with
+        // every other test still green.
         //
-        // **本斷言是活的守衛，紅路徑已實測並封存**（`R5d`，
-        // `probes/2026-08-24-adr-0067-rev4-b-class/red_paths.py`）：把 `$defs` 鍵
-        // `errorResponse` 改名 `errorResponseZZ` 而不動根 `oneOf` 的 `$ref` 字串，
-        // 根釘定與 `containers == 152` 皆綠，本斷言第一個開火並列名（rev9 收尾曾
-        // 登錄本斷言「觸及不到——每一條通往它的路都被更早的斷言擋住」；該全稱取
-        // 自兩個樣本，經 `R5d` 否證，更正見
-        // `2026-08-24-fable-verdict-adr-0067-c35b-dead-assertion.md` `C-38`）。
-        // 被擋的三路經再測屬實：`R5b`／`R5c` 各由根 `oneOf` 釘定在共用字面下擋住，
-        // 「`$defs` 移除根分支所指的定義」由 `containers == 152` 擋住——共用字面
-        // 關掉的是「改起點而不同時改根」的類；「改 `$defs` 鍵而不動起點」不在其內，
-        // 已測實例（`R5d`）由本斷言第一個看見。
+        // **This assertion is a live guard whose red path has been tested
+        // and preserved as evidence**: renaming the `$defs` key
+        // `errorResponse` to `errorResponseZZ`, without touching the root
+        // `oneOf`'s `$ref` string, leaves both the root pinning and the
+        // container-count check green, and this assertion is the first to
+        // fire and name the culprit. (An earlier summary claimed this
+        // assertion was unreachable — that every path to it was blocked by
+        // an earlier assertion — but that universal claim was drawn from
+        // only two samples and was later falsified by this exact
+        // construction and corrected.) Re-testing the three paths that
+        // really are blocked confirmed them: two are blocked by the root
+        // `oneOf`'s pinning under a shared literal, and "removing a
+        // `$defs` entry the root branches point to" is blocked by the
+        // container-count equality — the shared literal rules out "change
+        // the starting point without also changing the root," but "change
+        // a `$defs` key without touching the starting point" is a
+        // different case, not ruled out by that, and this assertion is the
+        // first thing to catch it.
         for name in &pending {
             assert!(
                 defs.contains_key(name),
-                "可達起點 `{name}` 不在 `$defs` 內——起點與 schema 已各自演化（rev9 `A2`）"
+                "reachable starting point `{name}` is not in `$defs` — the starting points and the schema have drifted apart from each other"
             );
         }
         while let Some(name) = pending.pop() {
@@ -1640,27 +1910,37 @@ mod tests {
             .collect();
         assert!(
             dead.is_empty(),
-            "以下 `$defs` 項自兩 envelope 不可達（`C-35` (b)）：{dead:?}——\
-             死 `$defs` 使 `C-32` (ii) 的受限豁免句可靜默轉假；\
-             欲存置刻意的死項，先以 ADR／條文豁免，不得先放"
+            "the following `$defs` entries are unreachable from either envelope: {dead:?} — \
+             a dead `$defs` entry would let the restricted `$ref`-exemption claim silently become false; \
+             to keep a deliberately dead entry, exempt it explicitly first, do not leave it in place unexplained"
         );
     }
 
-    /// `C-25`：文件根節點以外的容器 object 節點不得帶 `description`／`title`。
+    /// A container object node, other than the document root, must not
+    /// carry `description`/`title`.
     ///
-    /// **本條由 `C-32` 泛化**：容器自身鍵已全類關閉。`C-25` 的斷言與紅路徑維持效力
-    /// （刻意冗餘），本條保留為註解半的專屬紅燈訊息。
+    /// **This check is subsumed by the more general per-class whitelist
+    /// above**, which already closes off a container's own keys entirely.
+    /// It is kept anyway, deliberately redundant, as a dedicated red-light
+    /// message for the annotation half specifically.
     ///
-    /// `M11` 量到的缺口：容器節點自身的註解關鍵字不入任何列的片段，於是可以改而
-    /// 全綠。裁決**否決了工單的二分**（擴充片段定義／登錄第四項殘差）——盲區比
-    /// 「envelope 層」寬（`$defs.error`／`$defs.provenance` 同型構造亦全綠），
-    /// 一個「envelope 層」的殘差會**比洞窄**。
+    /// The gap this closes: a container node's own annotation keywords
+    /// never entered any row's fragment, so they could be changed with
+    /// every test staying green. The blind spot turned out to be wider
+    /// than just the envelope layer (equivalent constructions elsewhere in
+    /// the schema stayed green too), so a fix scoped only to the envelope
+    /// layer would itself have been narrower than the gap it claimed to close.
     ///
-    /// 處置改為**禁絕載體**：不讓語意寫在看不見的地方。想在容器層承載語意，得先
-    /// 以 ADR 擴充可見性機制（如祖先摺入），不得先放文字——本條使該需求必然吵鬧
-    /// （ADR-0034「出現即拒」同型）。現行 schema 零實例，落地不紅。
+    /// The chosen fix is to **forbid the carrier outright**: do not let
+    /// semantic content live somewhere invisible. Carrying real semantics
+    /// at the container layer requires first extending the visibility
+    /// mechanism (for example, folding it into an ancestor) through an
+    /// explicit change-control decision — text must never be placed there
+    /// first and justified after the fact; this check makes that
+    /// requirement unavoidably noisy. The current schema has zero
+    /// instances, so this lands without turning anything red.
     #[test]
-    fn adr0067_容器節點不得帶註解關鍵字() {
+    fn container_nodes_must_not_carry_an_annotation_keyword() {
         let root = repository_root();
         let schema = read_json(&root.join("schemas/protocol/v1/response.schema.json"));
         let mut offenders = Vec::new();
@@ -1673,7 +1953,7 @@ mod tests {
                 if container && !is_root {
                     for annotation in ["description", "title"] {
                         if map.contains_key(annotation) {
-                            out.push(format!("{where_}：容器節點帶 `{annotation}`"));
+                            out.push(format!("{where_}: container node carries `{annotation}`"));
                         }
                     }
                 }
@@ -1697,16 +1977,17 @@ mod tests {
         visit(&schema, "#", true, &mut offenders);
         assert!(
             offenders.is_empty(),
-            "以下容器節點帶註解關鍵字——其文字不入任何列的片段，改之全綠（`C-25`）：{offenders:#?}"
+            "the following container nodes carry an annotation keyword — its text enters no row's fragment, so changing it would stay green: {offenders:#?}"
         );
     }
 
-    /// 成分與出面兩個 `clause` 域是閉集，逐一列出——**不用前綴比對**。
+    /// The component and out-of-scope-reason `clause` domains are closed
+    /// sets, listed out one by one — **not matched by prefix**.
     ///
-    /// `adr-0067-rev5-review.md` 的 `B1`：舊版用 `starts_with("§2.1 成分")` 與
-    /// `starts_with("§2.3 (")`，於是 19 列可以指向 `§2.1 成分 99`／`§2.3 (zzz)`
-    /// 這種不存在的條文而 63 根全綠——而那一根測試的 doc comment 宣稱的正是
-    /// 「不得是自由字串」。
+    /// An earlier version matched by prefix, so a row could point at a
+    /// component or out-of-scope reason that did not exist and every test
+    /// still passed — even though that same test's own doc comment already
+    /// claimed clauses "must not be a free-form string."
     const COMPONENT_CLAUSES: [&str; 5] = [
         "§2.1 成分 1",
         "§2.1 成分 2",
@@ -1723,16 +2004,21 @@ mod tests {
         "§2.3 (d″)",
     ];
 
-    /// `K-12`：表內實際出現的管道名與源碼名冊**雙向相等**。
+    /// The channel names that actually appear in the classification table
+    /// and the roster in this source file are **equal in both directions**.
     ///
-    /// 與 `attribution_is_valid()` 的開放族形狀判定**故意分立**：形狀合法性
-    /// （`channel:` 後非空）與名冊成員資格是兩道獨立斷言。前者讓 ADR 開放新管道，
-    /// 後者讓每一個實際用上的名經過一次源碼 diff 與條文引註——`KNOWN_CLAUSES`
-    /// 對 `clause` 欄做的正是同一件事。
+    /// This is **deliberately kept separate** from `attribution_is_valid()`'s
+    /// open-family shape check: shape validity (non-empty after the
+    /// `channel:` prefix) and roster membership are two independent
+    /// assertions. The former lets a change-control decision open a new
+    /// channel; the latter makes every name that is actually used go
+    /// through a source diff and a clause citation — the same thing
+    /// `KNOWN_CLAUSES` does for the `clause` column.
     ///
-    /// 這一條擋的是**打錯字**與**未經條文的新管道**：兩者在本條之前都全綠。
+    /// This blocks **typos** and **new channels introduced without a
+    /// clause**: both passed every test before this check existed.
     #[test]
-    fn adr0067_表內的管道名與源碼名冊雙向相等() {
+    fn channel_names_in_the_table_and_the_source_roster_match_both_ways() {
         let (table, _) = table_and_keys();
         let in_table: BTreeSet<String> = table["rows"]
             .as_array()
@@ -1752,36 +2038,47 @@ mod tests {
             .collect();
         assert_eq!(
             in_table, roster,
-            "歸類表內的管道名與 KNOWN_CHANNELS 不符——雙向；\
-             新增一個管道名或改動既有名都必須同批修改測試源碼（`K-12`）"
+            "channel names in the classification table and in KNOWN_CHANNELS disagree in one direction or the other; \
+             adding or renaming a channel name must update this test's source in the same commit"
         );
-        // `adr-0067-rev5-review.md` 的 `B3`（`K-12` 第三問的直接回答）：註只被檢查
-        // 非空，於是可以寫任何字串。名冊的價值在於每一項都**指得出真實出處**，
-        // 「非空」離那個宣稱還很遠。條文名以既有的 `KNOWN_CLAUSES` 域為準。
+        // The clause note is only checked for being non-empty, so it could
+        // be written as any string at all. The roster's value comes from
+        // every entry being able to **point to a real source**; "non-
+        // empty" falls well short of that claim. Clause names are checked
+        // against the existing `KNOWN_CLAUSES` domain.
         for (name, clause) in KNOWN_CHANNELS {
-            assert!(!name.is_empty(), "名冊項的管道名為空");
+            assert!(!name.is_empty(), "a roster entry has an empty channel name");
             for cited in clause.split('／') {
                 assert!(
                     KNOWN_CLAUSES.contains(&cited)
                         || COMPONENT_CLAUSES.contains(&cited)
                         || OUT_OF_SURFACE_CLAUSES.contains(&cited),
-                    "名冊項 `{name}` 的條文註 `{cited}` 不是一條真實條文"
+                    "roster entry `{name}`'s clause note `{cited}` is not a real clause"
                 );
             }
         }
     }
 
-    /// `C-22`：宣告的每一個歸屬值都必須至少有一列；宣告而零成員的類不得存在。
+    /// Every declared attribution value must have at least one row;
+    /// declaring a class with zero members must not be possible.
     ///
-    /// `B9` 的雙向相等**必要而不充分**：它驗兩份清單一致，不驗任一個值有成員。
-    /// 見證不是推想的——`outside:c` 在本批之前就是宣告而零列，`B9` 已落地並與它
-    /// 共存全綠。空類唯一的實效是讓一個觀測量的歸屬停在散文裡，而填格本來就是
-    /// ADR-0071 §2.0 的保留行為，「預留形狀」預授權不了任何東西（`C-22`）。
+    /// A bidirectional-equality check between the table and the walker's
+    /// whitelist is **necessary but not sufficient**: it verifies the two
+    /// lists agree, not that any given value actually has members. This is
+    /// not a hypothetical gap — one attribution value was declared with
+    /// zero rows well before this check existed, coexisting happily with
+    /// that equality check passing. The only practical effect of an empty
+    /// class is to leave an observable's attribution stuck in prose
+    /// instead of in the table, and "the shape is reserved for future use"
+    /// does not pre-authorize anything.
     ///
-    /// 攻擊構造（裁決 §4.4）：向表的 `attributionValues` 與 walker 白名單**同時**
-    /// 加一個無列的值——`B9` 綠（兩清單一致），本條紅。兩道機制刻意冗餘。
+    /// Attack construction: add a value with no rows to **both** the
+    /// table's `attributionValues` and the walker's whitelist at the same
+    /// time — the bidirectional-equality check stays green (the two lists
+    /// still agree), while this check goes red. The two mechanisms are
+    /// deliberately redundant.
     #[test]
-    fn adr0067_宣告的每個歸屬值都至少有一列() {
+    fn every_declared_attribution_value_has_at_least_one_row() {
         let (table, _) = table_and_keys();
         let used: BTreeSet<&str> = table["rows"]
             .as_array()
@@ -1793,21 +2090,22 @@ mod tests {
             .as_array()
             .expect("attributionValues")
             .iter()
-            .map(|value| value.as_str().expect("attributionValues 項不是字串"))
+            .map(|value| value.as_str().expect("an attributionValues entry is not a string"))
             .filter(|value| *value != CHANNEL_FAMILY_LITERAL)
             .filter(|value| !used.contains(value))
             .collect();
         assert!(
             empty.is_empty(),
-            "以下歸屬值已宣告卻零列——`C-22` 禁止宣告而零成員的類：{empty:#?}"
+            "the following attribution values are declared with zero rows, which is not allowed: {empty:#?}"
         );
     }
 
-    /// `C-11`：每一個非 `required` 的 property 都必須有一列 `PRESENCE`。
+    /// Every non-`required` property must have a `PRESENCE` row.
     ///
-    /// 這一條由 walker 以 required 差集**機械強制**，不是靠人記得加。
+    /// This is **mechanically forced** by the walker's `required` set
+    /// difference, not left to someone remembering to add it.
     #[test]
-    fn adr0067_每個optional_property都有存在性列() {
+    fn every_optional_property_has_a_presence_row() {
         let (table, keys) = table_and_keys();
         let rows = table_rows(&table);
         let expected: BTreeSet<&Key> = keys
@@ -1816,40 +2114,48 @@ mod tests {
             .collect();
         assert!(
             !expected.is_empty(),
-            "walker 一個 PRESENCE 列都沒枚舉出來——required 差集失效，本條會空洞地通過"
+            "the walker did not enumerate a single PRESENCE row — the required-set difference is broken, and this test would pass vacuously"
         );
         let missing: Vec<&&Key> = expected
             .iter()
             .filter(|key| !rows.contains_key(**key))
             .collect();
-        assert!(missing.is_empty(), "缺存在性列：{missing:#?}");
+        assert!(missing.is_empty(), "missing presence rows: {missing:#?}");
     }
 
-    /// `C-10`：封閉前提由本 walker 斷言，**涵蓋整份文件**，不繼承 `verify-protocol`。
+    /// The closure requirement is asserted by this walker itself,
+    /// **covering the whole document**, and does not inherit it from any
+    /// external checker.
     ///
-    /// 這一條**不**與其他五條共用遍歷。`keys()` 只走版本面所及之處；把封閉斷言
-    /// 掛在它身上會使斷言的域縮成枚舉的域——舊版因此只覆蓋 49 個 `$defs` 中的
-    /// 38 個，而 `$defs.capabilities` 內的三個 `uniqueItems` 從未被看見
-    /// （`adr-0067-rev4-review.md` 的 `A1`）。
+    /// This test does **not** share a traversal with the other checks in
+    /// this module. `keys()` only walks what the version surface reaches;
+    /// hanging the closure assertion off it would shrink the assertion's
+    /// domain down to the enumeration's domain — an earlier version
+    /// covered only 38 of 49 `$defs` entries this way, and three
+    /// `uniqueItems` keywords inside `$defs.capabilities` were never seen at all.
     #[test]
-    fn adr0067_整份response_schema的封閉前提由walker自行斷言() {
+    fn the_closure_requirement_over_the_whole_response_schema_is_self_asserted() {
         let root = repository_root();
         let schema = read_json(&root.join("schemas/protocol/v1/response.schema.json"));
-        let walker = Walker::new(&schema).expect("建立 walker");
+        let walker = Walker::new(&schema).expect("build the walker");
         let audited = walker
             .audit_document(&schema)
-            .expect("response schema 未通過封閉／組合子斷言");
+            .expect("response schema failed the closure/combinator assertion");
         let defs = schema["$defs"].as_object().expect("$defs").len();
-        // rev8 `B4`：`> defs` 同樣遠鬆於實況。先留下該不變量（遍歷至少要比
-        // `$defs` 多），再加**相等**的釘定；兩道並存是刻意的——前者說明意圖，
-        // 後者才擋得住縮小遍歷的改動。凍結值變動即須重新普查並在 ledger 更新。
+        // A bare `> defs` lower bound was, once again, far looser than
+        // reality. That invariant is kept (the traversal must visit more
+        // nodes than `$defs` has entries) alongside an exact-**equality**
+        // pinning — deliberately both: the former states the intent, the
+        // latter is what actually blocks a change that shrinks the
+        // traversal. A change to the frozen value means re-running the
+        // census and updating it here.
         assert!(
             audited > defs,
-            "只稽核了 {audited} 個 node，$defs 就有 {defs} 個——遍歷沒有涵蓋整份文件"
+            "only audited {audited} nodes, but $defs has {defs} — the traversal does not cover the whole document"
         );
         assert_eq!(
             audited, 330,
-            "稽核了 {audited} 個 node，凍結值 330——遍歷域變了就要重新普查，不是放寬哨兵"
+            "audited {audited} nodes, frozen value is 330 — if the traversal's domain changed, re-run the census, do not loosen the sentinel"
         );
     }
 }

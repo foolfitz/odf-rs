@@ -1,7 +1,8 @@
-//! ODF profile 的 RELAX NG validation adapter。
+//! RELAX NG validation adapter for ODF profiles.
 //!
-//! 本 crate 只負責 schema lock、版本／角色 routing 與 stable schema diagnostic。
-//! Package lint、manifest 與 cross-part checks 留在上層，不屬於本 crate。
+//! This crate is responsible only for schema locking, version/role routing,
+//! and stable schema diagnostics. Package lint, manifest, and cross-part
+//! checks live in higher layers and are out of scope here.
 
 #![forbid(unsafe_code)]
 

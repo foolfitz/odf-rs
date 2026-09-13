@@ -7,7 +7,8 @@ use std::fmt::Write as _;
 
 pub(crate) const ACTIVATION_MIN_BYTES: usize = 262_144;
 pub(crate) const CHUNK_MAX_FILE_ENTRIES: usize = 128;
-// 128 是 hard maximum；固定目標 16 用來避開 engine 對重複 sibling 的非線性成本。
+// 128 is the hard maximum; the fixed target of 16 avoids the engine's
+// non-linear cost for repeated siblings.
 const CHUNK_TARGET_FILE_ENTRIES: usize = 16;
 const ODF_1_4_MANIFEST_ASSET_ID: &str = "odf-1.4-manifest-rng";
 const ODF_1_4_MANIFEST_SHA256: &str =
@@ -36,7 +37,8 @@ enum DirectKind {
     EncryptedKey,
 }
 
-/// 對 exact ODF 1.4 manifest grammar 規劃受限分塊；任何無法證明的情況都不啟用。
+/// Plans bounded chunking against the exact ODF 1.4 manifest grammar; any
+/// case that cannot be proven safe is never activated.
 pub(crate) fn plan(identity: &SchemaAssetIdentity, xml: &str) -> ManifestPlan {
     if CHUNK_TARGET_FILE_ENTRIES == 0 || CHUNK_TARGET_FILE_ENTRIES > CHUNK_MAX_FILE_ENTRIES {
         return ManifestPlan::ToolFailure;
@@ -361,7 +363,7 @@ mod tests {
     }
 
     #[test]
-    fn 低於門檻不啟用() {
+    fn below_threshold_never_activates() {
         assert_eq!(
             plan(&identity(), &manifest(8, 0)),
             ManifestPlan::FullEngine("BELOW_THRESHOLD")
@@ -369,23 +371,23 @@ mod tests {
     }
 
     #[test]
-    fn 大型file_entry分塊且child守恆() {
+    fn large_file_entry_count_chunks_and_preserves_children() {
         let xml = manifest(257, 1024);
         let ManifestPlan::Chunked(plan) = plan(&identity(), &xml) else {
-            panic!("應啟用分塊");
+            panic!("expected chunking to activate");
         };
         assert_eq!(plan.file_entry_count, 257);
         assert_eq!(plan.chunks.len(), 17);
         assert!(
             plan.chunks.len() >= plan.file_entry_count.div_ceil(CHUNK_MAX_FILE_ENTRIES),
-            "實際 chunk 不得超過預先登錄的 hard maximum"
+            "the actual chunk count must not exceed the pre-registered hard maximum"
         );
         assert_eq!(plan.source_sequence_sha256, plan.chunk_sequence_sha256);
         assert!(plan.chunks.iter().all(|chunk| chunk.len() < xml.len()));
     }
 
     #[test]
-    fn encrypted_key與unknown_child採保守路徑() {
+    fn encrypted_key_and_unknown_child_take_the_conservative_path() {
         let mut encrypted = manifest(257, 1024);
         let root_end = encrypted.find('>').unwrap() + 1;
         encrypted.insert_str(root_end, "<manifest:encrypted-key/>");
@@ -504,7 +506,7 @@ mod tests {
             let xml = std::fs::read_to_string(path).unwrap();
             let planned = plan(&canonical_identity, &xml);
             let ManifestPlan::Chunked(chunked) = &planned else {
-                panic!("固定 large manifest 應啟用分塊");
+                panic!("expected the fixed large manifest to activate chunking");
             };
             assert_eq!(chunked.file_entry_count, 9999);
             assert_eq!(

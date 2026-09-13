@@ -20,9 +20,9 @@ use odf_tool::protocol::{
 
 #[cfg(not(feature = "protocol-test-operation"))]
 const USAGE: &str = "\
-odf-tool — ODF package檢查與固定JSON protocol
+odf-tool — ODF package inspection and fixed-JSON protocol
 
-用法：
+Usage:
   odf-tool protocol --workspace <trusted-root> --assets <trusted-assets-root>
   odf-tool validate --workspace <trusted-root> --source <relative-path> --profile <strict-odf|preservation-lab> [--expected-version <1.1|1.2|1.3|1.4>]
   odf-tool inspect --workspace <trusted-root> --source <relative-path>
@@ -31,9 +31,9 @@ odf-tool — ODF package檢查與固定JSON protocol
 
 #[cfg(feature = "protocol-test-operation")]
 const USAGE: &str = "\
-odf-tool — ODF package 檢查、安全raw round-trip與Phase 2實驗操作
+odf-tool — ODF package inspection, safe raw round-trips, and experimental operations
 
-用法：
+Usage:
   odf-tool protocol --workspace <trusted-root> --assets <trusted-assets-root>
   odf-tool validate --workspace <trusted-root> --source <relative-path> --profile <strict-odf|preservation-lab> [--expected-version <1.1|1.2|1.3|1.4>]
   odf-tool inspect --workspace <trusted-root> --source <relative-path>
@@ -60,7 +60,8 @@ struct Failure<'a> {
 }
 
 fn main() -> ExitCode {
-    // 產品protocol不得把panic payload、host path或文件片段送到stderr；core會把adapter panic正規化。
+    // The product protocol must never leak a panic payload, host path, or
+    // document fragment to stderr; core normalizes adapter panics.
     std::panic::set_hook(Box::new(|_| {}));
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -372,7 +373,8 @@ fn parse_validate_args(arguments: &[String]) -> Result<ValidateArgs, &'static st
     })
 }
 
-/// ADR-0090 §2.2：受理集合自 `OdfVersion::ALL` 導出；`USAGE` 的字面清單由測試綁定。
+/// The accepted set is derived from `OdfVersion::ALL`; the literal list in
+/// `USAGE` is pinned by a test.
 fn parse_expected_version(value: &str) -> Result<ValidationOdfVersion, &'static str> {
     ValidationOdfVersion::ALL
         .iter()
@@ -492,7 +494,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "protocol-test-operation")]
-    fn experimental_case_未知欄位與parent_path拒絕() {
+    fn experimental_case_rejects_unknown_fields_and_parent_path() {
         let path = temp_file(br#"{"unknown":true}"#);
         let error = read_case(path.to_str().unwrap()).unwrap_err();
         assert!(matches!(error, CliError::Rejected(ref d) if d.code == "CASE_JSON_INVALID"));
@@ -503,7 +505,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "protocol-test-operation")]
-    fn experimental_case_固定case可解析() {
+    fn experimental_case_parses_the_fixed_case() {
         let path = temp_file(include_bytes!("../../../fixtures/phase2/cases/P2-ODT.json"));
         let case = read_case(path.to_str().unwrap()).unwrap();
         assert_eq!(case.source, "P2-ODT.odt");
@@ -512,7 +514,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_json_固定參數可解析且schema_path不允許() {
+    fn validation_json_parses_fixed_arguments_and_rejects_schema_path() {
         let arguments = [
             "--workspace",
             "fixtures",
@@ -536,7 +538,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_json_未知profile版本與重複參數fail_closed() {
+    fn validation_json_fails_closed_on_unknown_profile_version_and_duplicate_arguments() {
         let base = |profile: &str, version: &str| {
             [
                 "--workspace",
@@ -576,7 +578,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_resource_request_size邊界與limit加一() {
+    fn validation_resource_request_size_boundary_and_limit_plus_one() {
         let limit = ResourceLimits::default().max_request_bytes as usize;
         let mut arguments = [
             "--workspace".to_owned(),
@@ -606,7 +608,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_resource_stdout_limit加一改為tool_failure() {
+    fn validation_resource_stdout_limit_plus_one_becomes_tool_failure() {
         let response = ValidationResponse::tool_failure(vec![
             ValidationDiagnostic::new(
                 ValidationCode::OdfValidatorFailure,
@@ -645,11 +647,9 @@ mod tests {
 
 #[cfg(test)]
 mod adr0090_prototype {
-    // 判準 4 之測試名由 ADR-0090 §4.4 以 grep 錨點指認，含大寫 ASCII，故不改名。
-    #![allow(non_snake_case)]
     use super::*;
     #[test]
-    fn adr0090_cli受理集合與用法文字等於ALL() {
+    fn cli_accepted_set_and_usage_text_equal_all() {
         let all: Vec<&str> = ValidationOdfVersion::ALL.iter().map(|v| v.as_str()).collect();
         for v in &all { assert!(parse_expected_version(v).is_ok(), "{v}"); }
         for bad in ["1.0", "1.5", ""] { assert!(parse_expected_version(bad).is_err(), "{bad:?}"); }

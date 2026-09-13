@@ -13,7 +13,8 @@ pub(crate) enum LocatorKind {
     NotWellFormed,
 }
 
-/// 自 engine 訊息抽取 diagnostic 主體；不依賴來源事件是否唯一。
+/// Extracts a diagnostic subject from an engine message; does not depend on
+/// whether the source event is unique.
 pub(crate) fn subject_of(kind: LocatorKind, engine_message: &str) -> Option<String> {
     if kind == LocatorKind::NotWellFormed {
         return None;
@@ -70,7 +71,7 @@ struct LineIndex {
     starts: Vec<LineStart>,
 }
 
-/// 與 engine verdict 分離的唯讀來源事件索引。
+/// A read-only index of source events, kept separate from the engine's verdict.
 #[derive(Debug)]
 pub(crate) struct SourceIndex<'a> {
     xml: &'a str,
@@ -160,7 +161,7 @@ impl<'a> SourceIndex<'a> {
         })
     }
 
-    /// 只有候選來源事件恰好一個時才回傳位置。
+    /// Returns a position only when exactly one candidate source event matches.
     pub(crate) fn locate(&self, kind: LocatorKind, engine_message: &str) -> Option<SourcePosition> {
         if kind == LocatorKind::NotWellFormed {
             return None;
@@ -430,11 +431,14 @@ thread_local! {
     static POSITION_AT_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// 由 byte offset 算出行列。
+/// Computes a line and column from a byte offset.
 ///
-/// 行號以預先建立的行首表二分搜尋，欄位只掃描該行的 Unicode scalar。索引期間仍只在
-/// `ok_or_else`／`map_err` 的錯誤 closure 內求值；`索引成功時不換算行列()` 釘住這個
-/// 性質，避免每個成功事件做無用的行列換算。
+/// The line number is found by binary search over a pre-built table of line
+/// starts, and the column is computed by scanning only that line's Unicode
+/// scalars. This is evaluated only inside `ok_or_else`/`map_err` error
+/// closures during indexing; `successful_indexing_does_not_compute_positions`
+/// pins that property down, so a successful event never pays for a wasted
+/// line/column computation.
 fn position_at(xml: &str, lines: &LineIndex, offset: usize) -> Option<SourcePosition> {
     #[cfg(test)]
     POSITION_AT_CALLS.with(|calls| calls.set(calls.get() + 1));
@@ -479,7 +483,7 @@ mod tests {
     );
 
     #[test]
-    fn unexpected_element訊息抽取元素主體() {
+    fn unexpected_element_message_extracts_the_element_subject() {
         assert_eq!(
             subject_of(
                 LocatorKind::UnexpectedElement,
@@ -490,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn unexpected_attribute雙名訊息抽取屬性主體() {
+    fn unexpected_attribute_two_name_message_extracts_the_attribute_subject() {
         assert_eq!(
             subject_of(
                 LocatorKind::UnexpectedAttribute,
@@ -501,7 +505,7 @@ mod tests {
     }
 
     #[test]
-    fn unexpected_text訊息抽取元素主體() {
+    fn unexpected_text_message_extracts_the_element_subject() {
         assert_eq!(
             subject_of(
                 LocatorKind::UnexpectedText,
@@ -512,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn incomplete_content訊息抽取元素主體() {
+    fn incomplete_content_message_extracts_the_element_subject() {
         assert_eq!(
             subject_of(
                 LocatorKind::IncompleteContent,
@@ -523,7 +527,7 @@ mod tests {
     }
 
     #[test]
-    fn not_well_formed訊息沒有可靠主體() {
+    fn not_well_formed_message_has_no_reliable_subject() {
         assert_eq!(
             subject_of(LocatorKind::NotWellFormed, "unexpected token at byte 4"),
             None
@@ -531,7 +535,7 @@ mod tests {
     }
 
     #[test]
-    fn 四類唯一事件得到固定行列() {
+    fn all_four_kinds_resolve_to_a_fixed_position_when_unique() {
         let element = SourceIndex::parse(UNIQUE_ELEMENT).unwrap();
         assert_eq!(
             element.locate(
@@ -570,19 +574,19 @@ mod tests {
     }
 
     #[test]
-    fn 同名候選超過一個時必須null() {
+    fn ambiguous_same_name_candidates_yield_no_position() {
         let index = SourceIndex::parse(AMBIGUOUS_ELEMENT).unwrap();
         let message = "element `bad` is not allowed here (in /root)";
         assert_eq!(index.locate(LocatorKind::UnexpectedElement, message), None);
         assert_eq!(
             subject_of(LocatorKind::UnexpectedElement, message),
             Some("bad".to_owned()),
-            "位置因同名元素不唯一而放棄時，訊息中的主體仍須保留"
+            "the message subject must still be kept even when the position is dropped because the element name is not unique"
         );
     }
 
     #[test]
-    fn 未宣告prefix與duplicate_expanded_attribute在索引層拒絕() {
+    fn undeclared_prefix_and_duplicate_expanded_attribute_are_rejected_while_indexing() {
         let unbound = SourceIndex::parse("<ghost:root/>").unwrap_err();
         assert_eq!(unbound.position, SourcePosition::new(1, 1));
 
@@ -593,7 +597,7 @@ mod tests {
     }
 
     #[test]
-    fn 索引成功時不換算行列() {
+    fn successful_indexing_does_not_compute_positions() {
         let mut xml = String::from(r#"<root xmlns:a="urn:x">"#);
         for index in 0..64 {
             xml.push_str(&format!(r#"<a:p a:id="{index}">x</a:p>"#));
@@ -611,12 +615,13 @@ mod tests {
             65
         );
 
-        // 成功索引不需要行列；只有錯誤或 locate 回報路徑才應換算。
+        // A successful index needs no line/column data; only the error or
+        // locate reporting paths should compute it.
         assert_eq!(POSITION_AT_CALLS.with(std::cell::Cell::get), 0);
     }
 
     #[test]
-    fn utf8欄位以unicode_scalar計算且crlf只算一行() {
+    fn utf8_columns_count_unicode_scalars_and_crlf_counts_as_one_line() {
         let xml = "甲\r\n乙x";
         let lines = LineIndex::new(xml);
         assert_eq!(

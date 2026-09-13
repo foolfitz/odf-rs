@@ -2,7 +2,8 @@ use super::{ProtocolCode, ProtocolFailure, sha256_hex};
 use odf_core::canonical_finite_number;
 use serde_json::Value;
 
-/// RFC 8785固定JSON：protocol的key由ASCII public schema固定，數值則使用完整I-JSON有限f64域。
+/// RFC 8785 canonical JSON: the protocol's keys are fixed by the ASCII
+/// public schema, and numbers use the full I-JSON finite-f64 domain.
 pub fn canonical_json(value: &Value) -> Result<Vec<u8>, ProtocolFailure> {
     let mut output = Vec::new();
     write_value(value, &mut output)?;
@@ -69,7 +70,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn protocol_apply_canonical_json固定排序_utf8與整數() {
+    fn protocol_apply_canonical_json_sorts_keys_deterministically_for_utf8_and_integers() {
         let value = json!({"z": [true, 2, null], "a": "臺灣", "escaped": "a\nb"});
         assert_eq!(
             canonical_json(&value).unwrap(),
@@ -78,7 +79,7 @@ mod tests {
     }
 
     #[test]
-    fn protocol_apply_canonical_json依rfc8785固定有限浮點數() {
+    fn protocol_apply_canonical_json_follows_rfc8785_for_finite_floats() {
         let value: Value =
             serde_json::from_str(r#"{"a":1e21,"b":1e20,"c":1e-6,"d":1e-7,"e":4.50}"#).unwrap();
         assert_eq!(

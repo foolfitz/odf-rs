@@ -13,7 +13,7 @@ fn sha256(bytes: &[u8]) -> String {
 fn asset(root: &Path, relative: &str) -> Vec<u8> {
     let path = root.join(relative);
     println!("cargo:rerun-if-changed={}", path.display());
-    fs::read(&path).unwrap_or_else(|_| panic!("無法讀取固定資產 {relative}"))
+    fs::read(&path).unwrap_or_else(|_| panic!("failed to read pinned asset {relative}"))
 }
 
 fn main() {
@@ -133,23 +133,26 @@ fn main() {
     watch_revision_inputs(&root);
 }
 
-/// 監看足以偵測 `HEAD` 移動的檔案。
+/// Watches the files needed to detect `HEAD` moving.
 ///
-/// **只監看 `.git/HEAD` 是不夠的**：在同一分支上 commit **不會改變該檔內容**
-/// （它一直是 `ref: refs/heads/<branch>`），因此增量建置的
-/// `ODF_RS_SOURCE_REVISION` 會停留在舊值。這個缺陷曾使
-/// `EXP-P7-005-R02`／`EXP-P7-006`／`EXP-P7-007`／`EXP-P7-008` 四個實驗都必須
-/// 以 `cargo clean -p odf-tool --release` 迴避——而 `environment.md` 是
-/// **不可覆寫**的證據，靠「記得手動 clean」承接一個會污染證據鏈的失效模式，
-/// 代價不對稱。
+/// **Watching only `.git/HEAD` is not enough**: on the same branch, a commit
+/// **does not change that file's contents** (it stays `ref: refs/heads/<branch>`),
+/// so an incremental build's `ODF_RS_SOURCE_REVISION` would be left stale.
+/// This gap has previously forced evidence-generation runs to work around it
+/// with `cargo clean -p odf-tool --release`, an asymmetric cost to pay for a
+/// failure mode that silently lets recorded evidence go stale and can only
+/// be caught by remembering to clean manually.
 ///
-/// 故一併監看 `HEAD` 所指的 ref 檔與 `packed-refs`。
+/// So this also watches the ref file `HEAD` points to, and `packed-refs`.
 ///
-/// **殘餘缺口（登錄，未解）**：若建置當下該 ref 為 packed（無 loose 檔），
-/// 之後的 commit 會寫出 loose ref 而**不動** `packed-refs` 與 `HEAD`，該次
-/// 移動仍偵測不到。不對不存在的路徑發 `rerun-if-changed`，是因為 cargo 會
-/// 據此每次都重跑 build script（進而重連結 binary）。**產生證據時仍應
-/// clean rebuild**——本函式縮小的是日常開發的失誤面，不是取消該紀律。
+/// **Known residual gap:** if that ref was packed (no loose file) at build
+/// time, a later commit writes a loose ref without touching `packed-refs`
+/// or `HEAD`, and that move still goes undetected. This does not emit
+/// `rerun-if-changed` for a path that does not exist, because cargo would
+/// then rerun the build script (and so relink the binary) on every build.
+/// **Evidence generation should still use a clean rebuild** — this function
+/// narrows the failure surface for everyday development; it does not lift
+/// that discipline.
 fn watch_revision_inputs(root: &Path) {
     let git_path = |name: &str| -> Option<PathBuf> {
         Command::new("git")
@@ -163,12 +166,12 @@ fn watch_revision_inputs(root: &Path) {
             .filter(|path| !path.as_os_str().is_empty())
     };
 
-    // `HEAD` 本身：detached HEAD 時它直接含 SHA，是唯一需要的訊號。
+    // `HEAD` itself: when detached, it directly contains the SHA, which is the only signal needed.
     if let Some(head) = git_path("HEAD") {
         println!("cargo:rerun-if-changed={}", head.display());
     }
 
-    // 附在分支上時，移動的是 ref 檔而不是 `HEAD`。
+    // When attached to a branch, the ref file moves instead of `HEAD`.
     if let Some(reference) = Command::new("git")
         .args(["symbolic-ref", "-q", "HEAD"])
         .current_dir(root)
@@ -184,7 +187,7 @@ fn watch_revision_inputs(root: &Path) {
         println!("cargo:rerun-if-changed={}", path.display());
     }
 
-    // ref 被 pack 起來時，移動反映在這裡。
+    // When the ref has been packed, its move shows up here.
     if let Some(packed) = git_path("packed-refs")
         && packed.exists()
     {
