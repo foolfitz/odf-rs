@@ -49,7 +49,7 @@ class ValidatedPartsTests(unittest.TestCase):
         )
 
     def test_valid_odt_reports_five_validated_parts_in_lexicographic_order(self) -> None:
-        result = self.validate(VALID, "adr0042-validated-parts-nonempty")
+        result = self.validate(VALID, "validated-parts-nonempty")
         self.assertEqual(result.exit_code, 0, result.response)
         validated = result.response["result"]["validation"]["validatedParts"]
         self.assertEqual(len(validated), 5)
@@ -67,7 +67,7 @@ class ValidatedPartsTests(unittest.TestCase):
         # no equivalent version-conflict file, and copying the identical bytes
         # into fixtures/ would just duplicate them, so referencing the archived
         # source directly is more honest.
-        result = self.validate(VERSION_CONFLICT, "adr0042-validated-parts-empty")
+        result = self.validate(VERSION_CONFLICT, "validated-parts-empty")
         self.assertNotEqual(result.exit_code, 0, result.response)
         validation = result.response["result"]["validation"]
         self.assertIn("validatedParts", validation)

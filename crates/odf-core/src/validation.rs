@@ -2941,23 +2941,17 @@ mod tests {
 }
 
 #[cfg(test)]
-mod adr0090_prototype {
-    // This test's name is pinned by an external grep anchor and intentionally
-    // keeps its non-snake-case ASCII (`ALL`, `ODF_VERSION_UNSUPPORTED`) — do not rename it.
-    #![allow(non_snake_case)]
+mod odf_version_core_parsing {
     use super::*;
     #[test]
-    fn adr0090_core_parse_version受理集合等於ALL() {
+    fn core_parse_version_accepts_exactly_all_members() {
         for v in OdfVersion::ALL { assert_eq!(parse_version(v.as_str()), Some(*v)); }
         for bad in ["1.0", "1.5", "", "1.4 "] { assert_eq!(parse_version(bad), None, "{bad:?}"); }
     }
 }
 
 #[cfg(test)]
-mod adr0090_prototype_r3 {
-    // This test's name is pinned by an external grep anchor and intentionally
-    // keeps its non-snake-case ASCII (`ALL`, `ODF_VERSION_UNSUPPORTED`) — do not rename it.
-    #![allow(non_snake_case)]
+mod odf_version_core_detection {
     use super::*;
     use std::io::{Cursor, Write as _};
 
@@ -2965,7 +2959,7 @@ mod adr0090_prototype_r3 {
     /// and with no other code. The value is written into every part that declares one, so the
     /// assertion holds whichever part the routing rule reads.
     #[test]
-    fn adr0090_core_detect對非成員值回ODF_VERSION_UNSUPPORTED() {
+    fn core_detect_rejects_every_non_member_value_with_unsupported_code() {
         let base = include_bytes!("../../../fixtures/corpus/CORPUS-ODT-MIN.odt");
         for value in ["1.5", "", " 1.4 ", "1.0"] {
             let package = rewrite_versions(base, value);

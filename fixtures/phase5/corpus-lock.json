@@ -5,7 +5,7 @@
   "generatedBy": "tools/build_phase5_fixtures.py",
   "license": "MIT OR Apache-2.0",
   "provenance": {
-    "method": "固定Phase 2 ODF 1.4 assets，以精確片段替換與固定ZIP metadata衍生",
+    "method": "Derived from fixed Phase 2 ODF 1.4 assets, via precise fragment replacement and fixed ZIP metadata.",
     "baseFixtures": [
       {
         "path": "fixtures/phase2/P2-ODT.odt",

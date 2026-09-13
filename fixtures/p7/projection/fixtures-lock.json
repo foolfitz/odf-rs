@@ -116,7 +116,7 @@
    "sha256": "ad49f575fb893796e41ae4d7e55288290b8fbfd9410cf83c135945b06f57eaea"
   }
  },
- "note": "合成 fixture，不承載任何關於真實文件的宣稱。schemaVersion 2（ADR-0091 落地）：本目錄自此有兩組來源不同的 fixture，故每一列的基底與依據由 `sets` 明列、`fixtures[*].set` 指名，不再靠單一的頂層 base／decision——ADR-0034 的六份自 `fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt` 改寫，ADR-0091 的十七份自 `fixtures/corpus/CORPUS-ODT-MIN.odt` 改寫。`tools/build_projection_fixtures.py` 只是 ADR-0034 那六份的配方；ADR-0091 那十七份的配方是 `probes/2026-09-04d-adr-0091-acceptance-instruments/build_syn.py`，其產物已提交、bytes 即判準指名者，不得重建覆蓋。",
+ "note": "Synthetic fixtures; they carry no claim about any real-world document. schemaVersion 2 (landed with ADR-0091): this directory now has two fixture sets from different sources, so each row's base and rationale are listed explicitly under `sets`, named by `fixtures[*].set`, rather than relying on a single top-level base/decision -- ADR-0034's six fixtures are rewritten from `fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt`, and ADR-0091's seventeen are rewritten from `fixtures/corpus/CORPUS-ODT-MIN.odt`. `tools/build_projection_fixtures.py` is only the recipe for ADR-0034's six; the recipe for ADR-0091's seventeen is `probes/2026-09-04d-adr-0091-acceptance-instruments/build_syn.py` -- its output has already been committed, and the bytes themselves are what the acceptance criteria name, so it must not be rebuilt and overwritten.",
  "revision": "2026-09-04.1",
  "schemaVersion": 2,
  "sets": {

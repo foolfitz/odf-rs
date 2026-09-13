@@ -7,16 +7,16 @@
  },
  "responseSchema": {
   "path": "schemas/protocol/v1/response.schema.json",
-  "sha256": "ae69097abe603877dcb1a139b1f20514eabb37a3b9b0130b88948e1d40f956b6"
+  "sha256": "158d3a5c63330a010effd607c7e5af3815cf69afaa1bc9d1b7ada1512545c161"
  },
- "protocolSchemaSha256": "d396954c7ac65abf6fe87fbe02c81001694bed2c4949b3bc47ba8df05e6a736f",
+ "protocolSchemaSha256": "633ac58bc0006ca4fd057dc2db6de9f0900d201d882ac2800b8aad2bbff3c7e1",
  "operationRegistry": {
   "path": "schemas/operations/registry.json",
-  "sha256": "7e25ee6ce90389b549c39f97e88a00f43aa82549d19237031668d0e5fbaa300f"
+  "sha256": "4bdd6cb7ba3d4dc749225c06328f613c9d5430e8ac159f75fbe4a6ab9d3c6744"
  },
  "schemaLock": {
   "path": "schemas/schema-lock.json",
-  "sha256": "ff99441c133d76313ee76af2ac89f837e2a113a92c848d817c487c053f44a5e6"
+  "sha256": "9f8a02ffb6588543bdca9955029ad50dade1a2ac0e0f5718c48e139c902751e6"
  },
  "formalDenominators": {
   "requestCases": 36,

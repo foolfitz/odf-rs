@@ -692,7 +692,7 @@
       "allowedExtensions": [
         {
           "namespace": "urn:oxodf:phase0:alien:1",
-          "scope": "office:script 內容的 anyElements 擴充點；foreign element 可帶 foreign attributes",
+          "scope": "The anyElements extension point inside office:script content; a foreign element may carry foreign attributes.",
           "schemaEvidence": "schemas/odf/1.4/OpenDocument-v1.4-schema.rng definitions office-script, anyElements, anyAttListOrElements"
         }
       ],
@@ -71190,7 +71190,7 @@
   "supersedesCorpusRevision": {
     "revision": "2026-08-03.3",
     "sha256": "5277c95d89c175ae6b5e4716bb35b00bc32cc62f8d30487094ab78e836102c81",
-    "reason": "修正schema-invalid的Phase 1／Phase 3適用範圍；fixture bytes不變",
+    "reason": "Corrects the applicability scope of schema-invalid for Phase 1 / Phase 3; fixture bytes are unchanged.",
     "record": "experiments/EXP-P1-000-corpus-readiness/correction.md"
   }
 }

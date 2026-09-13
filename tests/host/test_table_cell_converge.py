@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""ADR-0097 section 2.6 table-cell converge fixtures and outcomes."""
+"""Table-cell converge fixtures and outcomes."""
 
 import hashlib
 import json
@@ -67,11 +67,11 @@ def automatic_styles(content: bytes) -> bytes:
     return content[start:end]
 
 
-class Adr0097TableCellConvergeTests(unittest.TestCase):
+class TableCellConvergeTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
             self.fail("build odf-tool before running host tests")
-        self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-adr0097-host-")
+        self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-table-cell-converge-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         (self.workspace / "output").mkdir()
         self.host = RustToolHost(
@@ -90,7 +90,7 @@ class Adr0097TableCellConvergeTests(unittest.TestCase):
     ) -> dict:
         request = {
             "protocolVersion": 1,
-            "requestId": f"adr0097-{mode}",
+            "requestId": f"table-cell-converge-{mode}",
             "action": "repair",
             "source": "doc.odt",
             "expectedSourceSha256": source_sha256,
@@ -153,7 +153,7 @@ class Adr0097TableCellConvergeTests(unittest.TestCase):
         self.assertEqual(plan.response.get("diagnostics", []), [])
         return plan.response
 
-    def test_adr0097_row_1_two_groups_converge_and_preserve_definitions(self) -> None:
+    def test_row_1_two_groups_converge_and_preserve_definitions(self) -> None:
         fixture = PREFIX + "CONVERGE.odt"
         with zipfile.ZipFile(FIXTURES / fixture) as source:
             before = automatic_styles(source.read("content.xml"))
@@ -162,33 +162,33 @@ class Adr0097TableCellConvergeTests(unittest.TestCase):
             after = automatic_styles(output.read("content.xml"))
         self.assertEqual(after, before)
 
-    def test_adr0097_row_2_covered_cell_group_member_is_clause_7(self) -> None:
+    def test_row_2_covered_cell_group_member_is_clause_7(self) -> None:
         self.assert_refused(
             PREFIX + "COVERED-IN-GROUP.odt", CLAUSE_7_AND_9_MESSAGE
         )
 
-    def test_adr0097_row_3_covered_cell_non_group_member_converges(self) -> None:
+    def test_row_3_covered_cell_non_group_member_converges(self) -> None:
         self.assert_success(PREFIX + "COVERED-OUTSIDE-GROUP.odt")
 
-    def test_adr0097_row_4_cross_family_name_collision_is_clause_8(self) -> None:
+    def test_row_4_cross_family_name_collision_is_clause_8(self) -> None:
         self.assert_refused(PREFIX + "FAMILY-COLLISION.odt", CLAUSE_8_MESSAGE)
 
-    def test_adr0097_row_5a_style_map_is_clause_3(self) -> None:
+    def test_row_5a_style_map_is_clause_3(self) -> None:
         self.assert_refused(PREFIX + "STYLE-MAP.odt", CLAUSE_3_MESSAGE)
 
-    def test_adr0097_row_5b_automatic_parent_chain_is_clause_4(self) -> None:
+    def test_row_5b_automatic_parent_chain_is_clause_4(self) -> None:
         self.assert_refused(PREFIX + "AUTO-CHAIN.odt", CLAUSE_4_MESSAGE)
 
-    def test_adr0097_row_5c_missing_style_name_is_clause_5(self) -> None:
+    def test_row_5c_missing_style_name_is_clause_5(self) -> None:
         self.assert_refused(PREFIX + "NAME-MISSING.odt", CLAUSE_5_MESSAGE)
 
-    def test_adr0097_row_6_duplicate_canonical_name_is_clause_10(self) -> None:
+    def test_row_6_duplicate_canonical_name_is_clause_10(self) -> None:
         self.assert_refused(PREFIX + "DUPLICATE-NAME.odt", CLAUSE_10_MESSAGE)
 
-    def test_adr0097_row_7_column_default_style_transfers_projection_failure(self) -> None:
+    def test_row_7_column_default_style_transfers_projection_failure(self) -> None:
         self.assert_refused(PREFIX + "COLUMN-DEFAULT.odt", PROJECTION_TRANSFER_MESSAGE)
 
-    def test_adr0097_row_11_non_group_covered_cell_references_are_clause_9(self) -> None:
+    def test_row_11_non_group_covered_cell_references_are_clause_9(self) -> None:
         self.assert_refused(PREFIX + "GATE-9.odt", CLAUSE_7_AND_9_MESSAGE)
 
 

@@ -750,14 +750,14 @@ mod tests {
     // ---- Fidelity of already-parsed values ----
 
     /// Serializes XML through the helper and returns the output string.
-    fn adr0061_roundtrip(source: &str) -> String {
+    fn serialize_roundtrip(source: &str) -> String {
         let mut xot = Xot::new();
         let document = xot.parse(source).expect("parse");
         serialize_tree_to_string(&xot, document).expect("serialize")
     }
 
     /// Reads the parsed **value** of the `t:v` attribute (not its lexical spelling).
-    fn adr0061_attribute_value(xml: &str) -> String {
+    fn parsed_attribute_value(xml: &str) -> String {
         let mut xot = Xot::new();
         let document = xot.parse(xml).expect("parse");
         let root = xot.document_element(document).expect("root");
@@ -769,7 +769,7 @@ mod tests {
         value.to_owned()
     }
 
-    fn adr0061_text_value(xml: &str) -> String {
+    fn parsed_text_value(xml: &str) -> String {
         let mut xot = Xot::new();
         let document = xot.parse(xml).expect("parse");
         xot.descendants(document)
@@ -783,13 +783,13 @@ mod tests {
     fn attribute_value_whitespace_character_references_survive_roundtrip() {
         for (reference, expected) in [("&#9;", '\t'), ("&#10;", '\n'), ("&#13;", '\r')] {
             let source = format!(r#"<r xmlns:t="urn:t" t:v="a{reference}b"/>"#);
-            let output = adr0061_roundtrip(&source);
+            let output = serialize_roundtrip(&source);
             assert!(
                 output.contains(reference),
                 "output must retain {reference}, got {output:?}"
             );
             assert_eq!(
-                adr0061_attribute_value(&output),
+                parsed_attribute_value(&output),
                 format!("a{expected}b"),
                 "the value after round trip must equal the input"
             );
@@ -800,9 +800,9 @@ mod tests {
     #[test]
     fn text_content_cr_reference_survives_roundtrip() {
         let source = r#"<r xmlns:t="urn:t">a&#13;b</r>"#;
-        let output = adr0061_roundtrip(source);
+        let output = serialize_roundtrip(source);
         assert!(output.contains("&#13;"), "got {output:?}");
-        assert_eq!(adr0061_text_value(&output), "a\rb");
+        assert_eq!(parsed_text_value(&output), "a\rb");
     }
 
     /// Control case: `&#9;`/`&#10;` in text content already survive round trip without
@@ -812,8 +812,8 @@ mod tests {
     fn text_content_tab_and_lf_need_no_escaping() {
         for (reference, expected) in [("&#9;", '\t'), ("&#10;", '\n')] {
             let source = format!(r#"<r xmlns:t="urn:t">a{reference}b</r>"#);
-            let output = adr0061_roundtrip(&source);
-            assert_eq!(adr0061_text_value(&output), format!("a{expected}b"));
+            let output = serialize_roundtrip(&source);
+            assert_eq!(parsed_text_value(&output), format!("a{expected}b"));
         }
     }
 
@@ -821,8 +821,8 @@ mod tests {
     #[test]
     fn affected_documents_reach_a_serialization_fixed_point() {
         let source = r#"<r xmlns:t="urn:t" t:v="a&#10;b">c&#13;d</r>"#;
-        let once = adr0061_roundtrip(source);
-        let twice = adr0061_roundtrip(&once);
+        let once = serialize_roundtrip(source);
+        let twice = serialize_roundtrip(&once);
         assert_eq!(once, twice, "the second serialization must be byte-identical");
     }
 
@@ -835,7 +835,7 @@ mod tests {
             r#"x&#13;y<c t:v="p&#9;q">z&#13;w</c>tail&#13;"#,
             r#"</r>"#
         );
-        let output = adr0061_roundtrip(source);
+        let output = serialize_roundtrip(source);
         assert_eq!(
             output.matches("&#13;").count(),
             3,

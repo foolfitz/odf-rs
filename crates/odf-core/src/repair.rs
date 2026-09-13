@@ -1347,7 +1347,7 @@ pub fn execute_repair_operation(
                 }
                 let (styles_xot, styles_document) = parse(styles_xml, control)?;
                 let mut bytes = serialize(&styles_xot, styles_document, control)?;
-                bytes.extend_from_slice(b"<!-- ADR-0029 G-1 sabotage -->");
+                bytes.extend_from_slice(b"<!-- undeclared-part rewrite sabotage -->");
                 rewritten.push((part.clone(), bytes));
             }
 
@@ -3830,7 +3830,7 @@ mod tests {
     /// Builds a `content.xml` where `P1` (paragraph) has its parent pointing
     /// at the **common** style `Standard`, and there is also an automatic
     /// style also named `Standard` (family given by the parameter).
-    fn adr0063_doc(other_family: Option<&str>, other_name: &str) -> Vec<u8> {
+    fn parent_chain_precondition_content(other_family: Option<&str>, other_name: &str) -> Vec<u8> {
         let family_attribute = match other_family {
             Some(family) => format!(r#" style:family="{family}""#),
             None => String::new(),
@@ -3851,11 +3851,11 @@ mod tests {
     // ---- clause 10: duplicate definitions sharing the same (family, name) ----
 
     /// A fixed shape: `paragraph` styles plus a given body.
-    fn adr0068_doc(styles: &str, body: &str) -> Vec<u8> {
+    fn converge_duplicate_content(styles: &str, body: &str) -> Vec<u8> {
         odt_content(styles, body)
     }
 
-    fn adr0068_style(name: &str, margin: &str) -> String {
+    fn paragraph_style_with_margin(name: &str, margin: &str) -> String {
         format!(
             r#"<style:style style:name="{name}" style:family="paragraph"><style:paragraph-properties fo:margin-top="{margin}"/></style:style>"#
         )
@@ -3863,7 +3863,7 @@ mod tests {
 
     /// Runs the full execute + postcondition path, returning the internal
     /// error code on failure (`Ok` means it passed all the way through).
-    fn adr0068_outcome(content: &[u8]) -> std::result::Result<(u64, u64), String> {
+    fn run_converge_paragraph_repair(content: &[u8]) -> std::result::Result<(u64, u64), String> {
         let styles = minimal_styles();
         let op = RepairOperation::ConvergeDuplicateAutomaticStyles {
             style_family: StyleFamily::Paragraph,
@@ -3885,12 +3885,12 @@ mod tests {
     /// a precondition should have rejected it up front with a specific one.
     #[test]
     fn clause10_rejects_when_ambiguous_name_is_canonical() {
-        let content = adr0068_doc(
-            &(adr0068_style("A", "0cm") + &adr0068_style("A", "0cm") + &adr0068_style("B", "0cm")),
+        let content = converge_duplicate_content(
+            &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("B", "0cm")),
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
         );
         assert_eq!(
-            adr0068_outcome(&content),
+            run_converge_paragraph_repair(&content),
             Err("REPAIR_DUPLICATE_STYLE_DEFINITION".to_owned())
         );
     }
@@ -3899,12 +3899,12 @@ mod tests {
     /// rewrite's `from`) => also rejected.
     #[test]
     fn clause10_rejects_when_ambiguous_name_is_non_canonical() {
-        let content = adr0068_doc(
-            &(adr0068_style("A", "0cm") + &adr0068_style("B", "0cm") + &adr0068_style("B", "0cm")),
+        let content = converge_duplicate_content(
+            &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("B", "0cm") + &paragraph_style_with_margin("B", "0cm")),
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
         );
         assert_eq!(
-            adr0068_outcome(&content),
+            run_converge_paragraph_repair(&content),
             Err("REPAIR_DUPLICATE_STYLE_DEFINITION".to_owned())
         );
     }
@@ -3921,15 +3921,15 @@ mod tests {
     /// would shrink the acceptance surface).
     #[test]
     fn clause10_accepts_ambiguous_name_not_rewritten_non_group_bucket() {
-        let content = adr0068_doc(
-            &(adr0068_style("X", "0cm")
-                + &adr0068_style("Y", "0cm")
-                + &adr0068_style("V", "5cm")
-                + &adr0068_style("W", "5cm")
-                + &adr0068_style("W", "7cm")),
+        let content = converge_duplicate_content(
+            &(paragraph_style_with_margin("X", "0cm")
+                + &paragraph_style_with_margin("Y", "0cm")
+                + &paragraph_style_with_margin("V", "5cm")
+                + &paragraph_style_with_margin("W", "5cm")
+                + &paragraph_style_with_margin("W", "7cm")),
             r#"<text:p text:style-name="X">x</text:p><text:p text:style-name="Y">y</text:p><text:p text:style-name="W">w</text:p>"#,
         );
-        assert_eq!(adr0068_outcome(&content), Ok((1, 0)));
+        assert_eq!(run_converge_paragraph_repair(&content), Ok((1, 0)));
     }
 
     /// `D10`: the ambiguous name is an **orphan member** of the group (in
@@ -3940,25 +3940,25 @@ mod tests {
     /// name is in a group's `members`", this test would fail.
     #[test]
     fn clause10_accepts_ambiguous_name_not_rewritten_group_orphan_member() {
-        let content = adr0068_doc(
-            &(adr0068_style("P", "0cm")
-                + &adr0068_style("Q", "0cm")
-                + &adr0068_style("R", "0cm")
-                + &adr0068_style("R", "9cm")),
+        let content = converge_duplicate_content(
+            &(paragraph_style_with_margin("P", "0cm")
+                + &paragraph_style_with_margin("Q", "0cm")
+                + &paragraph_style_with_margin("R", "0cm")
+                + &paragraph_style_with_margin("R", "9cm")),
             r#"<text:p text:style-name="P">p</text:p><text:p text:style-name="Q">q</text:p>"#,
         );
-        assert_eq!(adr0068_outcome(&content), Ok((1, 0)));
+        assert_eq!(run_converge_paragraph_repair(&content), Ok((1, 0)));
     }
 
     /// Positive control: no duplicate definitions => behavior is unchanged
     /// from before this check existed.
     #[test]
     fn clause10_behavior_unchanged_when_no_duplicate_definitions() {
-        let content = adr0068_doc(
-            &(adr0068_style("A", "0cm") + &adr0068_style("B", "0cm")),
+        let content = converge_duplicate_content(
+            &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("B", "0cm")),
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
         );
-        assert_eq!(adr0068_outcome(&content), Ok((1, 0)));
+        assert_eq!(run_converge_paragraph_repair(&content), Ok((1, 0)));
     }
 
     /// Clause 10 is **only enforced on the source side**: feeding an
@@ -3968,8 +3968,8 @@ mod tests {
     /// actually doing something, not just happening not to fire).
     #[test]
     fn clause10_not_enforced_on_post_rewrite_side() {
-        let content = adr0068_doc(
-            &(adr0068_style("A", "0cm") + &adr0068_style("A", "0cm") + &adr0068_style("B", "0cm")),
+        let content = converge_duplicate_content(
+            &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("B", "0cm")),
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
         );
         let (xot, document) = parse(&content, &control()).expect("parse");
@@ -4018,7 +4018,7 @@ mod tests {
     /// widths for the ledger -- so a construction that shows zero difference
     /// under the old, narrower scan is not evidence that either scan width
     /// is unaffected.
-    fn adr0070_doc(blocks: &[&str], body: &str) -> Vec<u8> {
+    fn multi_container_content(blocks: &[&str], body: &str) -> Vec<u8> {
         let containers: String = blocks
             .iter()
             .map(|block| format!("<office:automatic-styles>{block}</office:automatic-styles>"))
@@ -4033,19 +4033,19 @@ mod tests {
     /// `style:style` definition's own subtree. The executor filters the
     /// whole tree by carrier tag, so it will rewrite this `text:style-name`
     /// too.
-    fn adr0070_nested(name: &str, margin: &str, reference: &str) -> String {
+    fn nested_carrier_style(name: &str, margin: &str, reference: &str) -> String {
         format!(
             r#"<style:style style:name="{name}" style:family="paragraph"><style:paragraph-properties fo:margin-top="{margin}"/><text:p text:style-name="{reference}">inside-definition</text:p></style:style>"#
         )
     }
 
-    const ADR0070_AB_BODY: &str =
+    const TWO_PARAGRAPH_AB_BODY: &str =
         r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#;
-    const ADR0070_A_BODY: &str = r#"<text:p text:style-name="A">a</text:p>"#;
+    const SINGLE_PARAGRAPH_A_BODY: &str = r#"<text:p text:style-name="A">a</text:p>"#;
 
     /// Runs `delete` through the full execute + postcondition path,
     /// returning `(before, after, output)` or the internal error code.
-    fn adr0070_delete_outcome(content: &[u8]) -> std::result::Result<(u64, u64, String), String> {
+    fn delete_full_outcome(content: &[u8]) -> std::result::Result<(u64, u64, String), String> {
         let styles = minimal_styles();
         let op = delete_op();
         let execution = execute_repair_operation(content, &styles, &crate::package_update::ExtraParts::default(), &op, &control())
@@ -4074,9 +4074,9 @@ mod tests {
     fn ledger_records_direct_child_definitions_in_every_container() {
         let second = format!(
             r#"<style:style style:name="OUTER" style:family="paragraph"><style:style style:name="INNER" style:family="paragraph"/></style:style>{}"#,
-            adr0068_style("B", "9cm")
+            paragraph_style_with_margin("B", "9cm")
         );
-        let content = adr0070_doc(&[&adr0068_style("A", "0cm"), &second], ADR0070_A_BODY);
+        let content = multi_container_content(&[&paragraph_style_with_margin("A", "0cm"), &second], SINGLE_PARAGRAPH_A_BODY);
         let (xot, document) = parse(&content, &control()).expect("parse");
         let names: Vec<String> = automatic_style_ledger(&xot, document)
             .into_iter()
@@ -4100,15 +4100,15 @@ mod tests {
     /// neither added, removed, nor modified.
     #[test]
     fn nested_carrier_in_second_container_rewrite_rejected_case_n1() {
-        let content = adr0070_doc(
+        let content = multi_container_content(
             &[
-                &(adr0068_style("A", "0cm") + &adr0068_style("B", "0cm")),
-                &(adr0070_nested("A", "9cm", "B") + &adr0068_style("B", "9cm")),
+                &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("B", "0cm")),
+                &(nested_carrier_style("A", "9cm", "B") + &paragraph_style_with_margin("B", "9cm")),
             ],
-            ADR0070_AB_BODY,
+            TWO_PARAGRAPH_AB_BODY,
         );
         assert_eq!(
-            adr0068_outcome(&content),
+            run_converge_paragraph_repair(&content),
             Err("REPAIR_POSTCONDITION_STYLE_MODIFIED".to_owned())
         );
     }
@@ -4121,15 +4121,15 @@ mod tests {
     /// that this class of bug is orthogonal to duplicate definitions.
     #[test]
     fn nested_carrier_single_definition_in_second_container_rewrite_rejected_case_n4() {
-        let content = adr0070_doc(
+        let content = multi_container_content(
             &[
-                &(adr0068_style("A", "0cm") + &adr0068_style("B", "0cm")),
-                &adr0070_nested("C", "9cm", "B"),
+                &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("B", "0cm")),
+                &nested_carrier_style("C", "9cm", "B"),
             ],
-            ADR0070_AB_BODY,
+            TWO_PARAGRAPH_AB_BODY,
         );
         assert_eq!(
-            adr0068_outcome(&content),
+            run_converge_paragraph_repair(&content),
             Err("REPAIR_POSTCONDITION_STYLE_MODIFIED".to_owned())
         );
     }
@@ -4144,25 +4144,25 @@ mod tests {
     /// predicate itself.
     #[test]
     fn nested_carrier_in_first_container_still_rejected_cases_n2_n5() {
-        let n2 = adr0070_doc(
+        let n2 = multi_container_content(
             &[
-                &(adr0070_nested("A", "0cm", "B") + &adr0070_nested("B", "0cm", "B")),
-                &(adr0068_style("A", "9cm") + &adr0068_style("B", "9cm")),
+                &(nested_carrier_style("A", "0cm", "B") + &nested_carrier_style("B", "0cm", "B")),
+                &(paragraph_style_with_margin("A", "9cm") + &paragraph_style_with_margin("B", "9cm")),
             ],
-            ADR0070_AB_BODY,
+            TWO_PARAGRAPH_AB_BODY,
         );
-        let n5 = adr0070_doc(
+        let n5 = multi_container_content(
             &[
-                &(adr0068_style("A", "0cm")
-                    + &adr0068_style("B", "0cm")
-                    + &adr0070_nested("C", "3cm", "B")),
-                &adr0068_style("D", "9cm"),
+                &(paragraph_style_with_margin("A", "0cm")
+                    + &paragraph_style_with_margin("B", "0cm")
+                    + &nested_carrier_style("C", "3cm", "B")),
+                &paragraph_style_with_margin("D", "9cm"),
             ],
-            ADR0070_AB_BODY,
+            TWO_PARAGRAPH_AB_BODY,
         );
         for (label, content) in [("N2", n2), ("N5", n5)] {
             assert_eq!(
-                adr0068_outcome(&content),
+                run_converge_paragraph_repair(&content),
                 Err("REPAIR_POSTCONDITION_STYLE_MODIFIED".to_owned()),
                 "the {label} case must be rejected both before and after the fix"
             );
@@ -4179,14 +4179,14 @@ mod tests {
     /// actually touches a definition", not from nesting by itself.
     #[test]
     fn nested_carrier_not_in_rename_map_still_accepted_case_n3() {
-        let content = adr0070_doc(
+        let content = multi_container_content(
             &[
-                &(adr0070_nested("A", "0cm", "Z") + &adr0070_nested("B", "0cm", "Z")),
-                &(adr0068_style("A", "9cm") + &adr0068_style("B", "9cm")),
+                &(nested_carrier_style("A", "0cm", "Z") + &nested_carrier_style("B", "0cm", "Z")),
+                &(paragraph_style_with_margin("A", "9cm") + &paragraph_style_with_margin("B", "9cm")),
             ],
-            ADR0070_AB_BODY,
+            TWO_PARAGRAPH_AB_BODY,
         );
-        assert_eq!(adr0068_outcome(&content), Ok((1, 0)));
+        assert_eq!(run_converge_paragraph_repair(&content), Ok((1, 0)));
     }
 
     /// A cross-container unreferenced-definition construction: an
@@ -4202,22 +4202,22 @@ mod tests {
     /// equal. `Ok` means `P-3` passed and the metric improved.
     #[test]
     fn cross_container_same_key_unreferenced_definition_accepted() {
-        let identical = adr0070_doc(
+        let identical = multi_container_content(
             &[
-                &(adr0068_style("A", "0cm") + &adr0068_style("U", "3cm")),
-                &adr0068_style("U", "3cm"),
+                &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("U", "3cm")),
+                &paragraph_style_with_margin("U", "3cm"),
             ],
-            ADR0070_A_BODY,
+            SINGLE_PARAGRAPH_A_BODY,
         );
-        let divergent = adr0070_doc(
+        let divergent = multi_container_content(
             &[
-                &(adr0068_style("A", "0cm") + &adr0068_style("U", "3cm")),
-                &adr0068_style("U", "7cm"),
+                &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("U", "3cm")),
+                &paragraph_style_with_margin("U", "7cm"),
             ],
-            ADR0070_A_BODY,
+            SINGLE_PARAGRAPH_A_BODY,
         );
         for (label, content) in [("identical content", identical), ("divergent content", divergent)] {
-            let (before, after, _) = adr0070_delete_outcome(&content)
+            let (before, after, _) = delete_full_outcome(&content)
                 .unwrap_or_else(|code| panic!("{label}: must be accepted after the fix, got {code}"));
             assert!(before > after, "{label}: the metric must improve");
             assert_eq!((before, after), (1, 0), "{label}");
@@ -4236,11 +4236,11 @@ mod tests {
     /// ownership of the change.
     #[test]
     fn limitation_unreferenced_definition_only_in_second_container_not_deleted() {
-        let content = adr0070_doc(
-            &[&adr0068_style("A", "0cm"), &adr0068_style("U", "3cm")],
-            ADR0070_A_BODY,
+        let content = multi_container_content(
+            &[&paragraph_style_with_margin("A", "0cm"), &paragraph_style_with_margin("U", "3cm")],
+            SINGLE_PARAGRAPH_A_BODY,
         );
-        let (before, after, output) = adr0070_delete_outcome(&content).expect("execution must not fail");
+        let (before, after, output) = delete_full_outcome(&content).expect("execution must not fail");
         assert_eq!(before, after, "the first-container-only field of view cannot see it, so the metric does not improve");
         assert!(
             output.contains(r#"style:name="U""#),
@@ -4256,14 +4256,14 @@ mod tests {
     /// endorsement.
     #[test]
     fn limitation_only_deletes_unreferenced_definitions_in_first_container() {
-        let content = adr0070_doc(
+        let content = multi_container_content(
             &[
-                &(adr0068_style("A", "0cm") + &adr0068_style("U", "3cm")),
-                &adr0068_style("V", "7cm"),
+                &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("U", "3cm")),
+                &paragraph_style_with_margin("V", "7cm"),
             ],
-            ADR0070_A_BODY,
+            SINGLE_PARAGRAPH_A_BODY,
         );
-        let (before, after, output) = adr0070_delete_outcome(&content).expect("execution must not fail");
+        let (before, after, output) = delete_full_outcome(&content).expect("execution must not fail");
         assert_eq!((before, after), (1, 0));
         assert!(!output.contains(r#"style:name="U""#), "U, in the first container, must be deleted");
         assert!(
@@ -4272,7 +4272,7 @@ mod tests {
         );
     }
 
-    fn adr0063_precondition(content: &[u8]) -> std::result::Result<u64, String> {
+    fn measure_parent_chain_precondition(content: &[u8]) -> std::result::Result<u64, String> {
         measure_repair_metric(&delete_op(), content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
             .map_err(|error| error.diagnostic().code.clone())
     }
@@ -4283,13 +4283,13 @@ mod tests {
     fn cross_family_same_name_no_longer_misclassified_as_parent_chain() {
         // Control: different names ⇒ this already passed before the fix
         assert_eq!(
-            adr0063_precondition(&adr0063_doc(Some("text"), "TX")),
+            measure_parent_chain_precondition(&parent_chain_precondition_content(Some("text"), "TX")),
             Ok(1),
             "control case"
         );
         // Target: same name but different family ⇒ passes after the fix, with the same metric as the control
         assert_eq!(
-            adr0063_precondition(&adr0063_doc(Some("text"), "Standard")),
+            measure_parent_chain_precondition(&parent_chain_precondition_content(Some("text"), "Standard")),
             Ok(1),
             "a same name across different families must not be treated as a style lineage"
         );
@@ -4310,7 +4310,7 @@ mod tests {
             .replace("{cf}", child_family);
             let content = odt_content(&styles, r#"<text:p text:style-name="P1">x</text:p>"#);
             assert_eq!(
-                adr0063_precondition(&content),
+                measure_parent_chain_precondition(&content),
                 Err("REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED".to_owned()),
                 "a genuine same-family lineage for {family} must remain rejected"
             );
@@ -4329,7 +4329,7 @@ mod tests {
         // T3b/T3d: the child has a family (paragraph), the candidate is missing/has an empty family
         for candidate_family in [None, Some("")] {
             assert_eq!(
-                adr0063_precondition(&adr0063_doc(candidate_family, "Standard")),
+                measure_parent_chain_precondition(&parent_chain_precondition_content(candidate_family, "Standard")),
                 Err("REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED".to_owned()),
                 "candidate family={candidate_family:?} must be conservatively rejected"
             );
@@ -4350,7 +4350,7 @@ mod tests {
             .replace("{a}", &attribute);
             let content = odt_content(&styles, r#"<text:p text:style-name="P1">x</text:p>"#);
             assert_eq!(
-                adr0063_precondition(&content),
+                measure_parent_chain_precondition(&content),
                 Err("REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED".to_owned()),
                 "child family={child_family:?} must be conservatively rejected"
             );
@@ -4375,7 +4375,7 @@ mod tests {
         );
         let content = odt_content(styles, r#"<text:p text:style-name="P1">x</text:p>"#);
         assert_eq!(
-            adr0063_precondition(&content),
+            measure_parent_chain_precondition(&content),
             Err("REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED".to_owned()),
             "a genuine same-family lineage with an empty name must remain rejected (the conservative scan does not cover it)"
         );
@@ -4434,11 +4434,11 @@ mod tests {
     // ---- declared-part diff reconstruction ----
 
     /// Builds a content.xml that satisfies both operations' preconditions.
-    fn adr0062_doc(styles: &str, body: &str) -> Vec<u8> {
+    fn declared_part_diff_content(styles: &str, body: &str) -> Vec<u8> {
         odt_content(styles, body)
     }
 
-    fn adr0062_forged(op: &RepairOperation, rewritten: Vec<u8>, before: u64) -> RepairExecution {
+    fn forged_repair_execution(op: &RepairOperation, rewritten: Vec<u8>, before: u64) -> RepairExecution {
         RepairExecution {
             rewritten: vec![("content.xml".to_owned(), rewritten)],
             declared_parts: op.declared_parts(),
@@ -4454,7 +4454,7 @@ mod tests {
 
     /// Runs the real execution, applies **exactly one** substitution to
     /// the output, then feeds it to the postcondition check.
-    fn adr0062_tamper(
+    fn tamper_and_check_postcondition(
         op: &RepairOperation,
         content: &[u8],
         from: &str,
@@ -4465,17 +4465,17 @@ mod tests {
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         let tampered = out.replacen(from, to, 1);
         assert_ne!(tampered, out, "the tampering must actually take effect: {from}");
-        let forged = adr0062_forged(op, tampered.into_bytes(), execution.metric.before);
+        let forged = forged_repair_execution(op, tampered.into_bytes(), execution.metric.before);
         verify_repair_postconditions(op, content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &forged, &control())
             .map_err(|error| error.diagnostic().code.clone())
     }
 
-    fn adr0062_delete_doc() -> Vec<u8> {
+    fn delete_positional_blind_spot_content() -> Vec<u8> {
         // `P1`'s definition deliberately contains a text node (`DEFTEXT`) --
         // `canonical_style()` only recurses into element children, so a
         // change to this text node used to go undetected.
         let p1 = r#"<style:style style:name="P1" style:family="paragraph">DEFTEXT<style:paragraph-properties fo:margin-top="0cm"/></style:style>"#;
-        adr0062_doc(
+        declared_part_diff_content(
             &format!("{}{}", p1, para_style("ORPHAN0")),
             concat!(
                 r#"<text:p text:style-name="P1">alpha</text:p>"#,
@@ -4490,7 +4490,7 @@ mod tests {
     /// went undetected; after it, it always raises `UNEXPECTED_REWRITE`.
     #[test]
     fn delete_closes_all_positional_blind_spots() {
-        let content = adr0062_delete_doc();
+        let content = delete_positional_blind_spot_content();
         // Each case carries an **expected code**: cases that used to go
         // undetected before this fix expect `UNEXPECTED_REWRITE`; cases the
         // projection already covered keep their previous code (part of the
@@ -4547,7 +4547,7 @@ mod tests {
             ),
         ];
         for (label, from, to, expected) in cases {
-            let code = adr0062_tamper(&delete_op(), &content, from, to)
+            let code = tamper_and_check_postcondition(&delete_op(), &content, from, to)
                 .expect_err(&format!("{label} must be caught"));
             assert_eq!(&code, expected, "{label}: wrong code");
         }
@@ -4557,8 +4557,8 @@ mod tests {
     /// both operations.
     #[test]
     fn unused_namespace_declaration_change_is_blocked() {
-        let content = adr0062_delete_doc();
-        let code = adr0062_tamper(
+        let content = delete_positional_blind_spot_content();
+        let code = tamper_and_check_postcondition(
             &delete_op(),
             &content,
             "<office:document-content ",
@@ -4573,8 +4573,8 @@ mod tests {
     /// used to go undetected.
     #[test]
     fn new_non_style_element_inside_automatic_styles_is_blocked() {
-        let content = adr0062_delete_doc();
-        let code = adr0062_tamper(
+        let content = delete_positional_blind_spot_content();
+        let code = tamper_and_check_postcondition(
             &delete_op(),
             &content,
             "</office:automatic-styles>",
@@ -4595,12 +4595,12 @@ mod tests {
                 r#"<style:style style:name="{name}" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#
             )
         };
-        let content = adr0062_doc(
+        let content = declared_part_diff_content(
             &format!("{}{}", same("A1"), same("A2")),
             r#"<text:p text:style-name="A1">alpha</text:p><text:p text:style-name="A2">beta</text:p>"#,
         );
         // T11: change a text node's content
-        let code = adr0062_tamper(&converge_op(), &content, ">alpha<", ">alphaX<")
+        let code = tamper_and_check_postcondition(&converge_op(), &content, ">alpha<", ">alphaX<")
             .expect_err("changing text content must be caught");
         assert_eq!(code, "REPAIR_POSTCONDITION_UNEXPECTED_REWRITE");
     }
@@ -4620,7 +4620,7 @@ mod tests {
                 r#"<style:style style:name="{name}" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#
             )
         };
-        let content = adr0062_doc(
+        let content = declared_part_diff_content(
             &format!("{}{}", same("A1"), same("A2")),
             r#"<text:p text:style-name="A1">alpha</text:p><text:p text:style-name="A2">beta</text:p>"#,
         );
@@ -4637,7 +4637,7 @@ mod tests {
             1,
         );
         assert_ne!(noop, out);
-        let forged = adr0062_forged(&converge_op(), noop.into_bytes(), execution.metric.before);
+        let forged = forged_repair_execution(&converge_op(), noop.into_bytes(), execution.metric.before);
         let error = verify_repair_postconditions(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &forged, &control())
         .expect_err("output equal to input while the metric claims an improvement must be caught");
         assert_eq!(
@@ -4651,8 +4651,8 @@ mod tests {
     #[test]
     fn real_output_not_rejected_by_new_check() {
         for (op, content) in [
-            (delete_op(), adr0062_delete_doc()),
-            (delete_text_op(), adr0062_delete_doc()),
+            (delete_op(), delete_positional_blind_spot_content()),
+            (delete_text_op(), delete_positional_blind_spot_content()),
         ] {
             let execution = execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &op, &control())
                 .expect("execute");
@@ -5181,7 +5181,7 @@ mod tests {
 
     /// The `content.xml` fixture used by these tests: extra namespace
     /// declarations can be supplied.
-    fn adr0066_content(extra_ns: &str, styles: &str, body: &str) -> Vec<u8> {
+    fn clause9_content(extra_ns: &str, styles: &str, body: &str) -> Vec<u8> {
         const LOEXT: &str = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0";
         const TABLE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
         format!(
@@ -5190,13 +5190,13 @@ mod tests {
         .into_bytes()
     }
 
-    fn adr0066_para(name: &str, margin: &str) -> String {
+    fn clause9_paragraph_style(name: &str, margin: &str) -> String {
         format!(
             r#"<style:style style:name="{name}" style:family="paragraph"><style:paragraph-properties fo:margin-top="{margin}"/></style:style>"#
         )
     }
 
-    fn adr0066_text(name: &str, margin: &str) -> String {
+    fn clause9_text_style(name: &str, margin: &str) -> String {
         format!(
             r#"<style:style style:name="{name}" style:family="text"><style:text-properties fo:margin-top="{margin}"/></style:style>"#
         )
@@ -5204,16 +5204,16 @@ mod tests {
 
     /// A clean group (paragraph): C/D share a fingerprint and both have
     /// carrier users ⇒ metric before = 1.
-    const ADR0066_CLEAN_BODY: &str =
+    const CLEAN_GROUP_BODY: &str =
         r#"<text:p text:style-name="C">c</text:p><text:p text:style-name="D">d</text:p>"#;
 
-    fn adr0066_clean_styles() -> String {
-        format!("{}{}", adr0066_para("C", "0cm"), adr0066_para("D", "0cm"))
+    fn clean_group_styles() -> String {
+        format!("{}{}", clause9_paragraph_style("C", "0cm"), clause9_paragraph_style("D", "0cm"))
     }
 
     /// Measures `converge`'s source-side result, returning `Ok(metric)` or
     /// `Err(public code)`.
-    fn adr0066_measure(op: &RepairOperation, content: &[u8]) -> std::result::Result<u64, String> {
+    fn measure_converge_source_metric(op: &RepairOperation, content: &[u8]) -> std::result::Result<u64, String> {
         measure_repair_metric(op, content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
             .map_err(|error| error.diagnostic().code.clone())
     }
@@ -5241,16 +5241,16 @@ mod tests {
         // One group (C/D, both with users), one non-group bucket (A/B, no
         // users), and one single-member bucket (E, which belongs to
         // neither).
-        let content = adr0066_content(
+        let content = clause9_content(
             "",
             &format!(
                 "{}{}{}{}",
-                adr0066_para("A", "1cm"),
-                adr0066_para("B", "1cm"),
-                adr0066_clean_styles(),
-                adr0066_para("E", "2cm")
+                clause9_paragraph_style("A", "1cm"),
+                clause9_paragraph_style("B", "1cm"),
+                clean_group_styles(),
+                clause9_paragraph_style("E", "2cm")
             ),
-            &format!(r#"{ADR0066_CLEAN_BODY}<text:p text:style-name="E">e</text:p>"#),
+            &format!(r#"{CLEAN_GROUP_BODY}<text:p text:style-name="E">e</text:p>"#),
         );
         let (xot, document) = parse(&content, &control()).unwrap();
         let family = StyleFamily::Paragraph;
@@ -5307,24 +5307,24 @@ mod tests {
     /// path always rejects.**
     #[test]
     fn clause9_turns_hidden_only_bucket_silence_into_explicit_rejection() {
-        let visible = adr0066_content(
+        let visible = clause9_content(
             "",
-            &format!("{}{}", adr0066_para("A", "0cm"), adr0066_para("B", "0cm")),
+            &format!("{}{}", clause9_paragraph_style("A", "0cm"), clause9_paragraph_style("B", "0cm")),
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
         );
         assert_eq!(
-            adr0066_measure(&converge_op(), &visible),
+            measure_converge_source_metric(&converge_op(), &visible),
             Ok(1),
             "K0: positive control"
         );
 
-        let hidden = adr0066_content(
+        let hidden = clause9_content(
             "",
-            &format!("{}{}", adr0066_para("A", "0cm"), adr0066_para("B", "0cm")),
+            &format!("{}{}", clause9_paragraph_style("A", "0cm"), clause9_paragraph_style("B", "0cm")),
             r#"<text:p loext:marker-style-name="A">a</text:p><text:p loext:marker-style-name="B">b</text:p>"#,
         );
         assert_eq!(
-            adr0066_measure(&converge_op(), &hidden),
+            measure_converge_source_metric(&converge_op(), &hidden),
             Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned()),
             "K1: the silent false pass must be eliminated"
         );
@@ -5338,14 +5338,14 @@ mod tests {
     /// never fail even with a broken gate.
     #[test]
     fn whole_document_rejected_when_clean_group_and_poisoned_bucket_coexist() {
-        let mixed = adr0066_content(
+        let mixed = clause9_content(
             "",
             &format!(
                 "{}{}{}{}",
-                adr0066_para("P1", "0cm"),
-                adr0066_para("P2", "0cm"),
-                adr0066_para("A", "1cm"),
-                adr0066_para("B", "1cm")
+                clause9_paragraph_style("P1", "0cm"),
+                clause9_paragraph_style("P2", "0cm"),
+                clause9_paragraph_style("A", "1cm"),
+                clause9_paragraph_style("B", "1cm")
             ),
             concat!(
                 r#"<text:p text:style-name="P1">a</text:p><text:p text:style-name="P2">b</text:p>"#,
@@ -5354,7 +5354,7 @@ mod tests {
             ),
         );
         assert_eq!(
-            adr0066_measure(&converge_op(), &mixed),
+            measure_converge_source_metric(&converge_op(), &mixed),
             Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned())
         );
     }
@@ -5369,9 +5369,9 @@ mod tests {
     ///   sense of assurance** here, so it can't stand alone.
     #[test]
     fn gate_does_not_trigger_on_unaddressable_positions() {
-        let not_a_reference = adr0066_content(
+        let not_a_reference = clause9_content(
             "",
-            &format!("{}{}", adr0066_para("A", "0cm"), adr0066_para("B", "0cm")),
+            &format!("{}{}", clause9_paragraph_style("A", "0cm"), clause9_paragraph_style("B", "0cm")),
             concat!(
                 r#"<text:p>x</text:p>"#,
                 r#"<table:table table:name="A"><table:table-row><table:table-cell><text:p>c</text:p></table:table-cell></table:table-row></table:table>"#,
@@ -5379,21 +5379,21 @@ mod tests {
             ),
         );
         assert_eq!(
-            adr0066_measure(&converge_op(), &not_a_reference),
+            measure_converge_source_metric(&converge_op(), &not_a_reference),
             Ok(0),
             "K10: NotAReference must not trigger the gate (metric 0 ⇒ the engine reports NOT_IMPROVED)"
         );
 
-        let cross_family = adr0066_content(
+        let cross_family = clause9_content(
             "",
             &format!(
                 "{}{}{}",
-                adr0066_para("A", "1cm"),
-                adr0066_para("B", "1cm"),
-                adr0066_clean_styles()
+                clause9_paragraph_style("A", "1cm"),
+                clause9_paragraph_style("B", "1cm"),
+                clean_group_styles()
             ),
             &format!(
-                "{ADR0066_CLEAN_BODY}{}",
+                "{CLEAN_GROUP_BODY}{}",
                 concat!(
                     r#"<table:table table:name="Tbl"><table:table-row>"#,
                     r#"<table:table-cell table:style-name="A"><text:p>x</text:p></table:table-cell>"#,
@@ -5403,7 +5403,7 @@ mod tests {
             ),
         );
         assert_eq!(
-            adr0066_measure(&converge_op(), &cross_family),
+            measure_converge_source_metric(&converge_op(), &cross_family),
             Ok(1),
             "K13: a NodeRef position in the table-cell family cannot refer to paragraph ⇒ must be filtered out by the family check"
         );
@@ -5422,33 +5422,33 @@ mod tests {
     ///   make this key fail.
     #[test]
     fn value_shape_checked_per_attribute_by_schema_type() {
-        let phantom = adr0066_content(
+        let phantom = clause9_content(
             "",
             &format!(
                 "{}{}{}",
-                adr0066_para("A", "1cm"),
-                adr0066_para("B", "1cm"),
-                adr0066_clean_styles()
+                clause9_paragraph_style("A", "1cm"),
+                clause9_paragraph_style("B", "1cm"),
+                clean_group_styles()
             ),
-            &format!(r#"<text:p text:style-name="A B">phantom</text:p>{ADR0066_CLEAN_BODY}"#),
+            &format!(r#"<text:p text:style-name="A B">phantom</text:p>{CLEAN_GROUP_BODY}"#),
         );
         assert_eq!(
-            adr0066_measure(&converge_op(), &phantom),
+            measure_converge_source_metric(&converge_op(), &phantom),
             Ok(1),
             "K11: a single-value position must not be split into tokens"
         );
 
-        let class_names = adr0066_content(
+        let class_names = clause9_content(
             "",
             &format!(
                 "{}{}",
-                adr0066_para("P42", "0cm"),
-                adr0066_para("P43", "0cm")
+                clause9_paragraph_style("P42", "0cm"),
+                clause9_paragraph_style("P43", "0cm")
             ),
             r#"<text:p text:class-names="P42 P43">x</text:p>"#,
         );
         assert_eq!(
-            adr0066_measure(&converge_op(), &class_names),
+            measure_converge_source_metric(&converge_op(), &class_names),
             Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned()),
             "K12: a styleNameRefs-type attribute must be split into tokens"
         );
@@ -5469,12 +5469,12 @@ mod tests {
     /// name that contains a space.
     #[test]
     fn clause9_does_not_evaluate_the_engines_own_output() {
-        let content = adr0066_content(
+        let content = clause9_content(
             "",
             &format!(
                 "{}{}",
-                adr0066_para("A B", "0cm"),
-                adr0066_para("C D", "0cm")
+                clause9_paragraph_style("A B", "0cm"),
+                clause9_paragraph_style("C D", "0cm")
             ),
             concat!(
                 r#"<text:p text:style-name="A B">a</text:p>"#,
@@ -5483,7 +5483,7 @@ mod tests {
             ),
         );
         assert_eq!(
-            adr0066_measure(&converge_op(), &content),
+            measure_converge_source_metric(&converge_op(), &content),
             Ok(1),
             "the source side must be accepted"
         );
@@ -5533,14 +5533,14 @@ mod tests {
     /// "this whole code path rejects everything for the text family".
     #[test]
     fn text_family_gate_also_enforced_with_negative_control() {
-        let poisoned = adr0066_content(
+        let poisoned = clause9_content(
             "",
             &format!(
                 "{}{}{}{}",
-                adr0066_text("T1", "1cm"),
-                adr0066_text("T2", "1cm"),
-                adr0066_text("T8", "0cm"),
-                adr0066_text("T9", "0cm")
+                clause9_text_style("T1", "1cm"),
+                clause9_text_style("T2", "1cm"),
+                clause9_text_style("T8", "0cm"),
+                clause9_text_style("T9", "0cm")
             ),
             concat!(
                 r#"<text:p><text:span text:style-name="T8">c</text:span><text:span text:style-name="T9">d</text:span></text:p>"#,
@@ -5549,17 +5549,17 @@ mod tests {
             ),
         );
         assert_eq!(
-            adr0066_measure(&converge_text_op(), &poisoned),
+            measure_converge_source_metric(&converge_text_op(), &poisoned),
             Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned())
         );
 
-        let control_only_clean = adr0066_content(
+        let control_only_clean = clause9_content(
             "",
-            &format!("{}{}", adr0066_text("T8", "0cm"), adr0066_text("T9", "0cm")),
+            &format!("{}{}", clause9_text_style("T8", "0cm"), clause9_text_style("T9", "0cm")),
             r#"<text:p><text:span text:style-name="T8">c</text:span><text:span text:style-name="T9">d</text:span></text:p>"#,
         );
         assert_eq!(
-            adr0066_measure(&converge_text_op(), &control_only_clean),
+            measure_converge_source_metric(&converge_text_op(), &control_only_clean),
             Ok(1),
             "negative control: a clean group in the text family must still be converged"
         );
@@ -5569,14 +5569,14 @@ mod tests {
         // cannot refer to it ⇒ filtered out by the family check ⇒ still
         // accepted. This mirrors `R2-SPAN-CROSSFAMILY`; together the two
         // pin down that the filter works correctly in **both** directions.
-        let cross = adr0066_content(
+        let cross = clause9_content(
             "",
             &format!(
                 "{}{}{}{}",
-                adr0066_text("A", "1cm"),
-                adr0066_text("B", "1cm"),
-                adr0066_text("C", "0cm"),
-                adr0066_text("D", "0cm")
+                clause9_text_style("A", "1cm"),
+                clause9_text_style("B", "1cm"),
+                clause9_text_style("C", "0cm"),
+                clause9_text_style("D", "0cm")
             ),
             concat!(
                 r#"<text:p><text:span text:style-name="A">a</text:span></text:p>"#,
@@ -5584,7 +5584,7 @@ mod tests {
                 r#"<text:p><text:span text:style-name="C">c</text:span><text:span text:style-name="D">d</text:span></text:p>"#
             ),
         );
-        assert_eq!(adr0066_measure(&converge_text_op(), &cross), Ok(1));
+        assert_eq!(measure_converge_source_metric(&converge_text_op(), &cross), Ok(1));
     }
 
     /// **The gate's domain is every non-group bucket, not group members**
@@ -5608,17 +5608,17 @@ mod tests {
     fn filtering_power_comes_from_classification_axis_not_odf_semantics() {
         let styles = format!(
             "{}{}{}",
-            adr0066_para("A", "1cm"),
-            adr0066_para("B", "1cm"),
-            adr0066_clean_styles()
+            clause9_paragraph_style("A", "1cm"),
+            clause9_paragraph_style("B", "1cm"),
+            clean_group_styles()
         );
 
         // R14: a covered cell (KnownUnread, also table-cell family) => rejected.
-        let covered = adr0066_content(
+        let covered = clause9_content(
             "",
             &styles,
             &format!(
-                "{ADR0066_CLEAN_BODY}{}",
+                "{CLEAN_GROUP_BODY}{}",
                 concat!(
                     r#"<table:table table:name="Tbl"><table:table-row>"#,
                     r#"<table:table-cell><text:p>x</text:p></table:table-cell>"#,
@@ -5629,17 +5629,17 @@ mod tests {
             ),
         );
         assert_eq!(
-            adr0066_measure(&converge_op(), &covered),
+            measure_converge_source_metric(&converge_op(), &covered),
             Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned()),
             "R14: same family as R13 but a different classification => different result"
         );
 
         // R14-CONTROL: same shape but only 1 member hit => condition two < 2 => still accepted.
-        let covered_control = adr0066_content(
+        let covered_control = clause9_content(
             "",
             &styles,
             &format!(
-                "{ADR0066_CLEAN_BODY}{}",
+                "{CLEAN_GROUP_BODY}{}",
                 concat!(
                     r#"<table:table table:name="Tbl"><table:table-row>"#,
                     r#"<table:table-cell><text:p>x</text:p></table:table-cell>"#,
@@ -5649,34 +5649,34 @@ mod tests {
             ),
         );
         assert_eq!(
-            adr0066_measure(&converge_op(), &covered_control),
+            measure_converge_source_metric(&converge_op(), &covered_control),
             Ok(1),
             "negative control: hitting only 1 member must not trigger"
         );
 
         // R19: a span's class-names (KnownUnread + the list arm) => rejected,
         // while the same element's text:style-name (NodeRef, family text) => accepted.
-        let span_class = adr0066_content(
+        let span_class = clause9_content(
             "",
             &styles,
             &format!(
-                r#"{ADR0066_CLEAN_BODY}<text:p><text:span text:class-names="A B">z</text:span></text:p>"#
+                r#"{CLEAN_GROUP_BODY}<text:p><text:span text:class-names="A B">z</text:span></text:p>"#
             ),
         );
         assert_eq!(
-            adr0066_measure(&converge_op(), &span_class),
+            measure_converge_source_metric(&converge_op(), &span_class),
             Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned()),
             "R19: same element and family as R2 but a different classification => different result"
         );
-        let span_noderef = adr0066_content(
+        let span_noderef = clause9_content(
             "",
             &styles,
             &format!(
-                r#"<text:p text:style-name="A">a</text:p><text:p><text:span text:style-name="B">b</text:span></text:p>{ADR0066_CLEAN_BODY}"#
+                r#"<text:p text:style-name="A">a</text:p><text:p><text:span text:style-name="B">b</text:span></text:p>{CLEAN_GROUP_BODY}"#
             ),
         );
         assert_eq!(
-            adr0066_measure(&converge_op(), &span_noderef),
+            measure_converge_source_metric(&converge_op(), &span_noderef),
             Ok(1),
             "R2: a span's text:style-name refers to the text family => filtered out"
         );
@@ -5710,21 +5710,21 @@ mod tests {
     fn carrier_list_actually_matters_under_mixed_hits() {
         let styles = format!(
             "{}{}{}",
-            adr0066_para("A", "1cm"),
-            adr0066_para("B", "1cm"),
-            adr0066_clean_styles()
+            clause9_paragraph_style("A", "1cm"),
+            clause9_paragraph_style("B", "1cm"),
+            clean_group_styles()
         );
         let section =
             r#"<text:section text:name="S1" text:style-name="B"><text:p>s</text:p></text:section>"#;
 
         // Mixed hit: A is hit via the carrier `text:h` (c1 = 1); B is hit via `text:section`.
-        let mixed = adr0066_content(
+        let mixed = clause9_content(
             "",
             &styles,
-            &format!(r#"{ADR0066_CLEAN_BODY}<text:h text:style-name="A">a</text:h>{section}"#),
+            &format!(r#"{CLEAN_GROUP_BODY}<text:h text:style-name="A">a</text:h>{section}"#),
         );
         assert_eq!(
-            adr0066_measure(&converge_op(), &mixed),
+            measure_converge_source_metric(&converge_op(), &mixed),
             Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned()),
             "the carrier row does carry weight here -- it is not incapable of doing so"
         );
@@ -5733,31 +5733,31 @@ mod tests {
         // carrier hit => c2 = 1 => does not trigger. Without this control,
         // the rejection above could just be caused by `text:section`.
         let without_carrier =
-            adr0066_content("", &styles, &format!("{ADR0066_CLEAN_BODY}{section}"));
-        assert_eq!(adr0066_measure(&converge_op(), &without_carrier), Ok(1));
+            clause9_content("", &styles, &format!("{CLEAN_GROUP_BODY}{section}"));
+        assert_eq!(measure_converge_source_metric(&converge_op(), &without_carrier), Ok(1));
 
         // Negative control 2: both hits are via carriers => c1 = 2 => they
         // group => does not trigger. This confirms the tempting assumption
         // above is correct for the shape it considers -- what's wrong is
         // generalizing it to every shape.
-        let both_on_carrier = adr0066_content(
+        let both_on_carrier = clause9_content(
             "",
             &styles,
             &format!(
-                r#"{ADR0066_CLEAN_BODY}<text:h text:style-name="A">a</text:h><text:h text:style-name="B">b</text:h>"#
+                r#"{CLEAN_GROUP_BODY}<text:h text:style-name="A">a</text:h><text:h text:style-name="B">b</text:h>"#
             ),
         );
-        assert_eq!(adr0066_measure(&converge_op(), &both_on_carrier), Ok(2));
+        assert_eq!(measure_converge_source_metric(&converge_op(), &both_on_carrier), Ok(2));
 
         // The text-family dual: `text:span` is the carrier row for that family.
-        let text_mixed = adr0066_content(
+        let text_mixed = clause9_content(
             "",
             &format!(
                 "{}{}{}{}",
-                adr0066_text("A", "1cm"),
-                adr0066_text("B", "1cm"),
-                adr0066_text("C", "0cm"),
-                adr0066_text("D", "0cm")
+                clause9_text_style("A", "1cm"),
+                clause9_text_style("B", "1cm"),
+                clause9_text_style("C", "0cm"),
+                clause9_text_style("D", "0cm")
             ),
             concat!(
                 r#"<text:p><text:span text:style-name="C">c</text:span><text:span text:style-name="D">d</text:span></text:p>"#,
@@ -5766,7 +5766,7 @@ mod tests {
             ),
         );
         assert_eq!(
-            adr0066_measure(&converge_text_op(), &text_mixed),
+            measure_converge_source_metric(&converge_text_op(), &text_mixed),
             Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned())
         );
     }
@@ -6008,7 +6008,7 @@ mod tests {
         r#"<style:style style:name="Tbl" style:family="table"><style:table-properties table:align="left"/></style:style>"#.to_owned()
     }
 
-    fn adr0098_print_detail(row: u32, error: &PackageError) {
+    fn print_row_diagnostic_detail(row: u32, error: &PackageError) {
         let diagnostic = error.diagnostic();
         let detail = diagnostic
             .detail
@@ -6016,7 +6016,7 @@ mod tests {
             .map(|d| format!("{:?}", d))
             .unwrap_or_else(|| "null".to_owned());
         println!(
-            "ADR0098-DETAIL {{\"row\": {row}, \"code\": \"{}\", \"detail\": {detail}}}",
+            "ROW-DIAGNOSTIC-DETAIL {{\"row\": {row}, \"code\": \"{}\", \"detail\": {detail}}}",
             diagnostic.code
         );
     }
@@ -6035,10 +6035,10 @@ mod tests {
             &odt_table_cell_content(&sabotaged),
             StyleFamily::TableCell,
             &control(),
-            adr0065_select_named(&["A", "B"]),
+            select_named_automatic_styles(&["A", "B"]),
         )
         .unwrap_err();
-        adr0098_print_detail(14, &error);
+        print_row_diagnostic_detail(14, &error);
         assert_eq!(error.diagnostic().code, "REPAIR_POSTCONDITION_DANGLING_REFERENCE");
         assert!(error.diagnostic().detail.is_none(), "P-1 emits no detail; a detail means P-5 answered instead");
     }
@@ -6060,7 +6060,7 @@ mod tests {
             &control(),
         )
         .unwrap_err();
-        adr0098_print_detail(15, &error);
+        print_row_diagnostic_detail(15, &error);
         assert_eq!(error.diagnostic().code, "REPAIR_POSTCONDITION_STYLE_MODIFIED");
     }
 
@@ -6080,10 +6080,10 @@ mod tests {
             &odt_table_cell_content(&sabotaged),
             StyleFamily::TableCell,
             &control(),
-            adr0065_select_named(&["B", "C"]),
+            select_named_automatic_styles(&["B", "C"]),
         )
         .unwrap_err();
-        adr0098_print_detail(16, &error);
+        print_row_diagnostic_detail(16, &error);
         assert_eq!(error.diagnostic().code, "REPAIR_POSTCONDITION_DANGLING_REFERENCE");
         let detail = error.diagnostic().detail.clone().expect("P-5 carries the locator");
         assert_eq!(detail, format!("C@{TABLE_NAMESPACE}:covered-table-cell@{TABLE_NAMESPACE}:style-name"));
@@ -6754,15 +6754,15 @@ mod tests {
 
     /// A paragraph automatic style with adjustable inner content and extra
     /// attributes.
-    fn adr0064_style(name: &str, extra_attributes: &str, inner: &str) -> String {
+    fn paragraph_style_with_attrs_and_inner(name: &str, extra_attributes: &str, inner: &str) -> String {
         format!(
             r#"<style:style style:name="{name}" style:family="paragraph"{extra_attributes}>{inner}</style:style>"#
         )
     }
 
-    const ADR0064_PROPS: &str = r#"<style:paragraph-properties fo:margin-top="0cm"/>"#;
+    const MARGIN_TOP_ZERO_PROPS: &str = r#"<style:paragraph-properties fo:margin-top="0cm"/>"#;
 
-    fn adr0064_group_count(styles: &str) -> usize {
+    fn duplicate_group_count(styles: &str) -> usize {
         let content = odt_content(
             styles,
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
@@ -6785,21 +6785,21 @@ mod tests {
     ) {
         let differing = format!(
             "{}{}",
-            adr0064_style("A", a_extra, a_inner),
-            adr0064_style("B", b_extra, b_inner)
+            paragraph_style_with_attrs_and_inner("A", a_extra, a_inner),
+            paragraph_style_with_attrs_and_inner("B", b_extra, b_inner)
         );
         assert_eq!(
-            adr0064_group_count(&differing),
+            duplicate_group_count(&differing),
             0,
             "{label}: a differing pair must not group"
         );
         let identical = format!(
             "{}{}",
-            adr0064_style("A", a_extra, a_inner),
-            adr0064_style("B", a_extra, a_inner)
+            paragraph_style_with_attrs_and_inner("A", a_extra, a_inner),
+            paragraph_style_with_attrs_and_inner("B", a_extra, a_inner)
         );
         assert_eq!(
-            adr0064_group_count(&identical),
+            duplicate_group_count(&identical),
             1,
             "{label} positive control: once the difference is removed, they must group"
         );
@@ -6811,9 +6811,9 @@ mod tests {
         assert_difference_prevents_grouping(
             "T1 comment",
             "",
-            &format!("<!--x-->{ADR0064_PROPS}"),
+            &format!("<!--x-->{MARGIN_TOP_ZERO_PROPS}"),
             "",
-            ADR0064_PROPS,
+            MARGIN_TOP_ZERO_PROPS,
         );
     }
 
@@ -6823,9 +6823,9 @@ mod tests {
         assert_difference_prevents_grouping(
             "T2 non-whitespace text",
             "",
-            &format!("x{ADR0064_PROPS}"),
+            &format!("x{MARGIN_TOP_ZERO_PROPS}"),
             "",
-            ADR0064_PROPS,
+            MARGIN_TOP_ZERO_PROPS,
         );
     }
 
@@ -6835,9 +6835,9 @@ mod tests {
         assert_difference_prevents_grouping(
             "T2b whitespace text",
             "",
-            &format!("\n  {ADR0064_PROPS}"),
+            &format!("\n  {MARGIN_TOP_ZERO_PROPS}"),
             "",
-            ADR0064_PROPS,
+            MARGIN_TOP_ZERO_PROPS,
         );
     }
 
@@ -6847,9 +6847,9 @@ mod tests {
         assert_difference_prevents_grouping(
             "T3 PI",
             "",
-            &format!("<?keep d?>{ADR0064_PROPS}"),
+            &format!("<?keep d?>{MARGIN_TOP_ZERO_PROPS}"),
             "",
-            ADR0064_PROPS,
+            MARGIN_TOP_ZERO_PROPS,
         );
     }
 
@@ -6860,9 +6860,9 @@ mod tests {
         assert_difference_prevents_grouping(
             "T3b child node order",
             "",
-            &format!("<!--a-->{ADR0064_PROPS}"),
+            &format!("<!--a-->{MARGIN_TOP_ZERO_PROPS}"),
             "",
-            &format!("{ADR0064_PROPS}<!--a-->"),
+            &format!("{MARGIN_TOP_ZERO_PROPS}<!--a-->"),
         );
     }
 
@@ -6874,9 +6874,9 @@ mod tests {
         assert_difference_prevents_grouping(
             "T4 local xmlns",
             r#" xmlns:zz="urn:zz""#,
-            ADR0064_PROPS,
+            MARGIN_TOP_ZERO_PROPS,
             "",
-            ADR0064_PROPS,
+            MARGIN_TOP_ZERO_PROPS,
         );
     }
 
@@ -6890,9 +6890,9 @@ mod tests {
         assert_difference_prevents_grouping(
             "T6b type tag",
             "",
-            &format!("keep{ADR0064_PROPS}"),
+            &format!("keep{MARGIN_TOP_ZERO_PROPS}"),
             "",
-            &format!("<!--keep-->{ADR0064_PROPS}"),
+            &format!("<!--keep-->{MARGIN_TOP_ZERO_PROPS}"),
         );
     }
 
@@ -6907,10 +6907,10 @@ mod tests {
     fn t5_identical_nodes_still_group() {
         let styles = format!(
             "{}{}",
-            adr0064_style("A", "", ADR0064_PROPS),
-            adr0064_style("B", "", ADR0064_PROPS)
+            paragraph_style_with_attrs_and_inner("A", "", MARGIN_TOP_ZERO_PROPS),
+            paragraph_style_with_attrs_and_inner("B", "", MARGIN_TOP_ZERO_PROPS)
         );
-        assert_eq!(adr0064_group_count(&styles), 1);
+        assert_eq!(duplicate_group_count(&styles), 1);
     }
 
     /// T6: a fixed fixture. Two `style:style` elements have different
@@ -7018,7 +7018,7 @@ mod tests {
     /// construction** and only `P-5` can catch a problem here. Corrupting
     /// only the executor's output, without touching the selection itself,
     /// would not exercise this check.
-    fn adr0065_select_named(
+    fn select_named_automatic_styles(
         names: &'static [&'static str],
     ) -> impl Fn(&Xot, Node, StyleFamily) -> Vec<Node> {
         move |xot, document, family| {
@@ -7032,7 +7032,7 @@ mod tests {
 
     /// `TARGET` (paragraph) is referenced only by `body_reference`; `P1` is
     /// referenced by a `text:p`.
-    fn adr0065_delete_doc(extra_styles: &str, body_reference: &str, with_target: bool) -> Vec<u8> {
+    fn delete_target_reference_content(extra_styles: &str, body_reference: &str, with_target: bool) -> Vec<u8> {
         let target = if with_target {
             r#"<style:style style:name="TARGET" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#
         } else {
@@ -7044,16 +7044,16 @@ mod tests {
         )
     }
 
-    fn adr0065_delete_error(extra_styles: &str, body_reference: &str) -> PackageError {
-        let input = adr0065_delete_doc(extra_styles, body_reference, true);
-        let output = adr0065_delete_doc(extra_styles, body_reference, false);
+    fn delete_postcondition_error_for_reference(extra_styles: &str, body_reference: &str) -> PackageError {
+        let input = delete_target_reference_content(extra_styles, body_reference, true);
+        let output = delete_target_reference_content(extra_styles, body_reference, false);
         verify_delete_postconditions_with_selection(
             &input,
             &minimal_styles(),
             &output,
             StyleFamily::Paragraph,
             &control(),
-            adr0065_select_named(&["TARGET"]),
+            select_named_automatic_styles(&["TARGET"]),
         )
         .expect_err("P-5 must catch this: the deleted style is still referenced in the output at a schema-classified location")
     }
@@ -7067,7 +7067,7 @@ mod tests {
     /// injected selection. **Only `P-5` catches it.**
     #[test]
     fn t1_p5_blocks_wrongful_deletion_of_style_referenced_by_text_a() {
-        let error = adr0065_delete_error(
+        let error = delete_postcondition_error_for_reference(
             "",
             r#"<text:p><text:a text:style-name="TARGET">x</text:a></text:p>"#,
         );
@@ -7088,7 +7088,7 @@ mod tests {
     /// whitespace splitting).
     #[test]
     fn t2_p5_blocks_wrongful_deletion_of_style_referenced_by_class_names() {
-        let error = adr0065_delete_error(
+        let error = delete_postcondition_error_for_reference(
             "",
             r#"<text:p text:style-name="P1" text:class-names="P1 TARGET">x</text:p>"#,
         );
@@ -7127,7 +7127,7 @@ mod tests {
     /// content-side classes.
     #[test]
     fn c2_parent_chain_reference_blocked_by_p1_first() {
-        let error = adr0065_delete_error(
+        let error = delete_postcondition_error_for_reference(
             r#"<style:style style:name="CHILD" style:family="paragraph" style:parent-style-name="TARGET"><style:paragraph-properties fo:margin-top="2cm"/></style:style>"#,
             r#"<text:p text:style-name="CHILD">x</text:p>"#,
         );
@@ -7151,15 +7151,15 @@ mod tests {
     #[test]
     fn t6_not_a_reference_address_does_not_trigger_p5() {
         let table = r#"<table:table xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" table:name="TARGET"/>"#;
-        let input = adr0065_delete_doc("", table, true);
-        let output = adr0065_delete_doc("", table, false);
+        let input = delete_target_reference_content("", table, true);
+        let output = delete_target_reference_content("", table, false);
         verify_delete_postconditions_with_selection(
             &input,
             &minimal_styles(),
             &output,
             StyleFamily::Paragraph,
             &control(),
-            adr0065_select_named(&["TARGET"]),
+            select_named_automatic_styles(&["TARGET"]),
         )
         .expect("table:name is NotAReference; P-5 must not trigger");
     }
@@ -7216,8 +7216,8 @@ mod tests {
         // An attribute in a foreign namespace is not part of any ODF spec,
         // so it will never get added to the classification table.
         let unclassified = r#"<draw:rect xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:probe="urn:x-odf-rs:test:unclassified:1.0" probe:style-ref="TARGET"/>"#;
-        let input = adr0065_delete_doc("", unclassified, true);
-        let output = adr0065_delete_doc("", unclassified, false);
+        let input = delete_target_reference_content("", unclassified, true);
+        let output = delete_target_reference_content("", unclassified, false);
         // **Witness that this is unclassified**: this test's entire
         // persuasive force rests on the fact that this triple really is
         // absent from the classification table. Without this assertion,
@@ -7245,7 +7245,7 @@ mod tests {
             &output,
             StyleFamily::Paragraph,
             &control(),
-            adr0065_select_named(&["TARGET"]),
+            select_named_automatic_styles(&["TARGET"]),
         )
         .expect_err("an unclassified carrier must be rejected outright at the projection layer");
         assert_eq!(
@@ -7291,7 +7291,7 @@ mod tests {
     }
 
     /// A converge selector used for injection: returns a hand-built group.
-    fn adr0065_select_group(
+    fn select_hand_built_duplicate_group(
         canonical: &'static str,
         non_canonical: &'static [&'static str],
     ) -> impl Fn(&Xot, Node, StyleFamily) -> Vec<DuplicateGroup> {
@@ -7309,7 +7309,7 @@ mod tests {
 
     /// `A` and `B` are each used by one `text:p`; when `converged` is true,
     /// B's user is repointed to A.
-    fn adr0065_converge_doc(a_definition: &str, b_definition: &str, converged: bool) -> Vec<u8> {
+    fn converge_reference_content(a_definition: &str, b_definition: &str, converged: bool) -> Vec<u8> {
         let second = if converged { "A" } else { "B" };
         odt_content(
             &format!("{a_definition}{b_definition}"),
@@ -7319,20 +7319,20 @@ mod tests {
         )
     }
 
-    fn adr0065_converge_result(a_definition: &str, b_definition: &str) -> Result<()> {
+    fn converge_postcondition_result(a_definition: &str, b_definition: &str) -> Result<()> {
         verify_converge_postconditions_with_selection(
-            &adr0065_converge_doc(a_definition, b_definition, false),
+            &converge_reference_content(a_definition, b_definition, false),
             &minimal_styles(),
-            &adr0065_converge_doc(a_definition, b_definition, true),
+            &converge_reference_content(a_definition, b_definition, true),
             StyleFamily::Paragraph,
             &control(),
-            adr0065_select_group("A", &["B"]),
+            select_hand_built_duplicate_group("A", &["B"]),
         )
     }
 
     /// Builds a paragraph automatic style; `inner` is the content of the
     /// `style:style` element.
-    fn adr0065_style(name: &str, inner: &str) -> String {
+    fn paragraph_style_with_inner(name: &str, inner: &str) -> String {
         format!(
             r#"<style:style style:name="{name}" style:family="paragraph">{inner}</style:style>"#
         )
@@ -7351,9 +7351,9 @@ mod tests {
                 r#"<style:paragraph-properties xmlns:zz="urn:zz" fo:margin-top="1cm" zz:custom="{value}"/>"#
             )
         };
-        let error = adr0065_converge_result(
-            &adr0065_style("A", &props("one")),
-            &adr0065_style("B", &props("two")),
+        let error = converge_postcondition_result(
+            &paragraph_style_with_inner("A", &props("one")),
+            &paragraph_style_with_inner("B", &props("two")),
         )
         .expect_err("Q-7 must block this: the old and new definitions are not equivalent");
         assert_eq!(
@@ -7366,12 +7366,12 @@ mod tests {
     /// `T5`: differs only in an **embedded comment**.
     #[test]
     fn t5_q7_blocks_difference_in_comment() {
-        let error = adr0065_converge_result(
-            &adr0065_style(
+        let error = converge_postcondition_result(
+            &paragraph_style_with_inner(
                 "A",
                 r#"<!--x--><style:paragraph-properties fo:margin-top="1cm"/>"#,
             ),
-            &adr0065_style("B", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
+            &paragraph_style_with_inner("B", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
         )
         .expect_err("Q-7 must block this");
         assert_eq!(
@@ -7384,11 +7384,11 @@ mod tests {
     /// projection does not read namespace declarations).
     #[test]
     fn t5c_q7_blocks_difference_in_namespace_declaration() {
-        let error = adr0065_converge_result(
+        let error = converge_postcondition_result(
             &format!(
                 r#"<style:style xmlns:zz="urn:zz" style:name="A" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#
             ),
-            &adr0065_style("B", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
+            &paragraph_style_with_inner("B", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
         )
         .expect_err("Q-7 must block this");
         assert_eq!(
@@ -7411,14 +7411,14 @@ mod tests {
         // first and the exactly-one arm goes untested.
         let duplicated = format!(
             "{}{}",
-            adr0065_style("B", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
-            adr0065_style(
+            paragraph_style_with_inner("B", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
+            paragraph_style_with_inner(
                 "B",
                 r#"<!--x--><style:paragraph-properties fo:margin-top="1cm"/>"#
             )
         );
-        let error = adr0065_converge_result(
-            &adr0065_style("A", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
+        let error = converge_postcondition_result(
+            &paragraph_style_with_inner("A", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
             &duplicated,
         )
         .expect_err("Q-7's exactly-one arm must block this");
@@ -7440,9 +7440,9 @@ mod tests {
     /// covers the part the projection cannot see.
     #[test]
     fn c1_q2_blocks_difference_in_mapped_attribute_first() {
-        let error = adr0065_converge_result(
-            &adr0065_style("A", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
-            &adr0065_style("B", r#"<style:paragraph-properties fo:margin-top="9cm"/>"#),
+        let error = converge_postcondition_result(
+            &paragraph_style_with_inner("A", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
+            &paragraph_style_with_inner("B", r#"<style:paragraph-properties fo:margin-top="9cm"/>"#),
         )
         .expect_err("Q-2 must block this first");
         assert_eq!(
@@ -7456,9 +7456,9 @@ mod tests {
     #[test]
     fn genuine_duplicate_group_still_passes_q7() {
         let definition = r#"<style:paragraph-properties fo:margin-top="1cm"/>"#;
-        adr0065_converge_result(
-            &adr0065_style("A", definition),
-            &adr0065_style("B", definition),
+        converge_postcondition_result(
+            &paragraph_style_with_inner("A", definition),
+            &paragraph_style_with_inner("B", definition),
         )
         .expect("identical definitions must pass");
     }

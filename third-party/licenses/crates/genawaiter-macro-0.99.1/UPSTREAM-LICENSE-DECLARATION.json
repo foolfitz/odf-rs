@@ -8,5 +8,5 @@
   "vcsInfoSha256": "b2bc595035ac43300b0bddfaaede077837f7c4d2e6c4ac2a36bab431a22526cd",
   "vcsCommit": "f48046a9f66fbd2e535d5614fa7fe0d0b1a6a046",
   "upstreamPackageOmission": true,
-  "note": "crate tarball與固定repository revision未提供獨立LICENSE檔；保存實際manifest宣告與SPDX標準全文。"
+  "note": "Neither the crate tarball nor the pinned repository revision provides a standalone LICENSE file; the actual manifest declaration and the standard SPDX full text are preserved instead."
 }

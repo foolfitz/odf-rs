@@ -129,8 +129,8 @@
    "path": "fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt",
    "sha256": "c6addac1055af35d31447d028102b42fad6cf8fe99494ec4996ca379fc3b6fa4"
   },
-  "method": "只替換 content.xml；其餘 entry 與 ZIP metadata 以 copy.copy(ZipInfo) 沿用"
+  "method": "Only content.xml is replaced; every other entry and its ZIP metadata are carried over via copy.copy(ZipInfo)."
  },
- "purpose": "ADR-0030 §4 第 4 項與 ADR-0031 §4：修復操作的合成回歸 fixture（不承載真實文件宣稱）",
+ "purpose": "Synthetic regression fixtures for repair operations (they carry no claim about any real-world document).",
  "schemaVersion": 1
 }

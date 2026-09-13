@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""由已固定的LibreOffice ODF 1.4最小文件，產生Phase 3三版本矩陣與單一mutation。"""
+"""Generate the Phase 3 three-version matrix and single-mutation cases from a fixed minimal LibreOffice ODF 1.4 document."""
 
 from __future__ import annotations
 
@@ -74,14 +74,14 @@ def require_hash(path: Path, expected: str) -> bytes:
     data = path.read_bytes()
     actual = sha256(data)
     if actual != expected:
-        raise SystemExit(f"固定輸入hash不符：{path.name}: {actual}")
+        raise SystemExit(f"Fixed input hash mismatch: {path.name}: {actual}")
     return data
 
 
 def replace_once(data: bytes, old: bytes, new: bytes, label: str) -> bytes:
     count = data.count(old)
     if count != 1:
-        raise SystemExit(f"{label}預期恰有一個target，實際{count}")
+        raise SystemExit(f"{label}: expected exactly one target, got {count}")
     return data.replace(old, new, 1)
 
 
@@ -89,7 +89,7 @@ def versioned_entries(source: Path, version: str) -> list[tuple[str, bytes, int]
     output: list[tuple[str, bytes, int]] = []
     with zipfile.ZipFile(source) as archive:
         if archive.namelist()[0] != "mimetype":
-            raise SystemExit(f"{source.name}的mimetype不是第一個entry")
+            raise SystemExit(f"{source.name}: mimetype is not the first entry")
         for info in archive.infolist():
             data = archive.read(info.filename)
             if info.filename in STANDARD_XML:
@@ -107,12 +107,12 @@ def versioned_entries(source: Path, version: str) -> list[tuple[str, bytes, int]
             output.append((info.filename, data, info.compress_type))
     manifest = dict((name, data) for name, data, _ in output)["META-INF/manifest.xml"]
     if manifest.count(f'manifest:version="{version}"'.encode()) != 2:
-        raise SystemExit(f"{source.name}:manifest version取代數不是2")
+        raise SystemExit(f"{source.name}: manifest version replacement count is not 2")
     return output
 
 
 def normalize_odf_12_styles(data: bytes) -> bytes:
-    """只移除固定基準中經Jing定位、且ODF 1.2 schema不允許的較新style構造。"""
+    """Removes only the newer style constructs in the fixed baseline that Jing located and that the ODF 1.2 schema disallows."""
     data = re.sub(rb'\s+style:contextual-spacing="false"', b"", data)
     data = re.sub(rb'\s+number:min-decimal-places="[0-9]+"', b"", data)
     data = re.sub(rb'<style:(?:header|footer)-first\b[^>]*/>', b"", data)
@@ -144,12 +144,12 @@ def mutate(entries: list[tuple[str, bytes, int]], mutation: str) -> list[tuple[s
             )
             data, count = pattern.subn(rb"\1\2", data, count=1)
             if count != 1:
-                raise SystemExit(f"{mutation}預期恰有一個target，實際{count}")
+                raise SystemExit(f"{mutation}: expected exactly one target, got {count}")
         if data != original:
             changed += 1
         output.append((name, data, compression))
     if changed != 1:
-        raise SystemExit(f"{mutation}預期只改一個stream，實際{changed}")
+        raise SystemExit(f"{mutation}: expected exactly one changed stream, got {changed}")
     return output
 
 
@@ -158,7 +158,7 @@ def write_package(path: Path, entries: list[tuple[str, bytes, int]]) -> None:
     with zipfile.ZipFile(path, "w", allowZip64=True) as archive:
         for index, (name, data, compression) in enumerate(entries):
             if index == 0 and (name != "mimetype" or compression != zipfile.ZIP_STORED):
-                raise SystemExit("mimetype必須第一個且stored")
+                raise SystemExit("mimetype must be first and stored")
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.create_system = 3
             info.external_attr = (0o40755 if name.endswith("/") else 0o100644) << 16
@@ -211,7 +211,7 @@ def main() -> None:
     repo = args.repo.resolve()
     output = args.output_root.resolve()
     if output.exists():
-        raise SystemExit("output-root已存在；拒絕覆寫")
+        raise SystemExit("output-root already exists; refusing to overwrite")
     (output / "corpus").mkdir(parents=True)
     (output / "mutations").mkdir(parents=True)
 
@@ -250,7 +250,7 @@ def main() -> None:
         "provenance": {
             "baseCorpusRevision": BASE_CORPUS_REVISION,
             "baseCorpusLockSha256": BASE_LOCK_SHA256,
-            "method": "固定LibreOffice 1.4最小文件，替換標準root版本宣告；1.2精確移除ADR-0012列出的較新style構造；以固定ZIP metadata重封裝",
+            "method": "A fixed minimal LibreOffice 1.4 document, with the standard root version declaration replaced; for 1.2, precisely remove the newer style constructs listed in ADR-0012; repackage with fixed ZIP metadata.",
             "baseCases": [
                 {"family": family.code, "path": family.source, "sha256": family.source_sha256}
                 for family in FAMILIES

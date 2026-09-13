@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Corrected key enumerator for ADR-0067 §2.9 (`R02`).
+"""Key enumerator for the protocol response schema's reachable-key count.
 
-Supersedes `probes/2026-08-23-adr-0067-classification/enumerate_keys.py`, which is
-sealed and NOT edited (ADR-0071 §2.2: an indexed file is not overwritten; a correction
-goes to a new file).  See `correction.md` beside this script.
+This is a corrected version of an earlier enumerator, which is kept unmodified
+elsewhere; the correction lives in a new file rather than as an edit in place.
 
-Two defects, both found by the adjudicator and neither by the author
-(`2026-08-23-fable-verdict-adr-0067-classification.md` §2):
+Two defects were fixed:
 
-  * `C-12` -- `errorResponse.result` was collapsed to a single key on a §3.4
+  * `C-12` -- `errorResponse.result` was collapsed to a single key on a
     justification that is sound for `successResponse` and FALSE for `errorResponse`:
     `validate_source_for_apply()` attaches a full `validateResult` on the apply
     rejection path, so `.result.kind` and `.result.validation.*` are apply-boundary
@@ -19,8 +17,9 @@ Two defects, both found by the adjudicator and neither by the author
     object's `required` has outcome-dependent runtime presence that the branch axis
     cannot see.  Each such property now gets a `PRESENCE` row.
 
-It also implements `C-10`: the closure premise is asserted here rather than inherited
-from `verify-protocol`, which had been red for 287 consecutive commits.
+It also implements `C-10`: the closure premise is asserted directly here rather
+than inherited from another script, whose premise had been wrong for a long
+stretch of history without anything going red.
 
 usage: enumerate_keys_r02.py schemas/protocol/v1/response.schema.json
 """
@@ -108,7 +107,7 @@ CARDINALITY = ("minItems", "maxItems", "uniqueItems")
 
 
 def canonical(value):
-    """Deterministic normalisation.  Must match `canonical_json` in `surface.rs`."""
+    """Deterministic normalisation, used as the input to every fingerprint below."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
@@ -127,15 +126,12 @@ def ref_siblings(node):
 
 
 def resolve_refs(node, defs, seen=frozenset()):
-    """`C-24`: fully resolve `$ref` before fingerprinting.  Mirrors `resolve_refs` in
-    `crates/odf-tool/src/surface.rs`; the two must agree byte for byte or the walker's
-    comparison test reddens.
+    """`C-24`: fully resolve `$ref` before fingerprinting.
 
     The `successResponse.result` fold used to hand the fingerprint an UNRESOLVED
     `{"oneOf":[{"$ref": ...}]}`, so `inspectResult`/`projectResult` and their private
-    definitions entered no row's fragment at all -- and the schema's only `description`,
-    the ADR-0069 `K-4` semantic carrier that `C-24` names explicitly, could be inverted
-    with the whole suite green (`adr-0067-rev5-review.md`'s `A1`).
+    definitions entered no row's fragment at all -- and the schema's only `description`
+    could be inverted with the whole suite green.
     """
     if isinstance(node, dict):
         if "$ref" in node:
@@ -159,7 +155,7 @@ def resolve_refs(node, defs, seen=frozenset()):
 
 def value_fingerprint(node, ancestors, siblings=()):
     """`C-24`: the resolved subschema, every ancestor array's cardinality, and every
-    `$ref` sibling collected on the way down (`adr-0067-rev6-review.md` `A1`)."""
+    `$ref` sibling collected on the way down."""
     return constraint_sha256({"ancestorArrays": ancestors, "fragment": node,
                               "refSiblings": list(siblings)})
 
@@ -236,8 +232,8 @@ def enumerate_keys(document):
                 if kind == "successResponse":
                     # `C-12`: sound on the success side -- the four in-surface result
                     # kinds are enumerated separately and the three unversioned ones
-                    # are outside this criterion by ADR-0067 §3.4, and a success result of
-                    # kind X occurs only under action X.
+                    # are outside this criterion, and a success result of kind X
+                    # occurs only under action X.
                     out.append((kind, ".result", "*",
                                 value_fingerprint(
                                     resolve_refs(node["properties"][name], defs,

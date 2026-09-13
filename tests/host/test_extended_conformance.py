@@ -45,7 +45,7 @@ class ExtendedConformanceTests(unittest.TestCase):
         digest = hashlib.sha256((self.workspace / source.name).read_bytes()).hexdigest()
         return self.host.invoke({
             "protocolVersion": 1,
-            "requestId": "adr0038-host",
+            "requestId": "extended-conformance-host",
             "action": "validate",
             "source": source.name,
             "expectedSourceSha256": digest,

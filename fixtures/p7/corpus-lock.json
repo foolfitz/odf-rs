@@ -228,13 +228,13 @@
    "path": "fixtures/phase5/corpus/P5-ODT-MIN.odt",
    "sha256": "95da20177fd9c5400fb82e2e76c45f165461663f46fbbeb26d3de5138e1ab29c"
   },
-  "method": "由鎖定 base 整份替換 content.xml 與 styles.xml；其餘 entry 與 ZIP metadata 原樣沿用",
+  "method": "content.xml and styles.xml are each replaced wholesale from the locked base; every other entry and its ZIP metadata are carried over unchanged.",
   "odfVersion": "1.4",
   "validationOracles": [
-   "oxodf-tool validate --profile strict-odf（schema lock 2026-08-03.1）",
-   "jing-20220510 對 content.xml 與 styles.xml（OpenDocument-v1.4-schema.rng）"
+   "oxodf-tool validate --profile strict-odf (schema lock 2026-08-03.1)",
+   "jing-20220510 against content.xml and styles.xml (OpenDocument-v1.4-schema.rng)"
   ]
  },
- "purpose": "ADR-0019 §3 成長路徑的樣式豐富 text-family corpus（投影／樣式操作／LLM 評估）",
+ "purpose": "A style-rich text-family corpus for the growth path (projection / style operations / LLM evaluation).",
  "schemaVersion": 1
 }

@@ -516,7 +516,7 @@
     "autoContentStyles": {
      "type": "integer",
      "minimum": 0,
-     "description": "Number of distinct (style:family, style:name) keys among the style:style elements registered from office:automatic-styles containers of content.xml. The nearest enclosing office:styles / office:automatic-styles element decides the bucket; office:master-styles subtrees are skipped; a missing style:family or style:name enters the key as the empty string. Definitions sharing one key count once: the projection resolves such a key to the definition latest in ingestion order (ADR-0069). This is not the number of style:style elements; duplicate definitions are neither counted separately nor reported by any other field."
+     "description": "Number of distinct (style:family, style:name) keys among the style:style elements registered from office:automatic-styles containers of content.xml. The nearest enclosing office:styles / office:automatic-styles element decides the bucket; office:master-styles subtrees are skipped; a missing style:family or style:name enters the key as the empty string. Definitions sharing one key count once: the projection resolves such a key to the definition latest in ingestion order. This is not the number of style:style elements; duplicate definitions are neither counted separately nor reported by any other field."
     },
     "commonStyles": {
      "type": "integer",

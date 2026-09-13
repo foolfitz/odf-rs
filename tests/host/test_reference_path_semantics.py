@@ -119,7 +119,7 @@ class ReferencePathSemanticsTests(unittest.TestCase):
         return self.host.invoke(
             {
                 "protocolVersion": 1,
-                "requestId": "adr0058",
+                "requestId": "reference-path-semantics",
                 "action": "validate",
                 "source": name,
                 "expectedSourceSha256": digest,
@@ -273,7 +273,7 @@ class ReferencePathSemanticsTests(unittest.TestCase):
     # --- `.` in a non-root part (a behaviour flip) ---------------------
 
     def test_a_dot_in_a_non_root_part_is_no_longer_dangling(self) -> None:
-        """A review round used a probe to find a behaviour flip the draft had missed.
+        """A behaviour flip in a non-root part.
 
         The earlier `resolve_package_reference()` returned zero
         diagnostics for `.` only in the **root** part; for a subdirectory

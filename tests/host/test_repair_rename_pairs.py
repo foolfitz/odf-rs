@@ -266,7 +266,7 @@ def load_derive_pairs():
         f"derive_pairs.py's hash changed ({actual}) -- the instrument for "
         "faithfulness is a file inside a sealed experiment and must not be modified"
     )
-    spec = importlib.util.spec_from_file_location("adr0084_derive_pairs", DERIVE_PAIRS)
+    spec = importlib.util.spec_from_file_location("derive_pairs_module", DERIVE_PAIRS)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -516,7 +516,7 @@ class RepairRenamePairsTests(unittest.TestCase):
         emitted = {field: value for field, value in options.items() if value is not None}
         value = {
             "protocolVersion": 1,
-            "requestId": f"adr0084-{mode}",
+            "requestId": f"repair-rename-pairs-{mode}",
             "action": "repair",
             "source": source_name,
             "expectedSourceSha256": source_sha256,
@@ -846,7 +846,7 @@ class RepairRenamePairsTests(unittest.TestCase):
 
 # ---- The `renamed` in the response must be the value the postcondition actually checked --------------------------
 #
-# A review round once found that inserting
+# Inserting
 # `retain(|item| item["oldName"] != "WW_ISOLATING")` **after** the
 # engine's postcondition check but before constructing the success
 # result left the workspace and host suites fully green, yet on an

@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "lockRevision": "2026-09-02.1",
   "generatedAt": "2026-09-02T14:10:25Z",
-  "generatedBy": "probes/2026-09-02i-adr-0090-landing/build_lock_1_1.py（自 EXP-P0-004 build_lock.py 之資產形狀，僅追加 1.1 兩筆）",
+  "generatedBy": "build_lock_1_1.py (based on build_lock.py's asset shape, appending only the two ODF 1.1 entries)",
   "policy": {
     "runtimeNetworkAccess": false,
     "unlistedAssetsAllowed": false,
     "mathmlIncluded": false,
-    "mathmlDeferral": "Phase 0 corpus 不含 MathML；首次納入前建立新 lock revision"
+    "mathmlDeferral": "The Phase 0 corpus contains no MathML; a new lock revision will be created before it is first included."
   },
   "assets": [
     {

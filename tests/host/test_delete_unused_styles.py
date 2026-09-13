@@ -6,9 +6,9 @@ runs to completion without any corpus — real-document corpora are allowed to
 be skipped and are explicitly not a regression gate.
 
 `test_list_valued_reference_attributes_protect_a_style_from_deletion` is a
-permanent regression case: a second review round found that whole-value
-comparison misses `text:class-names` — in practice, 10 of the 723 styles a
-naive scan judged unused were actually still referenced.
+permanent regression case: whole-value comparison misses `text:class-names`
+— in practice, 10 of the 723 styles a naive scan judged unused were
+actually still referenced.
 
 **The specific reason for a fail-closed rejection now moves through
 `error.message` instead of `diagnostics[].cause`**: the collapse arm no

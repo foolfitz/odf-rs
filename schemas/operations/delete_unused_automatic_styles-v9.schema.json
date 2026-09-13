@@ -47,5 +47,5 @@
    "properties": {}
   }
  },
- "description": "ADR-0098: the styleFamily fence opens to table-cell (paragraph | text | table-cell). Selection, conservative token scan, preconditions and postconditions are unchanged from v8; references on table:covered-table-cell, table:default-cell-style-name and foreign-namespace elements count as references (kept, not refused)."
+ "description": "The styleFamily fence opens to table-cell (paragraph | text | table-cell). Selection, conservative token scan, preconditions and postconditions are unchanged from v8; references on table:covered-table-cell, table:default-cell-style-name and foreign-namespace elements count as references (kept, not refused)."
 }

@@ -646,7 +646,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod adr0090_prototype {
+mod odf_version_cli_parity {
     use super::*;
     #[test]
     fn cli_accepted_set_and_usage_text_equal_all() {

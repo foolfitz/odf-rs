@@ -11,8 +11,7 @@
    "part": "content.xml",
    "canonicalValueKind": "text",
    "schemaPath": "schemas/operations/replace_text_block-v3.schema.json",
-   "schemaSha256": "83d87592308c7451472b935c2c27b27e05c6bb101f829d7576dd0ee8ec9ca9fd",
-   "decision": "decisions/ADR-0090-odf-version-detection-follows-odfvalidator.md"
+   "schemaSha256": "83d87592308c7451472b935c2c27b27e05c6bb101f829d7576dd0ee8ec9ca9fd"
   },
   {
    "name": "set_cell_range_values",
@@ -24,8 +23,7 @@
    "part": "content.xml",
    "canonicalValueKind": "scalar-matrix",
    "schemaPath": "schemas/operations/set_cell_range_values-v3.schema.json",
-   "schemaSha256": "85aead284fc81e4f76e894971259972e4eaff6aabaea9e6685938fed7733e410",
-   "decision": "decisions/ADR-0090-odf-version-detection-follows-odfvalidator.md"
+   "schemaSha256": "85aead284fc81e4f76e894971259972e4eaff6aabaea9e6685938fed7733e410"
   },
   {
    "name": "replace_text_frame_text",
@@ -37,8 +35,7 @@
    "part": "content.xml",
    "canonicalValueKind": "text",
    "schemaPath": "schemas/operations/replace_text_frame_text-v4.schema.json",
-   "schemaSha256": "7c2a74079cc2bd0b8cd27cb479ded1794f19d42bc56c36306742ec9a036bf6fc",
-   "decision": "decisions/ADR-0090-odf-version-detection-follows-odfvalidator.md"
+   "schemaSha256": "7c2a74079cc2bd0b8cd27cb479ded1794f19d42bc56c36306742ec9a036bf6fc"
   },
   {
    "name": "set_style_properties",
@@ -50,9 +47,7 @@
    "part": "content.xml|styles.xml",
    "canonicalValueKind": "style-property",
    "schemaPath": "schemas/operations/set_style_properties-v7.schema.json",
-   "schemaSha256": "91bb2207c299fc04721dbb9d2140f7c4269fb0bfe4acaf2195c60e2c5269126a",
-   "decision": "decisions/ADR-0095-set-style-properties-table-family.md",
-   "evidence": "experiments/EXP-P7-004-style-operations"
+   "schemaSha256": "91bb2207c299fc04721dbb9d2140f7c4269fb0bfe4acaf2195c60e2c5269126a"
   },
   {
    "name": "create_paragraph_style",
@@ -64,9 +59,7 @@
    "part": "styles.xml",
    "canonicalValueKind": "style-definition",
    "schemaPath": "schemas/operations/create_paragraph_style-v3.schema.json",
-   "schemaSha256": "d0849a0c2743d00c03df4c6148e13006c263ebb4ce5a25a99564acf103bd7c3b",
-   "decision": "decisions/ADR-0090-odf-version-detection-follows-odfvalidator.md",
-   "evidence": "experiments/EXP-P7-004-style-operations"
+   "schemaSha256": "d0849a0c2743d00c03df4c6148e13006c263ebb4ce5a25a99564acf103bd7c3b"
   },
   {
    "name": "reanchor_paragraph_style",
@@ -78,9 +71,7 @@
    "part": "content.xml",
    "canonicalValueKind": "style-reference",
    "schemaPath": "schemas/operations/reanchor_paragraph_style-v3.schema.json",
-   "schemaSha256": "545ce3a1cd8c598bee3402c35ec146a6b6561b278144ae39a7d577d7fea30921",
-   "decision": "decisions/ADR-0090-odf-version-detection-follows-odfvalidator.md",
-   "evidence": "experiments/EXP-P7-004-style-operations"
+   "schemaSha256": "545ce3a1cd8c598bee3402c35ec146a6b6561b278144ae39a7d577d7fea30921"
   }
  ],
  "supersededOperations": [
@@ -93,7 +84,6 @@
    "schemaPath": "schemas/operations/replace_text_frame_text-v1.schema.json",
    "schemaSha256": "37576b48695e5520bd9d39dc86df95b9b0ed470dac25dfb22e3c0eab3cf3f320",
    "supersededBy": 2,
-   "decision": "decisions/ADR-0013-odp-text-frame-contract-v2.md",
    "reason": "The text length v1 allowed gets truncated by EditEngine on LibreOffice import; the protocol must reject v1"
   },
   {
@@ -108,8 +98,7 @@
    "schemaPath": "schemas/operations/replace_text_block-v1.schema.json",
    "schemaSha256": "95f0fa5c950e0301a95dddd763eafa6d756b4aa32acaa750ec472e3df8b14ebf",
    "supersededBy": 2,
-   "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
-   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "set_cell_range_values",
@@ -123,8 +112,7 @@
    "schemaPath": "schemas/operations/set_cell_range_values-v1.schema.json",
    "schemaSha256": "4f4b11749498ac2768de7f237da23f2fb7ea157e32e67cc3d1df8976059ce06c",
    "supersededBy": 2,
-   "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
-   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "replace_text_frame_text",
@@ -138,8 +126,7 @@
    "schemaPath": "schemas/operations/replace_text_frame_text-v2.schema.json",
    "schemaSha256": "4b2603687834fdece260bf16dd2791775750265433184db85fb361cdb07a9a06",
    "supersededBy": 3,
-   "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
-   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "set_style_properties",
@@ -152,10 +139,8 @@
    "canonicalValueKind": "style-property",
    "schemaPath": "schemas/operations/set_style_properties-v1.schema.json",
    "schemaSha256": "d46014c20b9db02357c66b18e03d8dcbdccd78010116d0f54e7556d064e0ad76",
-   "decision": "decisions/ADR-0020-style-operations-graduation.md",
-   "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 2,
-   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "create_paragraph_style",
@@ -168,10 +153,8 @@
    "canonicalValueKind": "style-definition",
    "schemaPath": "schemas/operations/create_paragraph_style-v1.schema.json",
    "schemaSha256": "68fba166f797e3e487fbb91ebe3d48bb6d5f1c1d908289aea8ebde6b85e64217",
-   "decision": "decisions/ADR-0020-style-operations-graduation.md",
-   "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 2,
-   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "reanchor_paragraph_style",
@@ -184,10 +167,8 @@
    "canonicalValueKind": "style-reference",
    "schemaPath": "schemas/operations/reanchor_paragraph_style-v1.schema.json",
    "schemaSha256": "4f3944ec35e5c4682448c90b679917992128868b8a30957f765a3e38beb685f7",
-   "decision": "decisions/ADR-0020-style-operations-graduation.md",
-   "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 2,
-   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "replace_text_block",
@@ -200,9 +181,8 @@
    "canonicalValueKind": "text",
    "schemaPath": "schemas/operations/replace_text_block-v2.schema.json",
    "schemaSha256": "31db7c0bc048b97aafe322ba342b334f3507eef950c6bdade49caf1d82790fa4",
-   "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
    "supersededBy": 3,
-   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "routing version detection through odfvalidator turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (stripping `office:version` from `content.xml` in any fixture demonstrates this) into each production operation's own outcome ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "set_cell_range_values",
@@ -215,9 +195,8 @@
    "canonicalValueKind": "scalar-matrix",
    "schemaPath": "schemas/operations/set_cell_range_values-v2.schema.json",
    "schemaSha256": "9d826edc5a18402c9a084a732f6e0c905222f5316c9712ffcb5ddfcef8c5ee02",
-   "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
    "supersededBy": 3,
-   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "routing version detection through odfvalidator turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (stripping `office:version` from `content.xml` in any fixture demonstrates this) into each production operation's own outcome ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "replace_text_frame_text",
@@ -230,9 +209,8 @@
    "canonicalValueKind": "text",
    "schemaPath": "schemas/operations/replace_text_frame_text-v3.schema.json",
    "schemaSha256": "50ec52482cfaa49c7d3481ac4457fe13314d64bf1e5b65008db101ef88ebc76f",
-   "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
    "supersededBy": 4,
-   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "routing version detection through odfvalidator turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (stripping `office:version` from `content.xml` in any fixture demonstrates this) into each production operation's own outcome ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "set_style_properties",
@@ -245,10 +223,8 @@
    "canonicalValueKind": "style-property",
    "schemaPath": "schemas/operations/set_style_properties-v2.schema.json",
    "schemaSha256": "966f2d28ef2b4e0bb5b9b53a7b6db28a522563ff88a64c9f694e116806443490",
-   "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
-   "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 3,
-   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "routing version detection through odfvalidator turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (stripping `office:version` from `content.xml` in any fixture demonstrates this) into each production operation's own outcome ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "create_paragraph_style",
@@ -261,10 +237,8 @@
    "canonicalValueKind": "style-definition",
    "schemaPath": "schemas/operations/create_paragraph_style-v2.schema.json",
    "schemaSha256": "91187d64fb2e8d0ce7e9876158e90449697fccc411cab01d049dc95237080ba8",
-   "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
-   "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 3,
-   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "routing version detection through odfvalidator turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (stripping `office:version` from `content.xml` in any fixture demonstrates this) into each production operation's own outcome ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "reanchor_paragraph_style",
@@ -277,10 +251,8 @@
    "canonicalValueKind": "style-reference",
    "schemaPath": "schemas/operations/reanchor_paragraph_style-v2.schema.json",
    "schemaSha256": "b59e720cf52df91455ae888bc9a63c825aa4b35a2658ddd2e769de3766ccda7f",
-   "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
-   "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 3,
-   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "routing version detection through odfvalidator turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (stripping `office:version` from `content.xml` in any fixture demonstrates this) into each production operation's own outcome ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "set_style_properties",
@@ -293,10 +265,8 @@
    "canonicalValueKind": "style-property",
    "schemaPath": "schemas/operations/set_style_properties-v3.schema.json",
    "schemaSha256": "bae2fd82972d678e908ccfa5031c9de6a6e982f3c5b2332baf16dfb8200e3b26",
-   "decision": "decisions/ADR-0090-odf-version-detection-follows-odfvalidator.md",
-   "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 4,
-   "reason": "ADR-0092 §2.5: `set_style_properties`'s `paragraph-path` mode adds a `table:table-cell` landing point, turning requests previously rejected with `OPERATION_STYLE_TARGET_INVALID` into that operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "`set_style_properties`'s `paragraph-path` mode adds a `table:table-cell` landing point, turning requests previously rejected with `OPERATION_STYLE_TARGET_INVALID` into that operation's own outcome ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "set_style_properties",
@@ -309,10 +279,8 @@
    "canonicalValueKind": "style-property",
    "schemaPath": "schemas/operations/set_style_properties-v4.schema.json",
    "schemaSha256": "6d34cfd169f1985d1f8656ba33101ba8b248b9d996b5889308b2da21902c42c1",
-   "decision": "decisions/ADR-0092-set-style-properties-table-cell-family.md",
-   "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 5,
-   "reason": "ADR-0093 §2.5: when a container holds more than one same-family, same-name definition, `set_style_properties` now returns `OPERATION_TARGET_AMBIGUOUS` instead of its prior outcome ⇒ acceptance-surface contraction (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "when a container holds more than one same-family, same-name definition, `set_style_properties` now returns `OPERATION_TARGET_AMBIGUOUS` instead of its prior outcome ⇒ acceptance-surface contraction; older versions are all superseded"
   },
   {
    "name": "set_style_properties",
@@ -325,10 +293,8 @@
    "canonicalValueKind": "style-property",
    "schemaPath": "schemas/operations/set_style_properties-v5.schema.json",
    "schemaSha256": "9d171d75c739559dadb35c2ecf2f184bc779dddd344d6e5ed522e2a4c0e15ccc",
-   "decision": "decisions/ADR-0093-style-operations-fail-closed-on-duplicate-style-name.md",
-   "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 6,
-   "reason": "ADR-0094 §2.5: `set_style_properties`'s `paragraph-path` mode adds a `draw:frame` landing point, turning requests previously rejected with `OPERATION_STYLE_TARGET_INVALID` into that operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "`set_style_properties`'s `paragraph-path` mode adds a `draw:frame` landing point, turning requests previously rejected with `OPERATION_STYLE_TARGET_INVALID` into that operation's own outcome ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "set_style_properties",
@@ -341,10 +307,8 @@
    "canonicalValueKind": "style-property",
    "schemaPath": "schemas/operations/set_style_properties-v6.schema.json",
    "schemaSha256": "03cddb80e0be09d4600e739076a6f9f335d0b165a46c4de7edaff21b486760b4",
-   "decision": "decisions/ADR-0094-set-style-properties-graphic-family.md",
-   "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 7,
-   "reason": "ADR-0095 §2.5: `set_style_properties`'s `paragraph-path` mode adds a `table:table` landing point, turning requests previously rejected with `OPERATION_STYLE_TARGET_INVALID` into that operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "`set_style_properties`'s `paragraph-path` mode adds a `table:table` landing point, turning requests previously rejected with `OPERATION_STYLE_TARGET_INVALID` into that operation's own outcome ⇒ acceptance-surface expansion; older versions are all superseded"
   }
  ],
  "repairOperations": [
@@ -364,11 +328,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0070-carrier-scope-vs-definition-preservation-scope.md",
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v3.schema.json",
    "schemaSha256": "07b3b8f921db15559fae4e2bb92b901444b01f54b7665a893c630710aed1c8c8",
    "supersededBy": 4,
-   "reason": "ADR-0075: the family criterion is now anchored to the direct child of `office:body` ⇒ a spreadsheet with a decoy `office:text` flips from accepted to rejected ⇒ acceptance-surface contraction"
+   "reason": "the family criterion is now anchored to the direct child of `office:body` ⇒ a spreadsheet with a decoy `office:text` flips from accepted to rejected ⇒ acceptance-surface contraction"
   },
   {
    "name": "delete_unused_automatic_styles",
@@ -386,7 +349,6 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0033-delete-unused-automatic-styles-text-family.md",
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v2.schema.json",
    "schemaSha256": "ab7ca51232772b3e6af6479ea72390cdda9c89673166cf2f7abde3e1899afae6",
    "supersededBy": 3
@@ -404,11 +366,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0030-delete-unused-automatic-styles.md",
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v1.schema.json",
    "schemaSha256": "d1f038f2f9d83f5c8a6ba48756d6268e1d129a082c77dd3fe6a57d1663548290",
    "supersededBy": 2,
-   "reason": "The family fence widens to paragraph|text, and the metric name is renamed accordingly; ADR-0033"
+   "reason": "The family fence widens to paragraph|text, and the metric name is renamed accordingly"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -426,11 +387,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0070-carrier-scope-vs-definition-preservation-scope.md",
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v5.schema.json",
    "schemaSha256": "92f109d69f5e55728c0e75854c20ab28f77eb7b67f218881cca8a1ee1549f5d3",
    "supersededBy": 6,
-   "reason": "ADR-0075: same as above"
+   "reason": "same as above"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -448,7 +408,6 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0068-duplicate-style-definition.md",
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v4.schema.json",
    "schemaSha256": "d10a477ae568552c1c9dc1fd7d73ae489f224674d09a5954fc979c000beea490",
    "supersededBy": 5
@@ -469,7 +428,6 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0066-converge-user-predicate.md",
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v3.schema.json",
    "schemaSha256": "cfbf87c6df05d8afc686413828bf64e378f847238ef318f9905dab10084df801",
    "supersededBy": 4
@@ -490,11 +448,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0064-canonical-serialization-injectivity.md",
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v2.schema.json",
    "schemaSha256": "9a0baf714bf93da877881f68a68dc4227b6df07abfdf1a54046e7b553672d402",
    "supersededBy": 3,
-   "reason": "Added the clause-9 precondition gate from ADR-0066 §3.2: a bucket whose carrier has fewer than 2 whole-value users but is referenced by 2 or more classified locations that can denote this family now rejects the whole operation, flipping a previously accepted input (K3-MIXED) to rejected; ADR-0066"
+   "reason": "Added the clause-9 precondition gate: a bucket whose carrier has fewer than 2 whole-value users but is referenced by 2 or more classified locations that can denote this family now rejects the whole operation, flipping a previously accepted input (K3-MIXED) to rejected"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -512,11 +469,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0032-converge-duplicate-automatic-styles.md",
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v1.schema.json",
    "schemaSha256": "0b492f0b72a5314c272dea1a9b8a88f4a7775dcfdb7350b69a0477d50f57291b",
    "supersededBy": 2,
-   "reason": "The canonical serialization used for duplicate-group fingerprints is now injective and covers every child node, changing which groups are included and the metric's denominator; ADR-0064"
+   "reason": "The canonical serialization used for duplicate-group fingerprints is now injective and covers every child node, changing which groups are included and the metric's denominator"
   },
   {
    "name": "experimental_drop_unused_paragraph_styles",
@@ -546,10 +502,9 @@
    "declaredParts": [
     "styles.xml"
    ],
-   "decision": "decisions/ADR-0074-delete-unused-converted-named-styles.md",
    "schemaPath": "schemas/operations/delete_unused_converted_named_styles-v1.schema.json",
-   "schemaSha256": "22c5a75790467b40798c316bca637f645ffb491e4dce857b5b6bcbc02c782530",
-   "reason": "Superseded by v2 on 2026-08-27 (a version ruling under ADR-0074 §2.5, backed by the constructive witness under ADR-0067 §2.2 kept in `probes/2026-08-27-adr-0074-version-witness/`: on the same input, v1 deletes a style that is genuinely still referenced, v2 does not). **Older versions are all superseded and the protocol rejects them**, matching `delete_unused_automatic_styles` v1-v3. The five class-A findings that originally failed review on 2026-08-26 have each been fixed and passed a second review round; history and remaining log entries are in `reviews/LEDGER.md`. Per the non-overlapping sections required by ADR-0029 §2.6 `R-6`, this entry stays in `repairOperations` rather than moving to `supersededOperations`"
+   "schemaSha256": "a9ecdce24d0dae83cc2e394eaa5c093971387d7f9c9102137f2cb3593d2b161a",
+   "reason": "Superseded by v2 on 2026-08-27 (on the same input, v1 deletes a style that is genuinely still referenced, v2 does not). **Older versions are all superseded and the protocol rejects them**, matching `delete_unused_automatic_styles` v1-v3. Per the registry's non-overlapping sections requirement, this entry stays in `repairOperations` rather than moving to `supersededOperations`"
   },
   {
    "name": "delete_unused_automatic_styles",
@@ -567,11 +522,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0075-document-family-predicate.md",
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v4.schema.json",
    "schemaSha256": "f0613d9ae06412a1caa62595059e047ed1a46e822a54bc3bd6e43c7e296e9bc5",
    "supersededBy": 5,
-   "reason": "ADR-0082: completing the classification table to part symmetry (55→86 rows) lets the projection gate admit 39 more documents ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance ⇒ acceptance-surface expansion"
+   "reason": "completing the classification table to part symmetry (55→86 rows) lets the projection gate admit 39 more documents ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance ⇒ acceptance-surface expansion"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -589,11 +543,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0075-document-family-predicate.md",
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v6.schema.json",
    "schemaSha256": "0b4cde117ebd480de6dc4199c9abaf843e0aebaefa241f8db70bfbfef9829608",
    "supersededBy": 7,
-   "reason": "ADR-0082: completing the classification table to part symmetry (55→86 rows) lets the projection gate admit 39 more documents ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance ⇒ acceptance-surface expansion"
+   "reason": "completing the classification table to part symmetry (55→86 rows) lets the projection gate admit 39 more documents ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance ⇒ acceptance-surface expansion"
   },
   {
    "name": "delete_unused_converted_named_styles",
@@ -607,11 +560,10 @@
    "declaredParts": [
     "styles.xml"
    ],
-   "decision": "decisions/ADR-0074-delete-unused-converted-named-styles.md",
    "schemaPath": "schemas/operations/delete_unused_converted_named_styles-v2.schema.json",
-   "schemaSha256": "933d131d289abde9ad9a1bb7d5b1a3caf19fc024f07053099b51593b325e0935",
+   "schemaSha256": "4ff07caecda6d024423ba30a034964e1b53fbd575119559715837441c0bc1cd4",
    "supersededBy": 3,
-   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "rename_converted_named_styles",
@@ -626,11 +578,10 @@
     "styles.xml",
     "content.xml"
    ],
-   "decision": "decisions/ADR-0079-rename-converted-named-styles.md",
    "schemaPath": "schemas/operations/rename_converted_named_styles-v1.schema.json",
    "schemaSha256": "ebf8f40afe8610613537f836d7bad2ef39d98fabaca4aee58430a62825db0818",
    "supersededBy": 2,
-   "reason": "ADR-0083 §2.4: extending the classification table to 172 rows grows `rewrite_renamed_part()`'s rewrite domain from 80 triples to 126 ⇒ for the same input, byte-identical requests on both sides, both `plan` calls succeed, yet **the published artifact bytes differ** ⇒ a change within acceptance-surface component 2. Witness: `probes/2026-08-31f-adr-0083-directed-construction/rename-artifact-diff.json`"
+   "reason": "extending the classification table to 172 rows grows `rewrite_renamed_part()`'s rewrite domain from 80 triples to 126 ⇒ for the same input, byte-identical requests on both sides, both `plan` calls succeed, yet **the published artifact bytes differ** ⇒ a change within acceptance-surface component 2"
   },
   {
    "name": "delete_unused_automatic_styles",
@@ -648,11 +599,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0082-classification-table-part-symmetry.md",
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v5.schema.json",
    "schemaSha256": "e610eec35ca0f00a32195b6996bc2eb770853c80576649b3254a9fb30cc80bc9",
    "supersededBy": 6,
-   "reason": "ADR-0083: extending the classification table to 172 rows (74 rows derived from the spec in §2.2 plus 12 `loext:*` rows in §2.3) lets the projection gate admit a further 328 documents ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance ⇒ acceptance-surface expansion"
+   "reason": "extending the classification table to 172 rows lets the projection gate admit a further 328 documents ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance ⇒ acceptance-surface expansion"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -670,11 +620,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0082-classification-table-part-symmetry.md",
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v7.schema.json",
    "schemaSha256": "be12873beabd886d49fb9e647c369798c1da4b382d0ef16621b8a77a1cdffb0a",
    "supersededBy": 8,
-   "reason": "ADR-0083: extending the classification table to 172 rows (74 rows derived from the spec in §2.2 plus 12 `loext:*` rows in §2.3) lets the projection gate admit a further 328 documents ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance ⇒ acceptance-surface expansion"
+   "reason": "extending the classification table to 172 rows lets the projection gate admit a further 328 documents ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance ⇒ acceptance-surface expansion"
   },
   {
    "name": "delete_unused_automatic_styles",
@@ -692,11 +641,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0083-classification-table-spec-derived-remainder.md",
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v6.schema.json",
    "schemaSha256": "755bb9a12a53faad38dbc4cb60fb10eb19ee758f5b923109f29c341ab48fab64",
    "supersededBy": 7,
-   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -714,11 +662,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0083-classification-table-spec-derived-remainder.md",
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v8.schema.json",
    "schemaSha256": "9479cb736ea631dd8b5d334c05ff007e341eb333ccbf4e66bed0a0e0cd79c694",
    "supersededBy": 9,
-   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "rename_converted_named_styles",
@@ -733,11 +680,10 @@
     "styles.xml",
     "content.xml"
    ],
-   "decision": "decisions/ADR-0083-classification-table-spec-derived-remainder.md",
    "schemaPath": "schemas/operations/rename_converted_named_styles-v2.schema.json",
    "schemaSha256": "08d911b382de9c79f28cc27523034285016233cfe7360c2752089d01da1d603f",
    "supersededBy": 3,
-   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "delete_unused_converted_named_styles",
@@ -751,11 +697,10 @@
    "declaredParts": [
     "styles.xml"
    ],
-   "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
    "schemaPath": "schemas/operations/delete_unused_converted_named_styles-v3.schema.json",
-   "schemaSha256": "b201d62cf55f9f19b80c1d26b7235c45353441a87f1871bb216a1f572d9ef99a",
+   "schemaSha256": "b7c32a0f9909eb7bc25530c22de60064dc620fa89e10a2221df0304d581a69bc",
    "supersededBy": 4,
-   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "routing version detection through odfvalidator turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (stripping `office:version` from `content.xml` in any fixture demonstrates this) into each production operation's own outcome ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "delete_unused_automatic_styles",
@@ -773,11 +718,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v7.schema.json",
    "schemaSha256": "bbcc8dfc856dc950b56747c8189c9fdc33457778df5631ffdb4a8bf44fad463f",
    "supersededBy": 8,
-   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "routing version detection through odfvalidator turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (stripping `office:version` from `content.xml` in any fixture demonstrates this) into each production operation's own outcome ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -795,11 +739,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v9.schema.json",
    "schemaSha256": "f2a8e638409eb4e9e024c6636fd6acb60875f5a531309cb95a1d1f1999cc941d",
    "supersededBy": 10,
-   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "routing version detection through odfvalidator turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (stripping `office:version` from `content.xml` in any fixture demonstrates this) into each production operation's own outcome ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "rename_converted_named_styles",
@@ -814,11 +757,10 @@
     "styles.xml",
     "content.xml"
    ],
-   "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
    "schemaPath": "schemas/operations/rename_converted_named_styles-v3.schema.json",
    "schemaSha256": "848fb0215b4a956ab4e8acb531cd3949a672f2c99557142d84950a720819cae7",
    "supersededBy": 4,
-   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
+   "reason": "routing version detection through odfvalidator turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (stripping `office:version` from `content.xml` in any fixture demonstrates this) into each production operation's own outcome ⇒ acceptance-surface expansion; older versions are all superseded"
   },
   {
    "name": "delete_unused_converted_named_styles",
@@ -832,9 +774,8 @@
    "declaredParts": [
     "styles.xml"
    ],
-   "decision": "decisions/ADR-0090-odf-version-detection-follows-odfvalidator.md",
    "schemaPath": "schemas/operations/delete_unused_converted_named_styles-v4.schema.json",
-   "schemaSha256": "8930549ac54ba29c35a322a2a2e65d619b8a7ba749e0bc5c428fe4273386ff0d"
+   "schemaSha256": "307a6b49bbf973c1f72831b2e10d0308bc3da0ba6c99668702f56c53acadd01d"
   },
   {
    "name": "delete_unused_automatic_styles",
@@ -852,11 +793,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0090-odf-version-detection-follows-odfvalidator.md",
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v8.schema.json",
    "schemaSha256": "177adc6f441dfb32df3c23140a24edaeb10030ff4f3d38fe73095c46028a21c4",
    "supersededBy": 9,
-   "reason": "ADR-0098 §2.1: delete's styleFamily now accepts table-cell ⇒ acceptance-surface expansion"
+   "reason": "delete's `styleFamily` now accepts `table-cell` ⇒ acceptance-surface expansion"
   },
   {
    "name": "delete_unused_automatic_styles",
@@ -875,9 +815,8 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0098-delete-unused-automatic-styles-table-cell-family.md",
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v9.schema.json",
-   "schemaSha256": "98b7d7196e002e8389d825c3a9df70a670f1552a2c691c645eaa8c39e6dbf226"
+   "schemaSha256": "ef4cb888123178e198521948356d25f2d6c61531f02c00d65402a7e9cf2323e2"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -895,11 +834,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0090-odf-version-detection-follows-odfvalidator.md",
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v10.schema.json",
    "schemaSha256": "9bc6de00a928e348b55388a71ddf4798d9efb74056ae52ee19dfe041d7b3d2e1",
    "supersededBy": 11,
-   "reason": "ADR-0091 §2.7: the clause-9 gate's parent domain drops two positions, letting non-group-bucket documents flip from blocked to success ⇒ acceptance-surface expansion"
+   "reason": "the clause-9 gate's parent domain drops two positions, letting non-group-bucket documents flip from blocked to success ⇒ acceptance-surface expansion"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -917,11 +855,10 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0091-projection-table-row-column-family.md",
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v11.schema.json",
    "schemaSha256": "b12c7ab39ab1f652937f1d313e1a8b46a900d0ae4e00aa8e4d6bc268d1d0fd31",
    "supersededBy": 12,
-   "reason": "ADR-0097 §2.1: converge's styleFamily now accepts table-cell ⇒ acceptance-surface expansion"
+   "reason": "converge's `styleFamily` now accepts `table-cell` ⇒ acceptance-surface expansion"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -940,7 +877,6 @@
    "declaredParts": [
     "content.xml"
    ],
-   "decision": "decisions/ADR-0097-converge-duplicate-automatic-styles-table-cell-family.md",
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v12.schema.json",
    "schemaSha256": "2281794652eef76ddf67092d25189f6d643d1518d00a95b154ea25ce4037bd92"
   },
@@ -957,7 +893,6 @@
     "styles.xml",
     "content.xml"
    ],
-   "decision": "decisions/ADR-0090-odf-version-detection-follows-odfvalidator.md",
    "schemaPath": "schemas/operations/rename_converted_named_styles-v4.schema.json",
    "schemaSha256": "0d8ac10d31225d3e2b926bccdc786846b80c7da424f1b0e3e13caeb8d359e689"
   }

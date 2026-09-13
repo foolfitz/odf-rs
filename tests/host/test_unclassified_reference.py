@@ -60,7 +60,7 @@ class UnclassifiedReferenceTests(unittest.TestCase):
         digest = hashlib.sha256((self.workspace / fixture).read_bytes()).hexdigest()
         return self.host.invoke({
             "protocolVersion": 1,
-            "requestId": "adr0035-host",
+            "requestId": "unclassified-reference-host",
             "action": "project",
             "source": fixture,
             "expectedSourceSha256": digest,

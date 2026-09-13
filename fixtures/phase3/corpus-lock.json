@@ -7,7 +7,7 @@
   "provenance": {
     "baseCorpusRevision": "2026-08-03.4",
     "baseCorpusLockSha256": "60fc2bd307922f345741454e4f27c45261a4bbb43cd2c1730840b2761aebc61f",
-    "method": "固定LibreOffice 1.4最小文件，替換標準root版本宣告；1.2精確移除ADR-0012列出的較新style構造；以固定ZIP metadata重封裝",
+    "method": "A fixed minimal LibreOffice 1.4 document, with the standard root version declaration replaced; for 1.2, precisely remove the newer style constructs listed in ADR-0012; repackage with fixed ZIP metadata.",
     "baseCases": [
       {
         "family": "ODT",

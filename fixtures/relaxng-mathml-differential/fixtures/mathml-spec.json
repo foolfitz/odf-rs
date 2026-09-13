@@ -18,7 +18,7 @@
       "sha256": "e3018c120d8fae339d968a7cab0c53665853f3a55f8f2b294b1bc4d556e5caef",
       "expected": "VALID",
       "schemaAssetId": "odf-1.4-document-rng",
-      "mutation": "invalid案保留math:math lexical QName，但把math prefix局部綁到office namespace；draw:object位置只接受真正MathML expanded QName"
+      "mutation": "The invalid case keeps math:math's lexical QName, but locally rebinds the math prefix to the office namespace; the draw:object position only accepts the true MathML expanded QName."
     },
     {
       "id": "MATHML-INVALID-POSITION",
@@ -27,7 +27,7 @@
       "sha256": "8971f772a2857570ce74e7ded4b22941aece363e912aa70840ed886a178838fa",
       "expected": "INVALID",
       "schemaAssetId": "odf-1.4-document-rng",
-      "mutation": "invalid案保留math:math lexical QName，但把math prefix局部綁到office namespace；draw:object位置只接受真正MathML expanded QName"
+      "mutation": "The invalid case keeps math:math's lexical QName, but locally rebinds the math prefix to the office namespace; the draw:object position only accepts the true MathML expanded QName."
     }
   ]
 }

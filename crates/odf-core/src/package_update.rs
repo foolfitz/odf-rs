@@ -3887,7 +3887,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod verdict_d2_tests {
+mod xml_media_type_classification_tests {
     use super::is_xml_media_type;
 
     /// The classification rule is three lines, **tested line by

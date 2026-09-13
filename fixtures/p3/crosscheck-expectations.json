@@ -55,7 +55,7 @@
      "expectedSeverity": "error"
     },
     "decision": "decisions/ADR-0044-required-parts-conformance-rule.md",
-    "note": "ODF document conformance A.2 只要求 content.xml 與 styles.xml 至少其一；本案不得產生 diagnostic，verdict 為 valid。"
+    "note": "ODF document conformance A.2 requires only at least one of content.xml and styles.xml; this case must not produce a diagnostic, and the verdict is valid."
    },
    "expected": null,
    "id": "REQUIRED-CONTENT-MISSING"
@@ -68,7 +68,7 @@
      "expectedSeverity": "error"
     },
     "decision": "decisions/ADR-0044-required-parts-conformance-rule.md",
-    "note": "ODF document conformance A.2 只要求 content.xml 與 styles.xml 至少其一；本案不得產生 diagnostic，verdict 為 valid。"
+    "note": "ODF document conformance A.2 requires only at least one of content.xml and styles.xml; this case must not produce a diagnostic, and the verdict is valid."
    },
    "expected": null,
    "id": "REQUIRED-STYLES-MISSING"
@@ -108,7 +108,7 @@
      "expectedSeverity": "error"
     },
     "decision": "decisions/ADR-0043-traversal-reference-reclassification.md",
-    "note": "`..` 逃出套件根依 ODF Part 2 §3.7 是外部參照，不是套件錯誤。verdict 因而自 invalid 轉 valid。"
+    "note": "`..` escaping the package root is, per ODF Part 2 §3.7, an external reference, not a package error. The verdict therefore flips from invalid to valid."
    },
    "expected": {
     "expectedCategory": "reference",
@@ -163,8 +163,8 @@
    "sameAsArchived": true
   }
  ],
- "invariant": "每一案非 `sameAsArchived` 即帶 `divergesFrom`。測試對前者斷言期望等於封存值，對後者斷言封存值等於 `divergesFrom.archived` 且 `decision` 檔存在。**兩個方向都釘住**：期望檔不能悄悄偏離封存，封存也不能被改動而不被發現。",
- "purpose": "`EXP-P3-004` 十六個 package crosscheck 的**現行**期望值。封存的 `fixtures/fixture-spec.json` 記錄的是**當時**的行為，依 spec/00 §7 不得回溯改寫；但 live 回歸測試必須斷言現行行為。故期望值移到本檔，**fixture 的 bytes 與 SHA-256 仍自封存目錄讀取並比對**——解耦的是期望，不是輸入。",
+ "invariant": "Every case either has `sameAsArchived` or carries `divergesFrom`. The test asserts, for the former, that the expectation equals the archived value, and for the latter, that the archived value equals `divergesFrom.archived` and that the `decision` file exists. **Both directions are pinned**: the expectations file cannot silently drift from the archive, and the archive cannot be changed without it being noticed.",
+ "purpose": "The **current** expected values for `EXP-P3-004`'s sixteen package crosschecks. The archived `fixtures/fixture-spec.json` records the behaviour **at that time** and, per spec/00 §7, must not be rewritten retroactively; but a live regression test must assert current behaviour. So the expected values moved to this file -- **the fixture bytes and SHA-256 are still read from and compared against the archived directory** -- it is the expectation that is decoupled, not the input.",
  "revision": "2026-08-15.1",
  "schemaVersion": 1
 }

@@ -2214,7 +2214,7 @@ mod tests {
 
     fn fixture_workspace(relative: &str) -> (PathBuf, Vec<u8>) {
         let root = std::env::temp_dir().join(format!(
-            "odf-rs-adr0045-{}-{}",
+            "odf-rs-protocol-fixture-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -2228,7 +2228,7 @@ mod tests {
     fn simple_action_request(action: &str, source_sha256: &str) -> Value {
         json!({
             "protocolVersion": 1,
-            "requestId": format!("adr0045-{action}"),
+            "requestId": format!("protocol-action-{action}"),
             "action": action,
             "source": "source.odt",
             "expectedSourceSha256": source_sha256,
@@ -2239,7 +2239,7 @@ mod tests {
     fn repair_request(source_sha256: &str, mode: &str) -> Value {
         let mut request = json!({
             "protocolVersion": 1,
-            "requestId": "adr0045-repair",
+            "requestId": "protocol-repair-request",
             "action": "repair",
             "source": "source.odt",
             "expectedSourceSha256": source_sha256,
@@ -2920,7 +2920,7 @@ mod tests {
     /// document with both parts present, past the projection gate, where all four
     /// production repair operations' `plan` reaches past the parser (either succeeding
     /// or returning `REPAIR_METRIC_NOT_IMPROVED`).
-    const T0087_CAPABILITY_FIXTURE: &str = "fixtures/p7/repair/P7-REPAIR-ORPHANS.odt";
+    const CAPABILITY_BINDING_FIXTURE: &str = "fixtures/p7/repair/P7-REPAIR-ORPHANS.odt";
 
     fn registry_json() -> Value {
         serde_json::from_slice(
@@ -3008,7 +3008,7 @@ mod tests {
         assert!(!expected_repair.is_empty(), "an empty scan domain would make this check vacuous");
         assert!(!expected_apply.is_empty(), "an empty scan domain would make this check vacuous");
 
-        let (root, source) = fixture_workspace(T0087_CAPABILITY_FIXTURE);
+        let (root, source) = fixture_workspace(CAPABILITY_BINDING_FIXTURE);
         let capabilities = inspect_capabilities_via_protocol(&root, &source);
         let advertised_repair =
             advertised_pairs(&capabilities["repairOperations"], "repairOperations");
@@ -3054,7 +3054,7 @@ mod tests {
     /// accepts every advertised pair.
     #[test]
     fn every_advertised_repair_pair_is_accepted_by_a_plan_request() {
-        let (root, source) = fixture_workspace(T0087_CAPABILITY_FIXTURE);
+        let (root, source) = fixture_workspace(CAPABILITY_BINDING_FIXTURE);
         let capabilities = inspect_capabilities_via_protocol(&root, &source);
         let advertised = advertised_pairs(&capabilities["repairOperations"], "repairOperations");
         assert!(!advertised.is_empty(), "an empty scan domain would make this check vacuous");
@@ -3094,7 +3094,7 @@ mod tests {
             }
             let request = json!({
                 "protocolVersion": 1,
-                "requestId": format!("t0087-1-{name}"),
+                "requestId": format!("capability-binding-plan-{name}"),
                 "action": "repair",
                 "source": "source.odt",
                 "expectedSourceSha256": source_sha256,
@@ -3405,7 +3405,7 @@ mod tests {
         // honest rejection code and diagnostic changed since, the fail-closed assertion
         // itself is unchanged.
         let root = std::env::temp_dir().join(format!(
-            "odf-rs-adr0044-apply-{}-{}",
+            "odf-rs-apply-missing-part-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -3854,10 +3854,9 @@ mod tests {
         }
     }
 
-    /// ADR-0090 prototype: the live `inspect` capabilities advertise exactly `OdfVersion::ALL`.
+    /// The live `inspect` capabilities advertise exactly `OdfVersion::ALL`.
     #[test]
-    #[allow(non_snake_case)] // pinned by an external grep anchor; not renamed
-    fn adr0090_inspect廣告的odfVersions等於ALL() {
+    fn inspect_advertises_odf_versions_equal_to_all() {
         let (root, source) = fixture_workspace("fixtures/corpus/CORPUS-ODT-MIN.odt");
         let request = simple_action_request("inspect", &sha256_hex(&source));
         let (exit, stdout) = run_protocol(&root, &repository_root(), &serde_json::to_vec(&request).unwrap());
@@ -3869,11 +3868,10 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    /// T-0090-2: the fourth hand-written acceptance point (`parse_odf_version`) accepts exactly
+    /// The fourth hand-written acceptance point (`parse_odf_version`) accepts exactly
     /// `OdfVersion::ALL`; a member it does not map hits its `unreachable!` and aborts.
     #[test]
-    #[allow(non_snake_case)] // pinned by an external grep anchor; not renamed
-    fn adr0090_engine_parse_odf_version受理集合等於ALL() {
+    fn engine_parse_odf_version_accepts_exactly_all() {
         for v in odf_core::ValidationOdfVersion::ALL {
             assert_eq!(parse_odf_version(Some(v.as_str())), Some(*v), "{}", v.as_str());
         }

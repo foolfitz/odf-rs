@@ -91,7 +91,7 @@ class ReferenceScanDomainTests(unittest.TestCase):
 
     def validate(self, name, digest):
         return self.host.invoke({
-            "protocolVersion": 1, "requestId": "adr0059", "action": "validate",
+            "protocolVersion": 1, "requestId": "reference-scan-domain", "action": "validate",
             "source": name, "expectedSourceSha256": digest,
             "options": {"validationProfile": "strict-odf"}})
 
@@ -213,10 +213,9 @@ class ReferenceScanDomainTests(unittest.TestCase):
         """The domain's real boundary is "sniff plus preflight acceptance",
         **narrower than well-formed**.
 
-        An independent review round disproved the draft's claim that this
-        domain is isomorphic to the general well-formedness rule, using
-        five probes that this test reproduces: each of the five classes
-        gets one **dangling `onLoad` reference** (verdict-flipping
+        This domain is not isomorphic to the general well-formedness rule:
+        five probes, reproduced by this test, show that each of the five
+        classes gets one **dangling `onLoad` reference** (verdict-flipping
         severity), and this implementation returns `valid: true` with zero
         diagnostics for every one of them, while the counterpart oracle's
         parser (a reference `ET.fromstring`-based implementation)

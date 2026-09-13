@@ -117,7 +117,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod adr0090_prototype {
+mod odf_version_enum_closure {
     use super::*;
     use std::collections::BTreeSet;
 

@@ -19,10 +19,9 @@ pub const PROTOCOL_VERSION: u64 = 1;
 /// These are three named channels. Each value is carried as a `const` inside the
 /// response schema, so bumping one is necessarily a schema byte change, which rotates
 /// the protocol bundle hash and forces the pinned stamps in
-/// `tests/protocol/contract.json` and `schemas/protocol/v1/surface-classification.json`
-/// to be refreshed. Bump the version whenever there exists any (source document,
-/// request) pair for which the kind's observable boundary mapping differs before and
-/// after a change; bump on any doubt.
+/// `tests/protocol/contract.json` to be refreshed. Bump the version whenever there
+/// exists any (source document, request) pair for which the kind's observable boundary
+/// mapping differs before and after a change; bump on any doubt.
 ///
 /// Version routing was changed to follow odfvalidator, which turns a class of inputs
 /// that used to resolve to `SOURCE_DOCUMENT_INVALID` for all three read-only kinds into
@@ -50,11 +49,6 @@ const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 2] = [
         // this file plus `valid_*_operation_request()`, the capabilities/parse
         // arm/`registered_operation()` in `engine.rs`, `PRODUCTION_OPERATION_ASSETS` in
         // `odf_rs_lab/protocol.py`, and the README.
-        //
-        // A bump to a read contract or to a response-schema `const` also shifts the
-        // per-row constraint fingerprints in
-        // `schemas/protocol/v1/surface-classification.json`; the corresponding test in
-        // `surface.rs` prints the recomputed values so they can be transcribed.
         "schemas/operations/delete_unused_automatic_styles-v9.schema.json",
         env!("ODF_RS_DELETE_UNUSED_AUTOMATIC_STYLES_SCHEMA_SHA256"),
         9,
@@ -1955,21 +1949,19 @@ mod tests {
         }
     }
 
-    /// **Registry invariants over all four sections** — maintenance under `AU-4` for pool
-    /// tickets `T-0087-4`, `T-0089-2`, `T-0089-3`; buys nothing for any acceptance.
+    /// **Registry invariants over all four sections.**
     ///
     /// The registry has no schema of its own, and every consumer selects rows with
     /// `production == Value::Bool(true)` (or `as_bool()`). Three named errors pass that
     /// filter without any test going red:
     ///
-    /// - `T-0087-4`: a `"production": "true"` string row (or a missing key) is simply
-    ///   *not production* to every filter, so the operation silently leaves the test
+    /// - A `"production": "true"` string row (or a missing key) is simply *not
+    ///   production* to every filter, so the operation silently leaves the test
     ///   populations while the protocol still accepts it.
-    /// - `T-0089-2`: two `production: true` rows for one `apply` name (a bump that adds a
-    ///   row and forgets to flip the old one) pass ADR-0089 criterion 4, whose instrument
-    ///   keys by name.
-    /// - `T-0089-3`: a `production: true` row placed in `supersededOperations` or
-    ///   `testOperations` is read by nothing.
+    /// - Two `production: true` rows for one `apply` name (a bump that adds a row and
+    ///   forgets to flip the old one) pass a check that only keys by name.
+    /// - A `production: true` row placed in `supersededOperations` or `testOperations`
+    ///   is read by nothing.
     ///
     /// Rules, checked over `productionOperations`, `repairOperations`,
     /// `supersededOperations` and `testOperations`:
@@ -2157,16 +2149,16 @@ mod tests {
         );
     }
 
-    /// (b) rule 1 — `T-0087-4`: `"production": "true"` (string) or no `production` key.
+    /// (b) rule 1 — `"production": "true"` (string) or no `production` key.
     #[test]
     fn registry_invariants_rule1_production_not_boolean_or_missing() {
-        // The ticket's shape: a string "true" — every `as_bool()` filter treats it as not
+        // This case's shape: a string "true" — every `as_bool()` filter treats it as not
         // production, so the row silently leaves every population.
         let mut mutated = real_registry();
         mutated["productionOperations"][0]["production"] = json!("true");
         assert_exactly_rule(&mutated, "rule 1", "`production` is the string \"true\"");
 
-        // Same ticket, second shape: the key is absent on a live repair row.
+        // Same case, second shape: the key is absent on a live repair row.
         let mut mutated = real_registry();
         let index = first_index_with_production(&mutated, "repairOperations", true);
         mutated["repairOperations"][index]
@@ -2176,10 +2168,10 @@ mod tests {
         assert_exactly_rule(&mutated, "rule 1", "`production` key missing");
     }
 
-    /// (b) rule 2 — `T-0089-2`: one name, two `production: true` rows.
+    /// (b) rule 2 — one name, two `production: true` rows.
     #[test]
     fn registry_invariants_rule2_duplicate_production_true_for_one_name() {
-        // The ticket's shape on the `apply` side: a version bump adds the new row and
+        // This case's shape on the `apply` side: a version bump adds the new row and
         // forgets to flip the old one. Both rows are `true`, both in productionOperations,
         // with distinct versions — only rule 2 is violated.
         let mut mutated = real_registry();
@@ -2197,9 +2189,9 @@ mod tests {
         );
 
         // Same shape on the repair side: a superseded version that stayed inside
-        // `repairOperations` (ADR-0033 §2.1.1 revision 2) is flipped back to `true`
-        // while the current version is still `true`. Still inside `repairOperations`,
-        // so rule 3 is not involved; distinct versions, so rule 4 is not involved.
+        // `repairOperations` is flipped back to `true` while the current version is
+        // still `true`. Still inside `repairOperations`, so rule 3 is not involved;
+        // distinct versions, so rule 4 is not involved.
         let mut mutated = real_registry();
         let live_names: BTreeSet<String> = mutated["repairOperations"]
             .as_array()
@@ -2225,7 +2217,7 @@ mod tests {
         );
     }
 
-    /// (b) rule 3 — `T-0089-3`: `production: true` inside `supersededOperations` or
+    /// (b) rule 3 — `production: true` inside `supersededOperations` or
     /// `testOperations`.
     #[test]
     fn registry_invariants_rule3_superseded_and_test_sections_reject_production_true() {
@@ -2254,12 +2246,12 @@ mod tests {
         );
     }
 
-    /// `T-0089-3`'s literal shape: a superseded old version keeps `production: true`.
-    /// That is a true row in the wrong section *and* two true rows for one name. The
-    /// checker collects both rather than stopping at whichever it meets first, so a
-    /// real-file failure lists everything wrong. Because it depends on two rules, this
-    /// test goes red under a mutation of either rule 2 or rule 3 (see redcase.log); the
-    /// four per-rule tests above each depend on exactly one.
+    /// A superseded old version that keeps `production: true` is a true row in the
+    /// wrong section *and* two true rows for one name. The checker collects both
+    /// rather than stopping at whichever it meets first, so a real-file failure lists
+    /// everything wrong. Because it depends on two rules, this test goes red under a
+    /// mutation of either rule 2 or rule 3; the four per-rule tests above each depend
+    /// on exactly one.
     #[test]
     fn registry_invariants_superseded_row_kept_true_reports_rule2_and_rule3() {
         let mut mutated = real_registry();
@@ -2503,10 +2495,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod adr0090_prototype {
-    // These test names are pinned by an external grep anchor and contain uppercase
-    // ASCII, so they are not renamed.
-    #![allow(non_snake_case)]
+mod odf_version_schema_and_request_parity {
     use super::*;
     use odf_core::ValidationOdfVersion as OdfVersion;
     use serde_json::Value;
@@ -2547,7 +2536,7 @@ mod adr0090_prototype {
         }
     }
     #[test]
-    fn adr0090_兩份protocol_schema的每個版本面等於ALL() {
+    fn both_protocol_schemas_every_version_field_equals_all() {
         let mut found = (0, 0);
         for rel in ["schemas/protocol/v1/request.schema.json", "schemas/protocol/v1/response.schema.json"] {
             let v: Value = serde_json::from_slice(&fs::read(root().join(rel)).unwrap()).unwrap();
@@ -2557,7 +2546,7 @@ mod adr0090_prototype {
         eprintln!("odfVersion enums: {}, odfVersions arrays: {}", found.0, found.1);
     }
     #[test]
-    fn adr0090_schema_lock版本集合等於ALL且每版兩角色() {
+    fn schema_lock_version_set_equals_all_with_both_roles() {
         let lock: Value = serde_json::from_slice(&fs::read(root().join("schemas/schema-lock.json")).unwrap()).unwrap();
         let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
         for a in lock["assets"].as_array().unwrap() {
@@ -2568,7 +2557,7 @@ mod adr0090_prototype {
         assert_eq!(seen, expected);
     }
     #[test]
-    fn adr0090_request驗證的版本受理集合等於ALL() {
+    fn request_validation_accepted_set_equals_all() {
         for v in OdfVersion::ALL { assert!(validate_odf_version(Some(v.as_str())).is_ok(), "{}", v.as_str()); }
         for bad in ["1.0", "1.5", "", "1.4 ", "1"] {
             assert!(validate_odf_version(Some(bad)).is_err(), "{bad:?} must be rejected");
@@ -2578,10 +2567,7 @@ mod adr0090_prototype {
 }
 
 #[cfg(test)]
-mod adr0090_prototype_r3 {
-    // These test names are pinned by an external grep anchor and contain uppercase
-    // ASCII, so they are not renamed.
-    #![allow(non_snake_case)]
+mod odf_1_1_asset_identity {
     use serde_json::Value;
     use sha2::{Digest, Sha256};
     use std::fs;
@@ -2589,11 +2575,10 @@ mod adr0090_prototype_r3 {
 
     fn root() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("../..") }
 
-    /// T-0090-7: the two ODF 1.1 assets are bound by asset id, role, OASIS source URL, landing
-    /// path and bytes (ADR-0090 §0.2 E6/E7). Red at the pinned revision by construction: no 1.1
-    /// asset exists there.
+    /// The two ODF 1.1 assets are bound by asset id, role, OASIS source URL, landing path and
+    /// bytes.
     #[test]
-    fn adr0090_1_1資產之身分來源與位置逐字() {
+    fn odf_1_1_assets_match_locked_source_url_path_and_bytes() {
         const EXPECTED: [(&str, &str, &str, &str, &str); 2] = [
             ("odf-1.1-document-rng", "document",
              "https://docs.oasis-open.org/office/v1.1/OS/OpenDocument-schema-v1.1.rng",

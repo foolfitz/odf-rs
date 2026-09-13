@@ -131,7 +131,7 @@ class ResourceControlPassthroughTests(unittest.TestCase):
     def validate_request(self, source: str, source_sha256: str) -> dict:
         return {
             "protocolVersion": 1,
-            "requestId": "adr0055-validate",
+            "requestId": "resource-control-validate",
             "action": "validate",
             "source": source,
             "expectedSourceSha256": source_sha256,
@@ -141,7 +141,7 @@ class ResourceControlPassthroughTests(unittest.TestCase):
     def repair_request(self, source: str, source_sha256: str) -> dict:
         return {
             "protocolVersion": 1,
-            "requestId": "adr0055-repair",
+            "requestId": "resource-control-repair",
             "action": "repair",
             "source": source,
             "expectedSourceSha256": source_sha256,

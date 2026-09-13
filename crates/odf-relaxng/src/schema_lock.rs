@@ -12,7 +12,7 @@ use std::path::{Component, Path, PathBuf};
 pub const SCHEMA_LOCK_REVISION: &str = "2026-09-02.1";
 /// The SHA-256 of `schemas/schema-lock.json` pinned by this executable.
 pub const SCHEMA_LOCK_SHA256: &str =
-    "ff99441c133d76313ee76af2ac89f837e2a113a92c848d817c487c053f44a5e6";
+    "9f8a02ffb6588543bdca9955029ad50dade1a2ac0e0f5718c48e139c902751e6";
 const RNG_NAMESPACE: &[u8] = b"http://relaxng.org/ns/structure/1.0";
 
 /// A schema asset identity that carries no underlying engine types.
