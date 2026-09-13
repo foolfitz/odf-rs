@@ -1,13 +1,15 @@
-//! ADR-0029：修復操作的 XML 層機制。
+//! XML-layer mechanics for repair operations.
 //!
-//! 與 [`crate::operations`]／[`crate::style_operations`] 的差異只在**契約**，
-//! 不在機制：修復操作額外宣告一個**可量測的度量**（`G-2`），並宣告它重寫
-//! 哪些 part（`G-1` 據此把關）。度量由操作提供、由 engine 量測與比較——
-//! 宣稱不出可量測改善的操作，不得成為修復操作。
+//! The difference from [`crate::operations`] / [`crate::style_operations`]
+//! is purely one of **contract**, not mechanism: a repair operation
+//! additionally declares a **measurable metric** (`G-2`) and declares which
+//! parts it rewrites (`G-1` enforces this). The metric is supplied by the
+//! operation and measured and compared by the engine — an operation that
+//! cannot claim a measurable improvement may not become a repair operation.
 //!
-//! 本模組**不含**任何 production 修復操作。目前唯一的操作是 ADR-0029 §2.6.1
-//! 允許的測試操作，其註冊與否由 `odf-tool` 的 `protocol-test-operation`
-//! feature 決定。
+//! This module contains **no** production repair operations. The only
+//! operation defined here is a test-only operation, whose registration is
+//! gated by the `protocol-test-operation` feature of `odf-tool`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,7 +26,8 @@ const STYLE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
 const TABLE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
 const TEXT_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
 
-/// 度量方向。目前只有遞減；新增方向需於操作 ADR 論證。
+/// Direction of a repair metric. Only `Decreasing` exists today; adding a
+/// new direction requires its own justification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MetricDirection {
@@ -32,8 +35,10 @@ pub enum MetricDirection {
 }
 
 impl MetricDirection {
-    /// `G-2`：嚴格改善。相等即未改善（ADR-0029 §2.3：冪等重跑第二次必然失敗，
-    /// 該碼是收斂迴圈的終止訊號，不是異常）。
+    /// `G-2`: strict improvement. An equal value counts as no improvement.
+    /// Running an idempotent repair a second time is expected to report no
+    /// improvement — that is the termination signal for a convergence loop,
+    /// not an error.
     #[must_use]
     pub const fn improved(self, before: u64, after: u64) -> bool {
         match self {
@@ -48,29 +53,35 @@ pub struct RepairMetric {
     pub name: String,
     pub direction: MetricDirection,
     pub before: u64,
-    /// plan 階段亦量測（ADR-0029 §2.3 `R-10`：plan 預告 delta）。
+    /// Also measured during the `plan` phase, so a plan can preview the
+    /// expected delta before the repair actually runs.
     pub after: u64,
 }
 
-/// 修復操作。
+/// A repair operation.
 ///
-/// `ExperimentalDropUnusedParagraphStyles` 為 ADR-0029 §2.6.1 的**測試操作**：
-/// 只在 test build 註冊、不得出現在 production capabilities、不得作為能力證據。
-/// 修復操作可作用的 automatic style family。
+/// `ExperimentalDropUnusedParagraphStyles` is a **test-only operation**:
+/// registered only in test builds, must never appear in production
+/// capabilities, and must never be used as capability evidence.
+/// Automatic style family that a repair operation can act on.
 ///
-/// ADR-0033：圍欄由「投影是否實際計算該 family 的 computed style」決定——
-/// `projection.rs` 的 `NODE_SPECS`（ADR-0035）對 `text:p`／`text:h` 記
-/// `paragraph`、對 `text:span` 記 `text`。擴充本列舉需新 ADR：**投影涵蓋是
-/// 本圍欄的必要而非充分條件**，表中另有 `table`／`table-cell`／`graphic`
-/// 三個 family 不在此列舉內（ADR-0034 §2.7、§2.7.1 的待答清單）。
+/// The fence is decided by whether the projection actually computes a
+/// computed style for that family — `projection.rs`'s `NODE_SPECS` records
+/// `paragraph` for `text:p` / `text:h` and `text` for `text:span`. Extending
+/// this enum requires its own design review: projection coverage is
+/// **necessary but not sufficient** for this fence — the reference table
+/// also lists `table`, `table-cell`, and `graphic` families that are not in
+/// this enum yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StyleFamily {
     Paragraph,
     Text,
-    /// ADR-0097：`table-cell`。`converge` 受理。**ADR-0098 §2.1／§2.5 (C)：`delete` 亦受理**——
-    /// 三個 public 進入點仍皆經 `check_delete_preconditions()` 之同一 `match`（窮盡、三臂明文），
-    /// 判定、掃描、前置與後置條件對本 family 零改動（ADR-0098 §2.2–§2.4）。
+    /// `table-cell`. Accepted by `converge`, and also accepted by `delete` —
+    /// all three public entry points still go through the same exhaustive,
+    /// three-armed `match` in `check_delete_preconditions()`; the
+    /// classification, scanning, precondition, and postcondition logic is
+    /// unchanged for this family.
     TableCell,
 }
 
@@ -84,23 +95,25 @@ impl StyleFamily {
         }
     }
 
-    /// 承載該 family 引用的（元素 QName, 屬性 QName）對——**即投影實際讀取
-    /// 樣式引用的載體**（`projection.rs` 的 `NODE_SPECS`）。ADR-0032 §2.4 第 7 款
-    /// 以此定義「投影看得見的引用」。
+    /// The (element QName, attribute QName) pairs that carry a reference for
+    /// this family — the carriers the projection actually reads style
+    /// references from (`projection.rs`'s `NODE_SPECS`). This is how "a
+    /// reference the projection can see" is defined.
     ///
-    /// ADR-0097 §2.2：回傳值是 QName 的平坦序列，每相鄰兩項依序為同一載體的
-    /// 元素與屬性；每一個呼叫點都必須以同一對的兩半判定，不得形成交叉乘積。
-    /// 這是逐呼叫點成立的性質，不是一個計數。角色上有三個
-    /// （`visible_users()`、第 7 款的可見引用判定、`Q-4`／`Q-5` 的可改寫位置
-    /// 集合），**站點數不等於角色數**：本註解原寫「三個使用點」，而 ADR-0034
-    /// 落稿當時（`148fd7c`）站點已是四個、2026-08-28 是五個。
-    /// 站點清單以 `grep -n '\.carriers()' crates/odf-core/src/repair.rs` 導出，
-    /// 或見 `probes/2026-08-28i-carriers-reachability/`。
+    /// The return value is a flat sequence of QNames, where each adjacent
+    /// pair is, in order, the element and the attribute of the same
+    /// carrier. Every call site must match on both halves of the same pair
+    /// together and must never form a cross product between pairs. This is
+    /// a property that must hold at each call site individually, not a
+    /// count of call sites — the number of call sites that rely on
+    /// `carriers()` (`visible_users()`, the visible-reference test, and the
+    /// rewritable-position sets used elsewhere) has grown over time and
+    /// should not be assumed fixed. Call sites can be enumerated with
+    /// `grep -n '\.carriers()' crates/odf-core/src/repair.rs`.
     ///
-    /// `table-cell` 的載體屬性是 `table:style-name`，故擴到該 family 必須
-    /// **全部呼叫點**一併 `(namespace, local)` 化——見 ADR-0034 §2.7.1 第 4 項
-    /// 及其 2026-08-28 補記，以及裁決 `AA-4`
-    /// （`reviews/verdicts/_root/2026-08-28-fable-verdict-g2-precondition-disposition.md`）。
+    /// The carrier attribute for `table-cell` is `table:style-name`, so
+    /// extending to that family requires every call site to be updated to
+    /// match on `(namespace, local)` together.
     const fn carriers(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Self::Paragraph => &[
@@ -121,29 +134,35 @@ impl StyleFamily {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum RepairOperation {
-    /// ADR-0030／ADR-0033：刪除 `content.xml` 中未被引用的 automatic style。
-    /// v2 起 family 由請求指定（`paragraph` 或 `text`）。
+    /// Deletes automatic styles in `content.xml` that have no reference.
+    /// From v2 on, the family is specified by the request (`paragraph` or
+    /// `text`).
     DeleteUnusedAutomaticStyles { style_family: StyleFamily },
-    /// ADR-0032：把重複 automatic style 群的使用者收斂到單一 canonical 樣式。
-    /// **不刪除任何定義**（那是 `DeleteUnusedAutomaticStyles`）。
+    /// Converges the users of a group of fully duplicate automatic styles
+    /// onto a single canonical style. **Does not delete any definitions**
+    /// (that is `DeleteUnusedAutomaticStyles`'s job).
     ConvergeDuplicateAutomaticStyles { style_family: StyleFamily },
-    /// ADR-0074：刪除 `styles.xml` 的 `office:styles` 直下、命中轉檔指紋**且**
-    /// 全封裝零引用的具名樣式。第一個作用於**具名樣式**、也是第一個作用於
-    /// **`styles.xml`** 的修復操作。
+    /// Deletes named styles that sit directly under `office:styles` in
+    /// `styles.xml`, match the converted-document fingerprint, **and** have
+    /// zero references anywhere in the package. The first repair operation
+    /// to act on **named styles**, and the first to act on **`styles.xml`**.
     DeleteUnusedConvertedNamedStyles,
     ExperimentalDropUnusedParagraphStyles {
-        /// 測試用：額外重寫一個**未宣告**的 part，以行使 `G-1`。
-        /// production 修復操作不得有此類參數。
+        /// Test-only: additionally rewrites an **undeclared** part, to
+        /// exercise `G-1`. A production repair operation must never have a
+        /// parameter like this.
         sabotage_part: Option<String>,
     },
-    /// ADR-0079：把 `styles.xml` 的 `office:styles` 直下、命中轉檔指紋
-    /// **且至少一處引用**的具名樣式改名，並改寫其全部引用。第四個 production
-    /// 修復操作，也是第一個**動引用不動定義數**的操作（`delete` 系刪定義，
-    /// 本操作只換名字）。
+    /// Renames named styles that sit directly under `office:styles` in
+    /// `styles.xml`, match the converted-document fingerprint, **and have
+    /// at least one reference**, and rewrites all of their references. The
+    /// fourth production repair operation, and the first that **changes
+    /// references without changing the number of definitions** (the
+    /// `delete` operations delete definitions; this operation only renames).
     ///
-    /// 由 `experimental_rename_converted_named_styles` v0（`ADR-0029` §2.6.1 的
-    /// `testBuildOnly` 原型）就地轉為 production；該原型的實跑紀錄見
-    /// `probes/2026-08-29k-g7-prototype/`，依裁決 `AI-12`(a) **不得作為能力證據**。
+    /// Promoted in place to production from an earlier test-build-only
+    /// prototype; that prototype's runs must not be used as capability
+    /// evidence.
     RenameConvertedNamedStyles,
 }
 
@@ -166,74 +185,113 @@ impl RepairOperation {
     #[must_use]
     pub const fn version(&self) -> u64 {
         match self {
-            // ADR-0070 §4：`automatic_style_ledger()` 擴域使 `P-3` 對「同
-            // `(family, name)` 鍵跨容器出現」的文件由偽陽性拒絕轉為受理
-            // ⇒ **接受面擴張** ⇒ 升 v3。見證：跨容器未引用構造。
-            // ADR-0075：family 判準改繫於 `office:body` 直接子節點 ⇒ decoy
-            // `office:text` 的 spreadsheet 由受理轉拒 ⇒ **接受面收縮** ⇒ 升 v4。
-            // ADR-0082 §2.3：分類表補成 part 對稱使投影閘門放行 39 份文件
-            // ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` 轉為 `success`／
-            // `REPAIR_METRIC_NOT_IMPROVED` ⇒ **接受面擴張** ⇒ 升 v5。
-            // 見證：母體 3,211 份實測 39 筆翻動（兩個 family 各 39）。
-            // ADR-0083 §2.4：分類表補至 172 列（§2.2 的 74 列 ＋ §2.3 的 12 列）
-            // 使投影閘門再放行 328 份文件 ⇒ **接受面擴張** ⇒ 升 v6。
-            // ADR-0089 §2.3：header 分類新增 `DEFLATE_LEVEL_HINT_NORMALIZATION`
-            // 使一批先前於 commit 被 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` 拒絕的
-            // 來源轉為受理 ⇒ **接受面擴張** ⇒ 升 v7。
-            // ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被
-            // `SOURCE_DOCUMENT_INVALID` 拒絕的來源轉為受理 ⇒ **接受面擴張** ⇒ 升 v8。
-            // ADR-0098 §2.5：受理 `table-cell` family ⇒ 接受面擴張 ⇒ 升 v9。
+            // v3: widening the domain of `automatic_style_ledger()` turned
+            // documents where the same `(family, name)` key appears in more
+            // than one container from falsely rejected into accepted —
+            // expanding the acceptance surface. Witness: a cross-container
+            // unreferenced-style construction.
+            // v4: the family test now keys off direct children of
+            // `office:body`, so a decoy `office:text` on a spreadsheet is
+            // rejected instead of accepted — narrowing the acceptance
+            // surface.
+            // v5: completing the classification table symmetrically across
+            // parts let the projection gate admit 39 previously-rejected
+            // documents, turning `REPAIR_POSTCONDITION_PROJECTION_FAILED`
+            // into `success` / `REPAIR_METRIC_NOT_IMPROVED` — expanding the
+            // acceptance surface. Measured on a 3,211-document population:
+            // 39 documents flipped (across both families).
+            // v6: extending the classification table to 172 rows let the
+            // projection gate admit another 328 documents — expanding the
+            // acceptance surface.
+            // v7: classifying `DEFLATE_LEVEL_HINT_NORMALIZATION` as a known
+            // header variation turned a batch of sources that used to be
+            // rejected by `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into
+            // accepted ones — expanding the acceptance surface.
+            // v8: routing version detection through odfvalidator's rules
+            // turned a class of sources that used to be rejected as
+            // `SOURCE_DOCUMENT_INVALID` into accepted ones — expanding the
+            // acceptance surface.
+            // v9: accepting the `table-cell` family expands the acceptance
+            // surface.
             Self::DeleteUnusedAutomaticStyles { .. } => 9,
-            // ADR-0064 §3.4：指紋定義改變 ⇒ 升 v2。
-            // ADR-0066 §3.4：第 9 款閘門使**已被接受的輸入**（`K3-MIXED`）
-            // 轉為拒絕 ⇒ 升 v3。**這一處與
-            // `schemas/operations/registry.json` 必須一致**——它是回應中
-            // `operations[].operationVersion` 的來源，兩者分岔會讓
-            // 「請求 v3、回應 v2」這種契約不一致悄悄出貨。
-            // 由 `repair操作版本與registry一致` 釘住。
-            // ADR-0068 §3.3：第 10 款。**接受面是否真的收縮未經 ADR-0067 §2.5
-            // 的三件舉證**，依其 §2.5 末句「存疑即升版」升 v4——
-            // 多升是有界行政成本，漏升是已出貨的契約缺陷。
-            // ADR-0070 §3：`automatic_style_ledger()` 擴域使巢狀於第二個以後
-            // 容器定義子樹內的載體（引用名在 rename map 內）由 `success` 轉拒
-            // ⇒ **接受面收縮** ⇒ 升 v5。見證：封存量測的 `N1`／`N4`。
-            // ADR-0075：同上 ⇒ 升 v6。
-            // ADR-0082 §2.3：同上，且另有第二條機理——補入 content 側的 5 列
-            // `KnownUnread` 使第 9 款閘門的域自 35 列增為 40 列（皆無 family
-            // 標註故一律 fail-closed 計入）⇒ 閘門變嚴。母體實測翻動 39 筆
-            // （兩個 family 各 39），全部出自投影放行那一側；閘門變嚴那一側
-            // 在本語料上 0 筆，但其存在由 `gate_positions()` 的域直接可讀 ⇒ 升 v7。
-            // ADR-0083 §2.4：同上兩條機理各再一次——投影閘門放行 328 份，
-            // 第 9 款閘門的域自 40 列增為 63 列 ⇒ 升 v8。
-            // ADR-0089 §2.3：同 `DeleteUnusedAutomaticStyles` 的 header 分類放寬
-            // ⇒ 接受面擴張 ⇒ 升 v9。
-            // ADR-0090 §2.5：同上的版本路由改依 odfvalidator ⇒ 接受面擴張 ⇒ 升 v10。
-            // ADR-0091 §2.7：第 9 款閘門母域退出兩個位置 ⇒ 接受面擴張 ⇒ 升 v11。
-            // ADR-0097 §2.5：受理 `table-cell` family ⇒ 接受面擴張 ⇒ 升 v12。
+            // v2: the fingerprint definition changed.
+            // v3: a new gate clause turns a previously accepted mixed-content
+            // input into a rejection. **This value must stay in sync with
+            // `schemas/operations/registry.json`**, which is the source of
+            // `operations[].operationVersion` in responses — letting the two
+            // drift apart would silently ship a contract mismatch such as
+            // "request v3, response v2". A dedicated consistency test pins
+            // this.
+            // v4: a gate clause whose acceptance-narrowing effect had not yet
+            // been demonstrated on real evidence is bumped anyway, on the
+            // principle that when in doubt you bump the version — bumping
+            // unnecessarily costs a bounded amount of administrative
+            // overhead, while failing to bump ships a contract defect.
+            // v5: widening the domain of `automatic_style_ledger()` turns a
+            // carrier nested inside the definition subtree of a second (or
+            // later) container, whose reference name is in the rename map,
+            // from `success` into a rejection — narrowing the acceptance
+            // surface. Witness: archived measurements of two such
+            // constructions.
+            // v6: same change as v5, applied again after the family test was
+            // revised.
+            // v7: completing the classification table has two effects here:
+            // it lets the projection gate admit more documents (as above),
+            // and it also grows the domain of the gate clause itself from 35
+            // to 40 rows (all of them fail-closed for lack of a family
+            // annotation), making the gate stricter. On the measured
+            // population all 39 flips came from the more permissive
+            // projection side; the stricter-gate side flipped zero documents
+            // in this corpus, but its effect is directly visible in the
+            // gate's own domain, so the version is bumped anyway.
+            // v8: both of the v7 mechanisms recur after the classification
+            // table is extended again — the projection gate admits 328 more
+            // documents, and the gate clause's domain grows from 40 to 63
+            // rows.
+            // v9: same header-classification relaxation as
+            // `DeleteUnusedAutomaticStyles` — expanding the acceptance
+            // surface.
+            // v10: same version-routing change as above — expanding the
+            // acceptance surface.
+            // v11: the gate clause's parent domain drops two positions —
+            // expanding the acceptance surface.
+            // v12: accepting the `table-cell` family — expanding the
+            // acceptance surface.
             Self::ConvergeDuplicateAutomaticStyles { .. } => 12,
-            // ADR-0074：首版 v1。**與 `schemas/operations/registry.json` 必須一致**
-            // （同 `ConvergeDuplicateAutomaticStyles` 的註記：那裡是回應中
-            // `operations[].operationVersion` 的來源，兩者分岔會讓
-            // 「請求 v1、回應 v0」這種契約不一致悄悄出貨）。
-            // ADR-0074 §2.5（2026-08-27，依 ADR-0067 §2.2）：ADR-0076 把 XML part
-            // 分類自 byte sniff 改為 manifest 宣告的 media type（規則 `R`）
-            // ⇒ 語料成員改變 ⇒ **接受面改變** ⇒ 升 v2。構造見證：manifest 宣告為
-            // `text/xml`、第一個 `<` 落在第 65 byte 的 part，其中住著唯一引用——
-            // v1 看不到它而刪掉一個**確實被引用**的樣式，v2 看得到而不刪。
-            // 留底於 `probes/2026-08-27-adr-0074-version-witness/`。
-            // ADR-0089 §2.3：同上的 header 分類放寬 ⇒ 接受面擴張 ⇒ 升 v3。
-            // ADR-0090 §2.5：同上的版本路由改依 odfvalidator ⇒ 接受面擴張 ⇒ 升 v4。
+            // v1: first version. **This value must stay in sync with
+            // `schemas/operations/registry.json`** (same note as for
+            // `ConvergeDuplicateAutomaticStyles`: that file is the source of
+            // `operations[].operationVersion` in responses, and letting the
+            // two drift would silently ship a contract mismatch such as
+            // "request v1, response v0").
+            // v2: reclassifying XML parts by their manifest-declared media
+            // type instead of sniffing bytes changes which documents make up
+            // the corpus — changing the acceptance surface. Witness: a
+            // constructed part declared as `text/xml` in the manifest whose
+            // first `<` lands at byte 65, containing the only reference to a
+            // style; v1 cannot see that reference and deletes a style that
+            // is genuinely referenced, while v2 can see it and keeps the
+            // style.
+            // v3: same header-classification relaxation as above —
+            // expanding the acceptance surface.
+            // v4: same version-routing change as above — expanding the
+            // acceptance surface.
             Self::DeleteUnusedConvertedNamedStyles => 4,
             Self::ExperimentalDropUnusedParagraphStyles { .. } => 0,
-            // ADR-0079 §2.6：首版 v1。**與 `schemas/operations/registry.json`
-            // 必須一致**（同 `ConvergeDuplicateAutomaticStyles` 的註記）。
-            // ADR-0083 §2.4：分類表補至 172 列使 `rewrite_renamed_part()` 的改寫域
-            // 自 80 個三元組增為 126 ⇒ 同一份輸入、兩側請求逐 byte 相同、
-            // `plan` 兩側皆 success，而**發布的 artifact bytes 相異**（補列前該引用
-            // 留成懸空，補列後被改寫）⇒ 升 v2。見證：
-            // `probes/2026-08-31f-adr-0083-directed-construction/rename-artifact-diff.json`。
-            // ADR-0089 §2.3：同上的 header 分類放寬 ⇒ 接受面擴張 ⇒ 升 v3。
-            // ADR-0090 §2.5：同上的版本路由改依 odfvalidator ⇒ 接受面擴張 ⇒ 升 v4。
+            // v1: first version. **This value must stay in sync with
+            // `schemas/operations/registry.json`** (same note as for
+            // `ConvergeDuplicateAutomaticStyles`).
+            // v2: extending the classification table to 172 rows grows the
+            // rewrite domain of `rewrite_renamed_part()` from 80 triples to
+            // 126 — for the same input, with both sides of the request
+            // identical byte-for-byte and `plan` succeeding on both sides,
+            // the *published artifact bytes differ* (before the extension
+            // the reference in question was left dangling; after, it gets
+            // rewritten).
+            // v3: same header-classification relaxation as above —
+            // expanding the acceptance surface.
+            // v4: same version-routing change as above — expanding the
+            // acceptance surface.
             Self::RenameConvertedNamedStyles => 4,
         }
     }
@@ -260,32 +318,37 @@ impl RepairOperation {
         }
     }
 
-    /// 本操作**宣告**重寫的 part 集合；`G-1` 對其餘 part 逐 byte 把關。
+    /// The set of parts this operation **declares** it rewrites; `G-1`
+    /// enforces byte-for-byte preservation of every other part.
     #[must_use]
     pub fn declared_parts(&self) -> Vec<String> {
         match self {
             Self::DeleteUnusedAutomaticStyles { .. } => vec!["content.xml".to_owned()],
             Self::ConvergeDuplicateAutomaticStyles { .. } => vec!["content.xml".to_owned()],
-            // ADR-0074：**唯一宣告 `styles.xml` 的操作**。`content.xml` 逐 byte
-            // 未動由 `G-1` 把關——它是本操作特有的可錯之處，既有操作都只動
-            // `content.xml`，故「宣告了哪個 part」在此首次成為會出錯的東西。
+            // The **only operation that declares `styles.xml`**.
+            // `content.xml` being left byte-for-byte untouched is enforced
+            // by `G-1` — this is the one place where "which part did it
+            // declare" first becomes something that can be wrong, since
+            // every other operation only ever touches `content.xml`.
             Self::DeleteUnusedConvertedNamedStyles => vec!["styles.xml".to_owned()],
             Self::ExperimentalDropUnusedParagraphStyles { .. } => vec!["content.xml".to_owned()],
-            // **第一個宣告兩個 part 的操作**：宣告在 `styles.xml`、引用在
-            // `content.xml`，(a)(b) 與 (c) 因此分屬兩棵樹。
+            // **The first operation to declare two parts**: it declares
+            // styles in `styles.xml` and references in `content.xml`, so
+            // (a), (b), and (c) belong to two different trees.
             Self::RenameConvertedNamedStyles => {
                 vec!["styles.xml".to_owned(), "content.xml".to_owned()]
             }
         }
     }
 
-    /// 本操作是否需要**全封裝**的引用語料（`content.xml`／`styles.xml` 之外的
-    /// 每一個 well-formed XML entry）。
+    /// Whether this operation needs a **whole-package** reference corpus
+    /// (every well-formed XML entry in the package, not just
+    /// `content.xml` / `styles.xml`).
     ///
-    /// ADR-0074 §2.3 把引用掃描域定為整個封裝；既有兩個操作只看 `content.xml`，
-    /// 故此旗標存在是為了**不讓它們付這個代價**——收集全部 entry 對 10,000 個
-    /// entry 的封裝不是免費的（`validation.rs::reference_scan_entries` 記過那個
-    /// O(N²) 的坑）。
+    /// The other two operations only ever look at `content.xml`, so this
+    /// flag exists purely so they don't have to pay that cost — collecting
+    /// every entry is not free for a package with 10,000 entries (an O(N²)
+    /// pitfall that has bitten the reference-scan code before).
     #[must_use]
     pub const fn needs_reference_corpus(&self) -> bool {
         matches!(
@@ -296,21 +359,22 @@ impl RepairOperation {
     }
 }
 
-/// 一次修復執行的結果。
+/// The result of running one repair operation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepairExecution {
-    /// 實際重寫的 part（可能包含**未宣告**者——`G-1` 正是要抓這種）。
+    /// The parts actually rewritten (this can include **undeclared** ones —
+    /// which is exactly what `G-1` is there to catch).
     pub rewritten: Vec<(String, Vec<u8>)>,
     pub declared_parts: Vec<String>,
     pub metric: RepairMetric,
-    /// `ADR-0079` §2.5 後置條件 3：改名操作的（舊名 → 新名）對，以宣告站點鍵標識。
+    /// The rename operation's (old name -> new name) pairs, keyed by
+    /// declaration-site key.
     ///
-    /// **其餘操作恆為空。** owner 於 2026-08-29 課此條件時，本結構沒有承載它的位置
-    /// ——檢核點二的實作即該缺口的關閉。
+    /// **Always empty for every other operation.**
     pub renamed: Vec<RenamedStyle>,
 }
 
-/// 一次改名的紀錄。`site` 是 `ADR-0079` §2.1 的宣告站點鍵。
+/// Record of one rename. `site` is the declaration-site key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenamedStyle {
     pub site: String,
@@ -322,7 +386,7 @@ fn repair_error(code: &str) -> PackageError {
     PackageError::new(Diagnostic::error(code))
 }
 
-/// ADR-0027：`diagnostics[].cause` 要帶得出**具體邊界**。
+/// `diagnostics[].cause` must carry the **specific boundary** that failed.
 fn repair_error_with_detail(code: &str, detail: impl Into<String>) -> PackageError {
     PackageError::new(Diagnostic::error(code).detail(detail.into()))
 }
@@ -358,8 +422,8 @@ fn attribute<'a>(xot: &'a Xot, node: Node, namespace: &str, local: &str) -> Opti
     })
 }
 
-/// `office:automatic-styles` 直下、family=paragraph、且無 `text:p`／`text:h`
-/// 使用者的 `style:style` 節點。
+/// `style:style` nodes directly under `office:automatic-styles` with
+/// family=paragraph that have no `text:p` / `text:h` users.
 fn unused_paragraph_styles(xot: &Xot, document: Node) -> Vec<Node> {
     let mut used: BTreeSet<&str> = BTreeSet::new();
     for node in xot.descendants(document) {
@@ -388,14 +452,17 @@ fn unused_paragraph_styles(xot: &Xot, document: Node) -> Vec<Node> {
         .collect()
 }
 
-/// ADR-0030 §2.2：保守引用掃描。
+/// Conservative reference scan.
 ///
-/// `content.xml` 中**任何元素的任何屬性**，其值**以空白切分後的任一 token**
-/// 等於某樣式名，即視為對該樣式的引用（`style:style` 自身的 `style:name` 除外）。
+/// Any attribute on any element in `content.xml` whose value, once split on
+/// whitespace, has any token equal to a style name counts as a reference to
+/// that style (except a `style:style` element's own `style:name`).
 ///
-/// token 化（§2.2.1）是為了清單型引用屬性——ODF 的 `styleNameRefs` 是
-/// `rng:list`，`text:class-names="Standard P42"` 的整值不等於 `P42`。
-/// token 化嚴格更保守：整值相等是單 token 的特例。
+/// Tokenizing matters for list-valued reference attributes — ODF's
+/// `styleNameRefs` is an `rng:list`, so the whole value of
+/// `text:class-names="Standard P42"` is not equal to `P42`. Tokenizing is
+/// strictly more conservative: whole-value equality is just the special
+/// case of a single token.
 fn referenced_tokens<'a>(xot: &'a Xot, document: Node) -> BTreeSet<&'a str> {
     let mut referenced: BTreeSet<&str> = BTreeSet::new();
     for node in xot.descendants(document) {
@@ -404,7 +471,7 @@ fn referenced_tokens<'a>(xot: &'a Xot, document: Node) -> BTreeSet<&'a str> {
             if is_style {
                 let (local, namespace) = xot.name_ns_str(name);
                 if local == "name" && namespace == STYLE_NAMESPACE {
-                    continue; // 樣式自身的宣告，不是引用
+                    continue; // the style's own declaration, not a reference
                 }
             }
             for token in value.split_whitespace() {
@@ -415,35 +482,45 @@ fn referenced_tokens<'a>(xot: &'a Xot, document: Node) -> BTreeSet<&'a str> {
     referenced
 }
 
-/// ADR-0074 §2.2 的 `documentFamily: text` 圍欄，對**來源**核對。
+/// The `documentFamily: text` fence, checked against the **source**
+/// document.
 ///
-/// `A4`（2026-08-26 覆核）：registry 釘的是 request 的常數，不是來源的性質。
-/// 只信 request 等於讓呼叫端自行宣告受理面。判準與既有 `delete` 同式：
-/// `content.xml` 內須有 `office:text`。
+/// The registry pins a constant on the request, not a property of the
+/// source. Trusting the request alone would let the caller declare its own
+/// acceptance surface, so the source itself must also be checked, using the
+/// same criterion as the existing `delete` operations: `content.xml` must
+/// contain `office:text`.
 fn check_text_document_family(content_xml: &[u8], control: &ExecutionControl) -> Result<()> {
     let (xot, document) = parse(content_xml, control)?;
     check_text_body(&xot, document)
 }
 
-/// **ADR-0076 §2.3**：文件 family 的判準——**位置、基數、完整的 family 集合**。
+/// The document-family test: **position, cardinality, and a complete set of
+/// family names**.
 ///
-/// 三條同時成立才受理：
-/// 1. 根元素是 `office:document-content`；
-/// 2. 其**直接子元素**中恰有一個 `office:body`；
-/// 3. 該 body 的直接子元素中**恰有一個** family 元素，且為 `office:text`。
+/// All three conditions must hold for a document to be accepted:
+/// 1. The root element is `office:document-content`.
+/// 2. It has exactly one `office:body` among its **direct children**.
+/// 3. That body has **exactly one** family element among its direct
+///    children, and it is `office:text`.
 ///
-/// **三處站點共用本函式**（`check_text_document_family()`、
-/// `check_delete_preconditions()`、`check_converge_preconditions()`）——手抄正是
-/// 同一缺陷曾同時存在於三處的原因。
+/// **This function is shared by three call sites**
+/// (`check_text_document_family()`, `check_delete_preconditions()`,
+/// `check_converge_preconditions()`) — having it copy-pasted three times is
+/// exactly how the same bug used to exist in all three places at once.
 ///
-/// **前一版的三個錯，逐一記於此**（第四輪覆核，兩位並行各自查得，入帳方複驗成立）：
-/// - 以 `descendants` 取 body ⇒ **外來根元素**與**巢狀於外來包裝層的 body** 皆放行。
-///   前一版註解宣稱「document element 之下可能還有包裝層」——**該理由是起草方所編**；
-///   repo 內 ODF 1.2／1.3／1.4 的 schema 皆為 `office:document-content` 直接引用
-///   `office-body`。
-/// - `FAMILIES` 只列四個，漏 `chart`／`image`／`database` ⇒
-///   `<office:chart/><office:text/>` 被算成「恰有一個」而放行。
-///   **清單不全使基數判定本身失效。**
+/// An earlier version had three bugs, recorded here so they are not
+/// reintroduced:
+/// - It found the body with `descendants`, which accepts both a **foreign
+///   root element** and a **body nested inside a foreign wrapper layer**.
+///   The earlier comment justified this by claiming "there might be a
+///   wrapper layer below the document element" — that justification does
+///   not hold: in every ODF 1.2/1.3/1.4 schema, `office:document-content`
+///   refers directly to `office-body`, with nothing in between.
+/// - The family list covered only four families and was missing `chart`,
+///   `image`, and `database`, so `<office:chart/><office:text/>` was
+///   miscounted as "exactly one" and accepted. **An incomplete list breaks
+///   the cardinality check itself.**
 const DOCUMENT_FAMILIES: [&str; 7] = [
     "text",
     "spreadsheet",
@@ -455,7 +532,8 @@ const DOCUMENT_FAMILIES: [&str; 7] = [
 ];
 
 fn check_text_body(xot: &Xot, document: Node) -> Result<()> {
-    // (1) 根元素。`document` 是 document node，其唯一 element child 是根。
+    // (1) The root element. `document` is the document node; its only
+    // element child is the root.
     let root = xot
         .children(document)
         .find(|node| xot.element(*node).is_some())
@@ -469,7 +547,8 @@ fn check_text_body(xot: &Xot, document: Node) -> Result<()> {
         ));
     }
 
-    // (2) 根的**直接**子元素中恰有一個 `office:body`。
+    // (2) The root has exactly one `office:body` among its **direct**
+    // children.
     let bodies: Vec<Node> = xot
         .children(root)
         .filter(|node| is_element(xot, *node, OFFICE_NAMESPACE, "body"))
@@ -484,7 +563,8 @@ fn check_text_body(xot: &Xot, document: Node) -> Result<()> {
         ));
     };
 
-    // (3) body 的直接子元素中恰有一個 family 元素，且為 `office:text`。
+    // (3) The body has exactly one family element among its direct
+    // children, and it is `office:text`.
     let families: Vec<&str> = xot
         .children(body)
         .filter_map(|child| {
@@ -514,25 +594,30 @@ fn check_text_body(xot: &Xot, document: Node) -> Result<()> {
     }
 }
 
-/// ADR-0074 §2.2：側邊欄可見的轉檔殘留指紋。
+/// Sidebar-visible fingerprints left behind by a document-conversion tool.
 ///
-/// **只有三條。** 另外四條（`LFO<n>`／`TableCell<n>`／`TableRow<n>`／
-/// `TableColumn<n>`）實測全數落在 `office:automatic-styles`，側邊欄不可見，
-/// 不服務本操作的目標；它們屬 `G2`／`G3` 的領域，各需自己的 ADR。
+/// **Only three patterns are covered here.** Four other patterns
+/// (`LFO<n>`, `TableCell<n>`, `TableRow<n>`, `TableColumn<n>`) were found,
+/// in practice, to land exclusively in `office:automatic-styles`, which is
+/// not visible in the sidebar and so is out of scope for this operation;
+/// covering them is a separate, later piece of work.
 fn matches_converted_fingerprint(name: &str) -> bool {
     name.starts_with("WW_")
         || name.starts_with("WW8Num")
         || name == "List_20_Paragraph"
 }
 
-/// `office:styles` 直下、命中指紋的具名樣式。
+/// Named styles that sit directly under `office:styles` and match the
+/// fingerprint.
 ///
-/// **元素域是 `style:style` 與 `text:list-style`**——兩者都在側邊欄可見
-/// （後者在「清單樣式」頁）。實測該 corpus 的 `WW8Num` 兩種元素都有：
-/// `style:style` 與 `text:list-style` 各佔一部分。
+/// **The element domain is `style:style` and `text:list-style`** — both are
+/// visible in the sidebar (the latter on the "List Styles" page). In
+/// practice, `WW8Num`-fingerprinted styles show up as both element kinds,
+/// split across the corpus.
 ///
-/// **只取直下子節點**，不遞迴：巢狀於某個定義子樹內的 `style:style` 不是
-/// 側邊欄條目，刪它是另一件事。
+/// **Only direct children are considered, not a recursive search**: a
+/// `style:style` nested inside some other style's definition subtree is not
+/// a sidebar entry, and deleting it is a different concern.
 fn converted_named_style_candidates(xot: &Xot, styles_document: Node) -> Vec<(Node, String)> {
     let Some(container) = xot
         .descendants(styles_document)
@@ -553,16 +638,20 @@ fn converted_named_style_candidates(xot: &Xot, styles_document: Node) -> Vec<(No
         .collect()
 }
 
-/// ADR-0074 §2.3：保守引用掃描，跨**一份**已解析文件。
+/// Conservative reference scan across **one** already-parsed document.
 ///
-/// 沿用 ADR-0030 §2.2／§2.2.1 的規則——任何元素的任何屬性，其值以空白切分後
-/// 的任一 token 即算引用——但排除集合改為**呼叫端指定的節點**，因為本操作的
-/// 候選可能是 `text:list-style` 而非 `style:style`，原函式的排除條件
-/// （`style:style` 自身的 `style:name`）涵蓋不到它們。
+/// Uses the same rule as elsewhere in this module — any attribute on any
+/// element, split on whitespace, and any resulting token counts as a
+/// reference — but the exclusion set is now **caller-supplied nodes**,
+/// because a candidate here may be a `text:list-style` rather than a
+/// `style:style`, and the exclusion this module uses elsewhere (a
+/// `style:style` element's own `style:name`) does not cover that case.
 ///
-/// **刻意不採較窄的 local-name 規則**（屬性 local name 以 `style-name` 結尾）：
-/// 那條規則的引用集合較小 ⇒ 可能漏算 ⇒ **刪到在用的樣式**。保守掃描至多少刪。
-/// 兩者在該 corpus 上差 978 個名字（ADR-0074 §1.2 更正段）。
+/// **Deliberately does not use the narrower rule of matching attributes
+/// whose local name ends in `style-name`**: that narrower rule finds fewer
+/// references, which risks under-counting and deleting a style that is
+/// still in use. The conservative scan can only delete too little, never
+/// too much. On this corpus the two rules differ by 978 style names.
 fn conservative_tokens(xot: &Xot, document: Node, exclude_declarations: &[Node]) -> BTreeSet<String> {
     let mut referenced: BTreeSet<String> = BTreeSet::new();
     for node in xot.descendants(document) {
@@ -571,7 +660,7 @@ fn conservative_tokens(xot: &Xot, document: Node, exclude_declarations: &[Node])
             if excluded_node {
                 let (local, namespace) = xot.name_ns_str(name);
                 if local == "name" && namespace == STYLE_NAMESPACE {
-                    continue; // 候選自身的宣告，不是引用
+                    continue; // the candidate's own declaration, not a reference
                 }
             }
             for token in value.split_whitespace() {
@@ -582,21 +671,32 @@ fn conservative_tokens(xot: &Xot, document: Node, exclude_declarations: &[Node])
     referenced
 }
 
-/// `D-3` 的 parse 臂：**資源／控制類原樣放行，其餘改標為 `REPAIR_XML_PART_UNREADABLE`**。
+/// Handles a parse failure for a part declared as XML: **resource and
+/// control conditions pass through unchanged; everything else is
+/// relabeled as `REPAIR_XML_PART_UNREADABLE`**.
 ///
-/// **裁決 `F-2`。** 舊版對 `parse()` 流出的**每一個**錯誤一律改標，於是：
+/// An earlier version relabeled **every** error coming out of `parse()`,
+/// which caused two problems:
 ///
-/// - 深巢狀的 `XML_LIMIT_DEPTH` 在 `content.xml` 得 4／`resource`、
-///   在宣告 XML 的 extra part 得 5／`operation`——`ADR-0055` §3.2.1 稱這種
-///   跨階段不一致「任何讀者都無法辯護」，而它在此原樣重現；
-/// - `preflight` **內部**那次 `control.check()` 的 `DEADLINE_EXCEEDED` 被蓋成
-///   「the parser rejected it」——**那是假句**，parser 沒有拒絕文件，是預算耗盡；
-///   同一份文件換個預算即改判，且 `CANCELLED` 的 `retryable: true` 會被翻成 `false`。
-///   迴圈**頂端**那次 check 則一直是直通的——同一個旗標依時點得到不同公開碼。
+/// - The same deep-nesting error (`XML_LIMIT_DEPTH`) would come out with
+///   category `resource` for `content.xml` but category `operation` for a
+///   declared-XML extra part — an inconsistency that has no defensible
+///   reading, yet reproduced itself here.
+/// - A `DEADLINE_EXCEEDED` raised by the budget check inside preflight
+///   parsing got overwritten with the message "the parser rejected it" —
+///   which is false: the parser never rejected the document, the time
+///   budget simply ran out. Rerunning the same document with a larger
+///   budget flips the verdict, and `CANCELLED`'s `retryable: true` gets
+///   turned into `false` in the process. Meanwhile the budget check at the
+///   top of the calling loop was always passed through unchanged — so the
+///   very same underlying condition got a different public error code
+///   depending on when it fired.
 ///
-/// 判斷用 `ADR-0055` §3.4 課的**單一公開謂詞**，不另寫第二份。
-/// 直通時補上 part 名：`enforce_limit()` 寫死 `part("content.xml")`，
-/// 對 extra part 而言那是錯的。
+/// The fix is to use a single shared classifier for "is this a resource or
+/// control condition" instead of writing a second, ad hoc one here. When a
+/// condition passes through unchanged, the part name still needs to be
+/// filled in: the lower-level limit check hardcodes `part("content.xml")`,
+/// which is wrong for an extra part.
 fn declared_xml_parse_failure(name: &str, error: PackageError) -> PackageError {
     if classify_resource_code(error.diagnostic().code.as_str()).is_some() {
         let mut diagnostic = error.diagnostic().clone();
@@ -612,46 +712,34 @@ fn declared_xml_parse_failure(name: &str, error: PackageError) -> PackageError {
     )
 }
 
-/// `D-4` 無宣稱臂的處置：**文件側失敗略過，機器條件直通**。
+/// Handles a part that was NOT declared as XML (the "best-effort" arm):
+/// **failures caused by document content are swallowed; failures caused by
+/// the runtime (cancellation, deadline) propagate unchanged**.
 ///
-/// **抽成具名函式是為了能直餵**——比照 `ADR-0055` §8.1 的先例，
-/// 也因為端到端構造需要「預算在**這一臂**的 parse 途中到期」，那是時間相依的
-/// （`F-5` 2 已登錄該 flake 風險）。起草方一度以「預先取消的 control」寫端到端斷言，
-/// 但那個構造**在更早的 `parse(content_xml)` 就失敗了**，把 `Err(_) => {}` 改回去
-/// 它照樣綠——**驗到的是代理不是宣稱**。
+/// Pulled out into its own named function so it can be exercised directly,
+/// including with a control whose time budget is already exhausted partway
+/// through parsing — a scenario that is otherwise timing-dependent and hard
+/// to construct reliably (a pre-cancelled control fails earlier, inside
+/// `parse(content_xml)`, before this function is even reached).
 ///
-/// 兩條臂，兩個理由（delta 輪覆核者 b 的 `B3`）：
-///
-/// 1. 碼屬**控制**類（取消／逾時）⇒ 原樣直通。判斷用 `ADR-0055` §3.4 課的單一公開謂詞，
-///    **但只取其中兩個變體**——`XML_LIMIT_*` 這個 `Limit` 變體**刻意不直通**。
-///    delta 輪覆核者 a 的 `B1` 指出：初版寫成「凡資源／控制類皆直通」，
-///    於是一個**未宣告為 XML** 的 entry 只要巢狀夠深就會使整個操作失敗，
-///    而巢狀深度是**文件的性質**，`D-4` 的條文對文件側失敗寫的是「讀不通即略過」。
-///    取消與逾時不同——它們**不是關於文件內容的陳述**（`ADR-0055` §3.1 逐字如此），
-///    吞掉它們才是把機器條件謊報成文件性質。
-/// 2. 其餘 ⇒ 略過、不發診斷（`D-4` 不承載宣稱），**但先問 `control.check()`**。
-///    第 1 條認碼**靠命名慣例**；覆核者實測，謂詞若認不出某個性質上是資源條件的碼，
-///    這一臂會**靜默吞掉**它，語料短少一份，方向是**多刪**——
-///    §2.2.2 原本把該殘餘的損害寫成「公開碼為假」，**對本臂而言那是假的**。
-///    `control.check()` **與碼名無關**，故控制類那一半自此結構性關閉；
-///    剩下的殘餘只有「不合命名慣例的新資源**上限**碼」，那是 `ADR-0055` 的面。
-///
-/// **關於「這兩條臂都是等價變異」的舊登錄——裁決 `G-1` 已推翻，勿再沿用。**
-///
-/// 舊登錄寫：selector 回傳後的 `serialize(..., control)?` 吃同一個 control，
-/// 故兩條臂在結果上等價於沒有。**那個理由對本函式不相干、對 `S05`／`S11` 為假**
-/// （`S11` 在後置條件路徑上沒有遮蔽者；`S05` 的遮蔽在**上游**）。
-///
-/// `U01`（第一臂關掉）**不是等價變異**：登錄簿的域是本 ADR **自課的驗收形式**
-/// ——直餵抽出函式、決定性紅路徑——不是生產路徑可達性。§4 判準 1(b3) 對姊妹函式
-/// `declared_xml_parse_failure` 已課該兩列，對本函式漏做；補上即殺，見
-/// `adr0076_b3_無宣稱臂不得吞掉資源與控制類`。**能被自課形式殺掉的，
-/// 是缺一條測試，不是等價變異。**
-///
-/// 現行等價登錄簿只剩 `S09`（刪無宣稱迴圈頂端的 `control.check()?`），
-/// 其理由是**臂內**的：兩條出路都必然諮詢同一個 control——`parse` 失敗走本函式
-/// 的兩臂，`parse` 成功則語料不短少。遮蔽事實在函式自身之內，
-/// 通過 `G-1.1` 的入簿條件。
+/// Two arms:
+/// 1. A cancellation or timeout is a **control** condition, not a statement
+///    about the document, so it always propagates unchanged — but only the
+///    cancellation/timeout variants, not the resource-limit variant
+///    (`XML_LIMIT_*`), which is intentionally treated as document-side.
+///    Swallowing cancellation/timeout here would let arbitrary nesting
+///    depth in an *undeclared* entry silently fail the whole operation,
+///    when nesting depth is a property of the document and this arm's rule
+///    for document-side failures is "unreadable means skip it".
+/// 2. Anything else is skipped without raising a diagnostic (this arm makes
+///    no completeness claim about undeclared entries) — but only after
+///    calling `control.check()` first, so that a deadline or cancellation
+///    firing while parsing the *last* undeclared entry is not lost: on the
+///    execution path, a later `serialize(..., control)?` would eventually
+///    catch it, but on the postcondition-verification path there is no
+///    later call that would catch it, so a genuinely exhausted budget would
+///    otherwise surface as `REPAIR_POSTCONDITION_FAILED` — looking like an
+///    engine bug when the real cause is the time budget running out.
 fn undeclared_part_failure(error: PackageError, control: &ExecutionControl) -> Result<()> {
     if matches!(
         classify_resource_code(error.diagnostic().code.as_str()),
@@ -662,16 +750,17 @@ fn undeclared_part_failure(error: PackageError, control: &ExecutionControl) -> R
     control.check()
 }
 
-/// `D-3` 的 payload 臂：**bytes 根本沒拿到**。兩個變體的類別刻意不同（`F-2`）。
+/// Handles the case where a part declared as XML could not even be read as
+/// bytes. The two variants are deliberately classified differently.
 fn declared_xml_payload_failure(name: &str, reason: crate::package_update::UnreadableReason) -> PackageError {
     match reason {
-        // 資源條件——與 `content.xml` 走 `read_part()` 時同碼同形狀。
+        // A resource condition — same code, same shape as when content.xml goes through read_part().
         crate::package_update::UnreadableReason::ResourceLimit { actual, allowed } => PackageError::new(
             Diagnostic::error("LIMIT_ENTRY_SIZE_EXCEEDED")
                 .part(name)
                 .boundary("entryUncompressedBytes", actual, allowed),
         ),
-        // 文件性質——損壞的壓縮流確實使這個 part 讀不了。
+        // A document-content condition — a corrupted compression stream genuinely makes this part unreadable.
         crate::package_update::UnreadableReason::ReadFailed => repair_error_with_detail(
             "REPAIR_XML_PART_UNREADABLE",
             format!("{name}: declared an XML media type but unreadable (ReadFailed)"),
@@ -679,10 +768,11 @@ fn declared_xml_payload_failure(name: &str, reason: crate::package_update::Unrea
     }
 }
 
-/// 候選中全封裝零引用者。
+/// Candidates that have zero references anywhere in the package.
 ///
-/// 引用語料是 `styles.xml`（排除候選自身的宣告）＋ `content.xml` ＋ ADR-0074
-/// §2.3 所課的**其餘每一個 well-formed XML entry**。
+/// The reference corpus is `styles.xml` (excluding the candidates' own
+/// declarations), plus `content.xml`, plus **every other well-formed XML
+/// entry** in the package.
 fn unreferenced_converted_named_styles(
     styles_xot: &Xot,
     styles_document: Node,
@@ -701,21 +791,26 @@ fn unreferenced_converted_named_styles(
     let (content_xot, content_document) = parse(content_xml, control)?;
     referenced.extend(conservative_tokens(&content_xot, content_document, &empty));
 
-    // ---- `D-3`：**宣告為 XML 的 entry，讀通入語料，或使整個操作具名失敗。**
+    // Entries declared as XML: each one must either parse successfully and
+    // join the reference corpus, or cause the whole operation to fail with
+    // a named error — there is no silent skip arm here.
     //
-    // **本迴圈就是那個二分**：兩個 `?` 臂與一個成功臂，**沒有靜默略過臂**。
-    // ADR-0059 的域是 validation scanner，fail-open 的代價是漏報；
-    // 本操作的域是刪除，fail-open 的代價是**誤刪**。方向必須相反。
+    // A validation scanner can tolerate fail-open (the cost is a missed
+    // report); this operation deletes styles, so fail-open here means
+    // **deleting something that is still referenced**. The direction has
+    // to be the opposite of a scanner's.
     //
-    // **裁決 `F-1` 撤回了「拒絕原因是有限枚舉」這個宣稱。** 它在四個站點寫成四份
-    // 不同的清單，六次都不全——因為那份清單的成員由 `xml.rs` 擁有，不相干的工作即可
-    // 增員，而任何對本處的有界檢查都不會因此變紅。它是鏡像，不是封閉物件。
-    // 取而代之的宣稱是**逐實例 verbatim 承載**：底層原因識別子一律照登進 `detail`，
-    // 這對 `xml.rs` 的未來成員自動成立。現行可達集合只作**資訊性引用**登錄一次
-    // （`ADR-0055` §2.1 的 XML 格式群九碼），其過時不使本處任何宣稱為假。
+    // The set of possible underlying parse-failure reasons is owned by the
+    // XML layer and can grow independently, so this code does not try to
+    // enumerate them; instead, whatever the underlying reason is, it is
+    // carried verbatim into the error detail so new reasons are handled
+    // automatically without needing to touch this function.
     //
-    // **裁決 `F-2`**：資源與控制類**不屬**文件側拒絕域——`XML_LIMIT_*`、單 entry
-    // 上限、`DEADLINE_EXCEEDED`、`CANCELLED` 直通 `ADR-0055` 的既有處置。
+    // Resource and control conditions (`XML_LIMIT_*`, the single-entry size
+    // limit, `DEADLINE_EXCEEDED`, `CANCELLED`) are not document-content
+    // rejections and pass through using this module's existing resource
+    // classifier rather than being treated as a reason to fail the
+    // operation.
     for (name, payload) in &extra.declared_xml {
         control.check()?;
         let bytes = payload
@@ -726,30 +821,35 @@ fn unreferenced_converted_named_styles(
         referenced.extend(conservative_tokens(&xot, document, &empty));
     }
 
-    // ---- `D-4`：**未宣告為 XML 的 entry——無宣稱的機會臂。**
+    // Entries not declared as XML: a best-effort opportunity, not a claim.
     //
-    // 一律嘗試；讀通即納入（決定性，非 MAY），讀不通即略過、不發診斷。
-    // **本臂不承載任何完整性宣稱**——宣稱的域是且僅是上面的 `declared_xml`。
+    // Every one of them is attempted; if it parses, it is deterministically
+    // added to the reference corpus, and if it does not parse it is skipped
+    // without raising a diagnostic. This arm carries no completeness claim
+    // — the only part of this function that claims completeness is the
+    // declared-XML loop above.
     //
-    // **加入只會更安全（單調性）**：本操作只刪「全封裝零引用」者，語料只增不減
-    // ⇒ 零引用集合只縮不脹 ⇒ 多掃只會**少刪**。這是結構性論證，
-    // 不隨 byte 構造空間變化——與被四輪打穿的那種判方在種類上不同。
+    // Adding entries here can only make the operation safer: it only ever
+    // grows the reference corpus, which can only shrink the set of
+    // zero-reference candidates, which can only cause fewer deletions,
+    // never more. That is a structural property of the algorithm, not
+    // something that depends on the specific inputs constructed against it.
     for bytes in &extra.undeclared {
         control.check()?;
         match parse(bytes, control) {
             Ok((xot, document)) => referenced.extend(conservative_tokens(&xot, document, &empty)),
-            // **確認輪覆核者 a 的 `B3`**：舊版是 `if let Ok`，於是 `preflight` 內部
-            // 那次 `control.check()` 的 `DEADLINE_EXCEEDED`／`CANCELLED` 也被吞掉。
-            // 迴圈頂端那次只能在**下一輪**補救——中招的若是**最後一個** entry，
-            // 就沒有下一輪，語料短少一份。**後果分路徑**（裁決 `G-2`）：
-            // 執行路徑上由 `serialize(…, control)?` 以控制碼中止（有遮蔽）；
-            // **後置條件路徑上沒有遮蔽**——那裡 control 是全新的、集合比較先於
-            // `serialize`，於是以 `REPAIR_POSTCONDITION_FAILED`（引擎違約）浮出
-            // **而真相是預算耗盡**。那正是 `F-2` 剛判為「假句」的同一種病。
-            // 紅證據：`adr0076_g2_後置條件語料短少一份即具名失敗`。
-            //
-            // 資源／控制類**不是**「這個 part 讀不通」，是機器條件 ⇒ 原樣直通。
-            // 文件側失敗仍照 `D-4` 略過、不發診斷——**本臂不承載任何宣稱**這件事不變。
+            // A cancellation or deadline firing while parsing an undeclared
+            // entry must not be silently swallowed here: on the execution
+            // path a later `serialize(..., control)?` would eventually
+            // surface it, but on the postcondition-verification path there
+            // is no later call that would catch it, so a genuinely
+            // exhausted budget would otherwise surface as
+            // `REPAIR_POSTCONDITION_FAILED` — looking like an engine bug
+            // when the real cause is the time budget running out. Resource
+            // and control conditions are not "this part failed to read",
+            // they are a runtime condition, so they propagate unchanged;
+            // document-content failures are still skipped without a
+            // diagnostic, per this arm's no-completeness-claim contract.
             Err(error) => undeclared_part_failure(error, control)?,
         }
     }
@@ -760,33 +860,39 @@ fn unreferenced_converted_named_styles(
         .collect())
 }
 
-/// ADR-0030 §2.3：使判定失效的構造一律 fail closed。
+/// Any construction that would make the precondition check unreliable is
+/// treated as fail-closed.
 ///
-/// ADR-0097 §2.5 (C)：`delete` 的 family 圍欄在 core 層**只在此處**判定，三個接受
-/// `RepairOperation` 之 public 進入點（`measure_repair_metric`／`execute_repair_operation`／
-/// `verify_repair_postconditions`）皆先經本函式；`StyleFamily` 為 `converge` 共用之型別，
-/// 新變體若未在此明文拒絕，`unreferenced_automatic_styles(family)` 對它碰巧可算即為
-/// 靜默擴張。`match` 窮盡：再加變體時編譯器逼迫在此作決定。
+/// The `delete` operation's family fence is decided **only here** at the
+/// core layer: all three public entry points that accept a
+/// `RepairOperation` (`measure_repair_metric`, `execute_repair_operation`,
+/// `verify_repair_postconditions`) go through this function first. Because
+/// `StyleFamily` is shared with `converge`, a new variant that is not
+/// explicitly rejected here would silently widen what `delete` accepts,
+/// just because `unreferenced_automatic_styles(family)` happens to be able
+/// to compute something for it. The `match` below is exhaustive, so the
+/// compiler forces a decision here whenever a new variant is added.
 fn check_delete_preconditions(xot: &Xot, document: Node, family: StyleFamily) -> Result<()> {
-    // ADR-0098 §2.1／§2.5 (C)：`table-cell` 自此受理（v8 → v9）。`match` 維持窮盡、每一變體
-    // 明文、不塌成 `_ =>`——再加變體時編譯器仍逼迫在此作決定；本臂之翻面即 ADR-0097 §2.5 (C)
-    // 三個紅跑見證之翻面（`adr0098_delete對table_cell於{measure,execute,verify}進入點受理`）。
+    // `table-cell` is accepted here too. The `match` stays exhaustive with
+    // every variant spelled out (never collapsed into a `_ =>` arm) so the
+    // compiler still forces a decision here whenever a new variant is added.
     match family {
         StyleFamily::Paragraph | StyleFamily::Text => {}
         StyleFamily::TableCell => {}
     }
-    // 非 text family。**ADR-0075**：判準改繫於 `office:body` 的直接子節點，
-    // 且與其餘兩處共用 `check_text_body()`——舊式「descendants 內任何位置」
-    // 可被 spreadsheet 內的 decoy `office:text` 繞過。接受面收縮 ⇒ v3 → v4。
+    // Non-text families are rejected below. The family test is keyed off
+    // direct children of `office:body` and shared with the other two call
+    // sites via `check_text_body()` — an older "anywhere among descendants"
+    // rule could be bypassed by a decoy `office:text` inside a spreadsheet.
     check_text_body(xot, document)?;
 
     let automatic = xot
         .descendants(document)
         .find(|node| is_element(xot, *node, OFFICE_NAMESPACE, "automatic-styles"));
 
-    // ADR-0063 §3.1：親鏈以 `(family, name)` 解析。收集每個名字底下所有候選的
-    // **可用 family**——`style:family` 缺席或為空字串者一律記為 `None`
-    // （「無可用 family」）。
+    // A parent-style chain is resolved by `(family, name)`. Collect every
+    // candidate's **usable family** for each name — a missing or empty
+    // `style:family` is recorded as `None` ("no usable family").
     let mut automatic_families: BTreeMap<&str, Vec<Option<&str>>> = BTreeMap::new();
     if let Some(root) = automatic {
         for child in xot.children(root) {
@@ -800,25 +906,26 @@ fn check_delete_preconditions(xot: &Xot, document: Node, family: StyleFamily) ->
                         .or_default()
                         .push(usable_family(xot, child));
                 }
-                // 缺 style:name：無法判定，不猜測
+                // Missing style:name: this cannot be classified, and it is not guessed.
                 None => return Err(repair_error("REPAIR_STYLE_NAME_MISSING")),
             }
         }
     }
 
     for node in xot.descendants(document) {
-        // 條件樣式可在執行期切換，靜態掃描不足以判定未使用
+        // A conditional style can switch at runtime, so a static scan cannot determine whether it is unused.
         if is_element(xot, node, STYLE_NAMESPACE, "map") {
             return Err(repair_error("REPAIR_CONDITIONAL_STYLE_UNSUPPORTED"));
         }
-        // automatic → automatic 的繼承鏈（指向 common style 是常態，不在此列）
+        // An automatic-to-automatic inheritance chain (pointing at a common style is normal and is not covered here).
         if is_element(xot, node, STYLE_NAMESPACE, "style")
             && let Some(parent) = attribute(xot, node, STYLE_NAMESPACE, "parent-style-name")
             && let Some(candidates) = automatic_families.get(parent)
         {
             let child_family = usable_family(xot, node);
-            // ADR-0063 §3.1 的**對稱**規則：只有在**兩側都有**可用 family
-            // 且**不相同**時才放行。任一側無可用 family ⇒ 保守拒絕。
+            // A **symmetric** rule: the chain is allowed only when **both**
+            // sides have a usable family **and** they differ. If either
+            // side has no usable family, this is conservatively rejected.
             let chain = candidates
                 .iter()
                 .any(|candidate| match (child_family, *candidate) {
@@ -833,19 +940,25 @@ fn check_delete_preconditions(xot: &Xot, document: Node, family: StyleFamily) ->
     Ok(())
 }
 
-/// ADR-0063 §3.1：`style:family` **缺席**與 **`""`** 同列為「無可用 family」。
+/// A **missing** `style:family` and an **empty string** are both treated as
+/// "no usable family".
 ///
-/// 這與 `projection.rs::StyleDb` 的 `unwrap_or_default()` 同側（兩者都做**查表**），
-/// 與 ADR-0060 §3.1 的 identity ledger 不同側（那邊以 `Option<String>` 做**忠實登錄**）。
-/// 目的不同，表示可以不同——見 ADR-0063 §3.1 末段。
+/// This matches how `projection.rs::StyleDb` treats it (both are doing a
+/// **lookup**), but differs from how the identity ledger elsewhere in this
+/// crate treats it (that one uses `Option<String>` to keep a **faithful
+/// record**). The two serve different purposes, so they are allowed to
+/// differ.
 fn usable_family<'a>(xot: &'a Xot, node: Node) -> Option<&'a str> {
     attribute(xot, node, STYLE_NAMESPACE, "family").filter(|family| !family.is_empty())
 }
 
-/// 未被引用的 automatic style 節點（依 ADR-0030 §2.2 保守掃描）。
+/// Automatic style nodes that have no reference, found with the same
+/// conservative token scan used elsewhere in this module.
 ///
-/// 掃描本身 family-blind（依值比對 token）——對**刪除**而言誤判方向是
-/// 「多留」，安全（ADR-0033 §2.4）。`family` 只決定**候選集合**。
+/// The scan itself is family-blind (it compares tokens by value), so for a
+/// **deletion** operation the only possible mistake it can make is keeping
+/// too much, which is safe. The `family` parameter only decides the
+/// **candidate set**.
 fn unreferenced_automatic_styles(xot: &Xot, document: Node, family: StyleFamily) -> Vec<Node> {
     let referenced = referenced_tokens(xot, document);
     let Some(automatic) = xot
@@ -864,17 +977,21 @@ fn unreferenced_automatic_styles(xot: &Xot, document: Node, family: StyleFamily)
         .collect()
 }
 
-/// 量測度量的當前值。唯讀。
+/// Measures the current value of the metric. Read-only.
 ///
-/// **側別固定為 [`MetricSide::Source`]**（ADR-0066 §3.2.3、§5.1 單位 3）。
-/// 本函式是 `lib.rs` 匯出的 public 入口，其語意是「量測**呼叫端交給我的**
-/// 這份內容」——對它而言那份內容就是來源。引擎自己量測候選輸出時走
-/// 私有的 [`measure_repair_metric_side`]，不經過這裡。
+/// **The side is always [`MetricSide::Source`]**. This function is the
+/// public entry point exported from `lib.rs`, and its meaning is "measure
+/// **the content the caller handed me**" — from its point of view, that
+/// content is the source. When the engine measures a candidate output
+/// itself, it goes through the private [`measure_repair_metric_side`]
+/// instead of this function.
 ///
-/// **這不是 public API 變更**：簽章與回傳型別一字未改，唯一的差異是
-/// `converge` 現在多一道第 9 款前置條件，而那是本 ADR 對**所有**來源側
-/// 求值刻意加上的（升 v3 的理由，§3.4）。若日後需要讓呼叫端量測**輸出側**，
-/// 那才是 public API 變更，須另立 ADR。登錄於 ADR-0066 §6 第 18 項。
+/// **This is not a public API change**: the signature and return type are
+/// unchanged; the only difference is that `converge` now has one more
+/// precondition clause, which is deliberately evaluated against **every**
+/// source-side call. If callers ever need to measure the **output** side,
+/// that would be a genuine public API change requiring its own design
+/// review.
 pub fn measure_repair_metric(
     operation: &RepairOperation,
     content_xml: &[u8],
@@ -918,22 +1035,34 @@ fn measure_repair_metric_side(
             ))
         }
         RepairOperation::DeleteUnusedConvertedNamedStyles => {
-            // **`A4`（2026-08-26 覆核）**：registry 與 operation schema 都把
-            // `documentFamily` 釘為 `text`，但本 variant 原先只解析 `styles.xml`，
-            // **從不核對來源**。覆核者以一份 spreadsheet 送進 production request，
-            // 得 `exit_code=0`／`status=success`，且輸出 media type 仍寫成 text。
-            // 既有 `delete` 以 `check_delete_preconditions()` 做這件事；本操作
-            // 不共用它（前置條件不同），故在此獨立核對。
-            // **不能只信 request 的常數**——那是模型／呼叫端提供的。
+            // **This check exists because of a real gap that was found**:
+            // the registry and operation schema both pin `documentFamily`
+            // to `text`, but this variant originally only parsed
+            // `styles.xml` and never checked the actual source document —
+            // feeding a spreadsheet into a production request returned
+            // `exit_code=0`/`status=success` with the output media type
+            // still reported as text. The existing `delete` operation
+            // checks this via `check_text_document_family()`; this
+            // operation doesn't share that precondition path, so it checks
+            // independently here.
+            // **The request's declared family cannot be trusted on its
+            // own** — it is supplied by the model/caller.
             check_text_document_family(content_xml, control)?;
-            // **度量是候選數，不是「未引用候選數」。**
+            // **The metric is the candidate count, not the "unreferenced
+            // candidate" count.**
             //
-            // 第一版用後者，實測在真實文件上**不單調**：103 個候選、49 個未引用，
-            // 刪掉那 49 個之後未引用數變成 **54**——被刪者當中有些正是其餘候選的
-            // 唯一引用者，刪完反而製造更多孤兒。`repair` 的 `G-2` 要求嚴格改善，
-            // 於是那個度量會讓每一次正確的刪除都被判為「未改善」。
+            // An earlier version used the latter, which turned out to be
+            // non-monotonic on real documents: 103 candidates, 49
+            // unreferenced; after deleting those 49, the unreferenced count
+            // became **54** — some of the deleted styles were themselves the
+            // only reference keeping other candidates alive, so deleting
+            // them created more orphans than it removed. `G-2` requires
+            // strict improvement, so that metric would have judged every
+            // correct deletion as "not improved".
             //
-            // 候選數直接量病灶（側邊欄條目），且在本操作下嚴格遞減。
+            // The candidate count measures the actual problem (stray
+            // definitions) directly, and strictly decreases under this
+            // operation.
             let (xot, document) = parse(styles_xml, control)?;
             let _ = (content_xml, extra);
             Ok(converted_named_style_candidates(&xot, document).len() as u64)
@@ -943,8 +1072,10 @@ fn measure_repair_metric_side(
             Ok(unused_paragraph_styles(&xot, document).len() as u64)
         }
         RepairOperation::RenameConvertedNamedStyles => {
-            // 度量名與計數對象與 `DeleteUnusedConvertedNamedStyles` **同一**
-            // （`ADR-0074` §2.4 的「`office:styles` 直下命中指紋的具名樣式個數」）。
+            // The metric name and what it counts are **identical** to
+            // `DeleteUnusedConvertedNamedStyles`: the number of named
+            // styles directly under `office:styles` that match the
+            // fingerprint.
             check_text_document_family(content_xml, control)?;
             let (xot, document) = parse(styles_xml, control)?;
             let _ = extra;
@@ -953,10 +1084,12 @@ fn measure_repair_metric_side(
     }
 }
 
-/// 執行修復操作。回傳實際重寫的 part、宣告的 part，以及前後度量。
+/// Executes a repair operation. Returns the parts actually rewritten, the
+/// declared parts, and the before/after metric.
 ///
-/// **不**檢查 `G-1`／`G-2`——那是 package 層與 engine 的責任
-/// （見 `crate::package_update`），本函式只負責產生候選輸出與量測。
+/// This function does **not** check `G-1` / `G-2` — that is the package
+/// layer's and the engine's responsibility; this function is only
+/// responsible for producing the candidate output and measuring it.
 pub fn execute_repair_operation(
     content_xml: &[u8],
     styles_xml: &[u8],
@@ -1027,8 +1160,9 @@ pub fn execute_repair_operation(
                 MetricSide::Rewritten,
             )?;
             Ok(RepairExecution {
-                // **只重寫 `styles.xml`。** `content.xml` 不入此表即為
-                // 「未宣告、未重寫」，`G-1` 對它逐 byte 把關。
+                // **Only `styles.xml` is rewritten.** `content.xml` not
+                // appearing in this list means "not declared, not
+                // rewritten" — `G-1` enforces that byte-for-byte.
                 rewritten: vec![("styles.xml".to_owned(), styles)],
                 declared_parts: operation.declared_parts(),
                 metric: RepairMetric {
@@ -1051,7 +1185,7 @@ pub fn execute_repair_operation(
                 MetricSide::Source,
             )?;
             let groups = candidates.groups;
-            // 非 canonical 成員 → 其群的 canonical 名。
+            // Map each non-canonical member to its group's canonical name.
             let mut rename: BTreeMap<String, String> = BTreeMap::new();
             for group in &groups {
                 for member in &group.non_canonical {
@@ -1104,8 +1238,10 @@ pub fn execute_repair_operation(
             check_text_document_family(content_xml, control)?;
             let (mut styles_xot, styles_document) = parse(styles_xml, control)?;
 
-            // `P2′`：`styles.xml` 解析成功之後、任何其他事之前。needle 集是
-            // **宣告側候選**（圍欄第 1、2 款），不查引用 ⇒ 無循環。
+            // `P2'` runs right after `styles.xml` parses successfully,
+            // before anything else. Its needle set is the **declaration-side
+            // candidates** (fence clauses 1 and 2) — it doesn't look at
+            // references, so there's no circularity.
             check_rename_p2_prime(&styles_xot, styles_document, extra, control)?;
 
             let targets = referenced_converted_named_styles(
@@ -1131,7 +1267,9 @@ pub fn execute_repair_operation(
                 .iter()
                 .map(|(_, old, new)| (old.clone(), new.clone()))
                 .collect();
-            // 後置條件 3：宣告站點鍵在改寫**之前**取，因為 (a) 會改掉 `style:name`。
+            // Postcondition 3 needs the declaration-site key captured
+            // **before** the rewrite, because (a) is about to change
+            // `style:name`.
             let renamed: Vec<RenamedStyle> = plan
                 .iter()
                 .map(|(node, old, new)| RenamedStyle {
@@ -1202,7 +1340,8 @@ pub fn execute_repair_operation(
 
             let mut rewritten = vec![("content.xml".to_owned(), content)];
             if let Some(part) = sabotage_part {
-                // 測試路徑：重寫一個未宣告的 part，使 `G-1` 必須攔下。
+                // Test path: rewrites an undeclared part so that `G-1`
+                // must catch it.
                 if part != "styles.xml" {
                     return Err(repair_error("REPAIR_SABOTAGE_PART_UNSUPPORTED"));
                 }
@@ -1227,18 +1366,20 @@ pub fn execute_repair_operation(
     }
 }
 
-/// ADR-0029 §5 `M-c` 的擴充點（ADR-0030 `R-9`）：**逐操作**後置條件。
+/// **Per-operation** postconditions.
 ///
-/// `G-1`／`G-2` 是 action 層的通用 gate；本函式是操作自己宣告
-/// 「除了我宣告的變化以外什麼都不得改變」之處。plan 與 commit 皆行使
-/// （ADR-0030 §4 gate 2）。
+/// `G-1` / `G-2` are the generic action-layer gates; this function is where
+/// each operation declares "nothing may change except the change I
+/// declared". Both `plan` and `commit` run this check.
 ///
-/// `control` 由呼叫端提供**專屬預算**（ADR-0030 §2.5.2）：後置條件是把關，
-/// 逾時即 fail closed，不得有「無法判定」態——這與 §2.4 驗證判定的三態
-/// 刻意不同。
+/// The caller supplies `control` with its **own dedicated budget**:
+/// postconditions are a gate, so a timeout must fail closed — there is no
+/// "undetermined" outcome here, deliberately unlike the three-way
+/// verification verdict used elsewhere.
 pub fn verify_repair_postconditions(operation: &RepairOperation, original_content: &[u8], original_styles: &[u8], extra: &crate::package_update::ExtraParts, execution: &RepairExecution, control: &ExecutionControl) -> Result<()> {
     match operation {
-        // ADR-0029 §2.6.1 的測試操作是行使 gate 的載具，本身不宣告後置條件。
+        // The test-only operation exists to exercise the gate machinery; it
+        // declares no postconditions of its own.
         RepairOperation::ExperimentalDropUnusedParagraphStyles { .. } => Ok(()),
         RepairOperation::RenameConvertedNamedStyles => {
             verify_rename_postconditions(
@@ -1265,7 +1406,8 @@ pub fn verify_repair_postconditions(operation: &RepairOperation, original_conten
             )
         }
         RepairOperation::DeleteUnusedAutomaticStyles { style_family } => {
-            // ADR-0097 §2.5 (C)：後置條件進入點亦經同一處 family 圍欄。
+            // The postcondition entry point also goes through the same
+            // family fence.
             {
                 let (xot, document) = parse(original_content, control)?;
                 check_delete_preconditions(&xot, document, *style_family)?;
@@ -1303,17 +1445,23 @@ pub fn verify_repair_postconditions(operation: &RepairOperation, original_conten
     }
 }
 
-/// ADR-0074 §2.4：本操作的後置條件。
+/// Postconditions for this operation:
 ///
-/// 四條，逐條對應 ADR：
-/// 1. **`content.xml` 未入重寫表**——`G-1` 只保證「重寫者不逸出宣告集合」，
-///    它擋不住「宣告了 `content.xml` 卻沒改它」這種**宣告過寬**。本操作是第一個
-///    宣告非 `content.xml` 的，故此處首次需要它。
-/// 2. **被刪者恰為候選中零引用的集合**——不多不少，重算一次而非信任執行路徑。
-/// 3. **輸出中該度量為 0**——刪完就該沒有了；非 0 表示刪除沒生效或重算不一致。
+/// 1. **`content.xml` is not in the rewrite table** — `G-1` only guarantees
+///    that a rewriter cannot rewrite parts outside its declared set; it does
+///    not catch **over-declaring** a part it never actually touches. This is
+///    the first operation to declare something other than `content.xml`, so
+///    this check is needed for the first time here.
+/// 2. **The deleted set is exactly the zero-reference candidate set** — no
+///    more, no fewer, recomputed here rather than trusted from the
+///    execution path.
+/// 3. **The metric is 0 in the output** — once deletion is done there should
+///    be none left; a nonzero value means the deletion did not take effect
+///    or the recomputation is inconsistent.
 ///
-/// **不檢查度量改善**——那是 `G-2` 的工作；在此重複檢查會把「無事可做」
-/// 誤報為引擎違約。
+/// **Metric improvement is not checked here** — that is `G-2`'s job;
+/// duplicating it here would misreport "nothing to do" as an engine
+/// contract violation.
 fn verify_converted_named_style_postconditions(
     original_content: &[u8],
     original_styles: &[u8],
@@ -1322,7 +1470,7 @@ fn verify_converted_named_style_postconditions(
     execution: &RepairExecution,
     control: &ExecutionControl,
 ) -> Result<()> {
-    // 1. `content.xml` 不得出現在重寫表內。
+    // 1. `content.xml` must not appear in the rewrite table.
     if let Some((undeclared, _)) = execution
         .rewritten
         .iter()
@@ -1346,15 +1494,20 @@ fn verify_converted_named_style_postconditions(
         .map(|(_, name)| name)
         .collect();
 
-    // 2. 被刪者**恰為**來源上零引用的集合——重算，不信任執行路徑。
+    // 2. The deleted set is **exactly** the zero-reference set computed from
+    //    the source — recomputed here, not trusted from the execution path.
     //
-    // **`A2`（2026-08-26 覆核）修正**：本處原以**空的** extra corpus 重算，
-    // 並自稱所得是「上界」、只要求 `removed ⊆ expected_doomed`。**那個比較做得比
-    // 它宣稱的少**——只在其他 part 被引用的名字仍落在該上界內，於是誤刪照樣通過。
-    // 覆核者以 `settings.xml` 內的引用構造證實：偽造一個「像沒有 extra corpus 一樣」
-    // 的執行路徑，舊 checker 回 `Ok(())`。
+    // An earlier version of this check recomputed the doomed set using an
+    // **empty** extra corpus and treated the result as an upper bound,
+    // requiring only `removed ⊆ expected_doomed`. That comparison was
+    // weaker than it looked: a name still referenced from some other part
+    // would still fall within that upper bound, so wrongly deleting it
+    // would still pass. This was demonstrated with a reference constructed
+    // inside `settings.xml`: forging an execution path that behaves as if
+    // there were no extra corpus made the old checker return `Ok(())`.
     //
-    // 現在收到與 selector **相同且完整**的語料，故可以要求**相等**而非包含。
+    // The corpus received here is now the same, complete one the selector
+    // used, so the check can require exact equality instead of containment.
     let expected_doomed: BTreeSet<String> = unreferenced_converted_named_styles(
         &before_xot,
         before_doc,
@@ -1375,37 +1528,46 @@ fn verify_converted_named_style_postconditions(
         ));
     }
 
-    // **原條件 3（「輸出候選集合須為輸入的子集」）已移除**（第二輪 `A3`）。
+    // An earlier condition here required the output's candidate set to be a
+    // subset of the input's. It has been removed: disabling that check in
+    // isolation left every test still passing, because it turned out to be
+    // fully subsumed by the whole-tree rebuild-equality check below — if the
+    // output had one extra candidate, its bytes would already differ from
+    // the rebuilt result, so the rebuild check would already fail.
     //
-    // 覆核者指出「五條守衛各自單獨 mutation-verified」不成立，入帳方複驗屬實：
-    // 單獨關掉條件 3，17 個測試全綠。追查原因——**它被下面的重建相等完全涵蓋**：
-    // 輸出若多出一個候選，bytes 就與重建結果不同，重建臂必然開火。
-    //
-    // 一個**無法單獨開火**的守衛不是縱深防禦，是關於涵蓋率的假保證——
-    // 本 repo 已多次記錄這個形態（「registry 記著一個沒人檢查的值，看起來像保證，
-    // 實際不是」）。故移除，而非保留一個不可否證的檢查。
+    // A guard that can never fail on its own is not defense in depth; it is
+    // a false sense of coverage. This repository has run into that shape
+    // more than once (a value recorded somewhere that looks like a
+    // guarantee but that nothing actually checks), so the guard was removed
+    // rather than kept as an unfalsifiable check.
 
-    // 4. **整樹重建相等**（`A3`，2026-08-26 覆核）。
+    // 4. **The whole tree, rebuilt, is byte-equal to the output.**
     //
-    // 條件 2／3 只比**候選名的集合**，於是「候選數確實下降」可以掩護任何**非候選**
-    // 節點被改動——覆核者把輸出中的使用者樣式 `MyOwnStyle` 改名為
-    // `UserStyleChanged`，舊 checker 仍回 `Ok(())`。`EXP-P7-031` 同樣看不見：
-    // `H1` 只比候選名的 removal set、`H2` 明文排除整個 `styles.xml`、
-    // `H5` 只要求具名樣式總數嚴格減少。
+    // The earlier conditions only compare the **set of candidate names**, so
+    // a correct-looking drop in candidate count could mask a change to any
+    // **non-candidate** node — for example, renaming a user's own style
+    // `MyOwnStyle` to `UserStyleChanged` in the output would still pass
+    // those checks.
     //
-    // 本條把輸出刻畫為**輸入之樹移除獲准節點後的 canonical serialization**：
-    // 以同一個 `serialize()` 重建，逐 byte 比對。
+    // This condition instead characterizes the output as **the canonical
+    // serialization of the input tree with exactly the doomed nodes
+    // removed**: it rebuilds with the same `serialize()` and compares
+    // byte-for-byte.
     //
-    // **保證的域是「正規化後的 XML 樹」，不是「原 input bytes 扣掉那段 bytes」**
-    // （第二輪 `B1`）。覆核者以 namespace alias、單引號屬性、numeric character
-    // reference、comment 與 PI 構成的合法 `styles.xml` 證實：誠實 executor 的輸出
-    // 與「對原 bytes 只切掉候選 tag」**不相等**，而本臂仍回 `Ok(())`。
-    // 它不會誤拒誠實 executor（executor 與重建共用同一 parser／serializer），
-    // 但**通過本臂不蘊含原 bytes 層級的保留**。
+    // **The guarantee's domain is "the normalized XML tree", not "the
+    // original input bytes minus that span"**. A `styles.xml` built with
+    // namespace aliasing, single-quoted attributes, numeric character
+    // references, comments, and processing instructions shows that an
+    // honest executor's output is not byte-identical to "the original bytes
+    // with just the candidate tags cut out", yet this check still returns
+    // `Ok(())` for it — because the executor and the rebuild here share the
+    // same parser/serializer, it will not wrongly reject an honest executor,
+    // but passing this check does not by itself imply preservation at the
+    // level of the original input bytes.
     //
-    // 該區別 ADR-0062 §3.1 早有明文登錄；本臂初版寫「形式同 `Q-6`」時沒把它帶過來。
-    // 若真要 byte 層級的保留，須用來源 byte span 或另一個 byte-level comparator，
-    // **不可用共用 serializer 代表**。
+    // If byte-level preservation of the original input bytes is actually
+    // required, it needs the source byte spans or a separate byte-level
+    // comparator — sharing the same serializer cannot stand in for that.
     let (mut rebuild_xot, rebuild_doc) = parse(original_styles, control)?;
     let doomed_names: BTreeSet<String> = removed.clone();
     let doomed_nodes: Vec<Node> = converted_named_style_candidates(&rebuild_xot, rebuild_doc)
@@ -1426,32 +1588,48 @@ fn verify_converted_named_style_postconditions(
         ));
     }
 
-    // 4. 度量必須真的降到 0。
-    // **本函式刻意不檢查「度量有無改善」。**
+    // 4. The metric must actually reach 0.
+    // **This function deliberately does not check whether the metric
+    // improved.**
     //
-    // 那是 `G-2` 的工作，engine 於本函式之後行使，且對「無事可做」回
-    // `REPAIR_METRIC_NOT_IMPROVED`——依 ADR-0029 §2.3 `R-10`，那是**終止訊號
-    // 不是異常**。第一版在此加了「至少刪一個」的斷言，於是把 `removed=0`
-    // 的文件變成 `REPAIR_POSTCONDITION_FAILED`（引擎違約），實測 3/3 份文件
-    // 被誤判——**把「這份文件很乾淨」講成「工具壞了」**。
+    // That is `G-2`'s job, which the engine runs after this function; when
+    // there is nothing to do it reports `REPAIR_METRIC_NOT_IMPROVED`, which
+    // is a **termination signal, not an error**. An earlier version added an
+    // assertion here requiring "at least one deletion", which turned a
+    // document with `removed=0` into `REPAIR_POSTCONDITION_FAILED` (an
+    // engine-contract violation) — measured to misclassify 3 out of 3 such
+    // documents, **reporting "this document is already clean" as "the tool
+    // is broken"**.
     //
-    // **單趟不保證把度量降到 0，這是刻意的**：§2.2 的圍欄以**來源**上的零引用
-    // 判定，刪除會使原本被「將死者」引用的候選轉為孤兒（實測 103 候選、49 未引用、
-    // 刪後未引用數 54）。連鎖清除超出已獲採的圍欄，屬 v2。殘餘由再呼叫一次收斂。
+    // **A single pass is not guaranteed to bring the metric down to 0, and
+    // that is intentional**: the fence is decided by zero references in the
+    // **source**, but deleting a style can turn a candidate that was only
+    // referenced by one of the doomed styles into a new orphan (measured:
+    // 103 candidates, 49 unreferenced, 54 unreferenced after deletion).
+    // Chaining the cleanup further is out of scope for this fence; any
+    // remainder is picked up by calling this operation again.
     Ok(())
 }
 
-/// ADR-0065 §3.1（`P-5`）：被刪除的樣式在**輸出**中不得有任何 schema 分類的引用。
+/// `P-5`: no reference to a deleted style, of any kind the schema
+/// recognizes, may remain in the **output**.
 ///
-/// 與 selector（`referenced_tokens()`）的關係逐項寫在 ADR-0065 §2.4：
-/// **述詞共用**（空白切分——ODF `styleNameRefs` 的 `rng:list` 型別），
-/// **載體枚舉、程式路徑、作用的樹、問的問題都不共用**。
+/// This shares its matching rule with the selector (`referenced_tokens()`):
+/// both split values on whitespace, matching ODF's `styleNameRefs`
+/// `rng:list` type. They deliberately do not share anything else — carrier
+/// enumeration, code path, which tree each one walks, or what question each
+/// one is answering.
 ///
-/// 零偽陽性由 §2.4.1 的結構論證保證：selector 的納入條件是
-/// `!referenced_tokens(輸入).contains(name)` 且該掃描 **family-blind**，
-/// 故 `deleted ∩ R(輸入) = ∅`；而 `S_content(輸出) ⊆ R(輸出) ⊆ R(輸入)`。
+/// Zero false positives follows from a simple set argument: the selector's
+/// inclusion condition is `!referenced_tokens(input).contains(name)`, and
+/// that scan is **family-blind**, so the deleted set is disjoint from the
+/// input's reference set; and the output's schema-recognized reference set
+/// is a subset of the output's overall reference set, which is itself a
+/// subset of the input's (deleting styles cannot create new references).
 ///
-/// 掃三類（不含 `NotAReference`）為何足夠，見 §2.4.2 的**聯合覆蓋定理**。
+/// Scanning the three carrier kinds the schema classifies as references
+/// (excluding `NotAReference`) is therefore sufficient to catch every
+/// reference that could possibly survive.
 fn deleted_styles_still_referenced(
     xot: &Xot,
     document: Node,
@@ -1479,7 +1657,7 @@ fn deleted_styles_still_referenced(
             }
             for token in value.split_whitespace() {
                 if deleted.contains(token) {
-                    // ADR-0027：`cause` 要帶得出具體邊界。
+                    // `cause` must carry the specific boundary that failed.
                     return Ok(Some(format!(
                         "{token}@{element_namespace}:{element_local}@{namespace}:{local}"
                     )));
@@ -1490,11 +1668,13 @@ fn deleted_styles_still_referenced(
     Ok(None)
 }
 
-/// 指定 family、名為 `name` 的 automatic style 定義。
+/// The automatic style definition named `name` in the given family.
 ///
-/// ADR-0065 §3.2.1：**恰有一個**才回 `Some`；不存在或不唯一皆回 `None`
-/// ——`repair` 的接受面容許同名重複定義（ADR-0060 的帳本正是 multiset），
-/// 而那使「`X` 的定義」不唯一。
+/// Returns `Some` only when **exactly one** such definition exists; returns
+/// `None` if it is missing or not unique — `repair`'s accepted inputs allow
+/// duplicate definitions with the same name (the ledger used elsewhere is a
+/// multiset for exactly this reason), which means "the definition of `X`"
+/// is not always well-defined.
 fn unique_definition(xot: &Xot, document: Node, family: StyleFamily, name: &str) -> Option<Node> {
     let mut found = None;
     for (candidate, node) in automatic_styles_of(xot, document, family) {
@@ -1502,17 +1682,19 @@ fn unique_definition(xot: &Xot, document: Node, family: StyleFamily, name: &str)
             continue;
         }
         if found.is_some() {
-            return None; // 不唯一
+            return None; // not unique
         }
         found = Some(node);
     }
     found
 }
 
-/// ADR-0065 §3.2（`Q-7`）：新舊定義在**除根 `style:name` 外**的觀察面上是否相等。
+/// `Q-7`: whether the old and new definitions are equal on every observable
+/// aspect **except the root `style:name`**.
 ///
-/// **不經 `canonical_subtree()` 的字串**——直接以 `node_equal()` 走樹
-/// （ADR-0065 §2.5 所稱的「不共用計算方式」）。
+/// This walks the tree directly with `node_equal()` rather than going
+/// through the `canonical_subtree()` string encoding, so it does not share
+/// its computation with that path.
 fn definitions_equivalent(
     xot: &Xot,
     left: Node,
@@ -1553,32 +1735,37 @@ fn definitions_equivalent(
     }
 }
 
-/// ADR-0064 §3.1／§3.2：規範化序列化——**單射**，且觀察面涵蓋**全部節點型別**。
+/// Canonical serialization: **injective**, and its observable surface
+/// covers **every node kind**.
 ///
-/// wire grammar（§3.2）：
+/// Wire grammar:
 ///
 /// ```text
 /// node     ::= 'E' element | 'T' lenstr | 'C' lenstr
 ///            | 'P' lenstr lenstr lenstr | 'D' count node*
-///            | 'A' | 'N'                      ; 樹的子節點永不為此二者（見下方測試）
-/// element  ::= lenstr lenstr                  ; namespace, local（expanded name）
-///              count attr*                    ; 屬性，依 (namespace, local) 排序
-///              count nsdecl*                  ; 命名空間宣告，依 (prefix, uri) 排序
-///              count node*                    ; 子節點，文件順序
+///            | 'A' | 'N'                      ; a tree's children are never these two (see the test below)
+/// element  ::= lenstr lenstr                  ; namespace, local (expanded name)
+///              count attr*                    ; attributes, sorted by (namespace, local)
+///              count nsdecl*                  ; namespace declarations, sorted by (prefix, uri)
+///              count node*                    ; children, in document order
 /// attr     ::= lenstr lenstr lenstr
 /// nsdecl   ::= lenstr lenstr
-/// lenstr   ::= DIGIT+ ':' <恰好該 byte 數的內容>
+/// lenstr   ::= DIGIT+ ':' <exactly that many bytes of content>
 /// count    ::= DIGIT+ ':'
 /// ```
 ///
-/// **單射**：長度欄位是十進位數字（不含 `:`），故「讀到第一個 `:`」唯一決定其範圍；
-/// 讀出長度後**恰好**取該 byte 數作內容，內容含任何 byte 皆不歧義；型別標籤是單一
-/// byte 且取值互斥；`count` 使序列長度在讀元素**之前**即已知。故編碼**自定界**，
-/// 一個 byte 串至多解碼出一個結構 ⇒ `encode(a) == encode(b)` 蘊含 `a`、`b` 在本
-/// 觀察面上相同（ADR-0064 §3.2）。
+/// **Injective**: the length field is decimal digits with no `:` in it, so
+/// scanning to the first `:` uniquely determines its extent; reading exactly
+/// that many bytes as content means the content can contain any byte without
+/// ambiguity; the one-byte type tags have mutually exclusive values; and
+/// `count` makes a sequence's length known before its elements are read. The
+/// encoding is therefore self-delimiting: a byte string decodes into at most
+/// one structure, so `encode(a) == encode(b)` implies `a` and `b` are
+/// identical on this observable surface.
 ///
-/// **這取代了舊編碼**——舊編碼以 `\u{1f}`／`|()` 分隔且不逃逸，在**合法** XML 上
-/// 可碰撞（ADR-0064 §1.1 有已複驗的構造）。
+/// **This replaces an earlier encoding** that joined fields with
+/// `\u{1f}`/`|()` separators without escaping them, which could collide on
+/// perfectly legal XML.
 fn canonical_subtree(xot: &Xot, node: Node, drop_root_style_name: bool) -> String {
     let mut out = String::new();
     encode_node(xot, node, drop_root_style_name, &mut out);
@@ -1586,7 +1773,7 @@ fn canonical_subtree(xot: &Xot, node: Node, drop_root_style_name: bool) -> Strin
 }
 
 fn push_lenstr(out: &mut String, value: &str) {
-    // 長度以 **byte** 計，與 `value` 的 UTF-8 表示一致。
+    // The length is counted in **bytes**, matching `value`'s UTF-8 representation.
     out.push_str(&value.len().to_string());
     out.push(':');
     out.push_str(value);
@@ -1604,8 +1791,9 @@ fn encode_node(xot: &Xot, node: Node, drop_style_name: bool, out: &mut String) {
             let (local, namespace) = xot.name_ns_str(element.name());
             push_lenstr(out, namespace);
             push_lenstr(out, local);
-            // 排序鍵是 **tuple**，不是 `format!("{ns}:{local}")` 串接——
-            // 串接鍵正是 ADR-0064 §1.1 碰撞的形狀之一。
+            // The sort key is a **tuple**, not a `format!("{ns}:{local}")`
+            // concatenation — a concatenated key is exactly the shape that
+            // could collide.
             let mut attributes: Vec<(&str, &str, &str)> = xot
                 .attributes(node)
                 .iter()
@@ -1633,7 +1821,7 @@ fn encode_node(xot: &Xot, node: Node, drop_style_name: bool, out: &mut String) {
             let children: Vec<Node> = xot.children(node).collect();
             push_count(out, children.len());
             for child in children {
-                // `style:name` 只在**根節點**移除（ADR-0064 §3.1）。
+                // `style:name` is stripped only on the **root node**.
                 encode_node(xot, child, false, out);
             }
         }
@@ -1647,7 +1835,8 @@ fn encode_node(xot: &Xot, node: Node, drop_style_name: bool, out: &mut String) {
         }
         Value::ProcessingInstruction(instruction) => {
             out.push('P');
-            // target 是 `NameId`——**必須比字串**（ADR-0062 §2.4）。
+            // The target is a `NameId` — it must be compared by its string
+            // form, not the id itself.
             let (local, namespace) = xot.name_ns_str(instruction.target());
             push_lenstr(out, namespace);
             push_lenstr(out, local);
@@ -1661,39 +1850,48 @@ fn encode_node(xot: &Xot, node: Node, drop_style_name: bool, out: &mut String) {
                 encode_node(xot, child, false, out);
             }
         }
-        // `children()` 永不產生 attribute／namespace 節點——由
-        // `adr0064_子節點永不為屬性或命名空間節點` 釘住。§3.2 的單射宣稱
-        // 因此以**樹的子節點**為域。
+        // `children()` never yields an attribute or namespace node — pinned
+        // by a dedicated regression test below. The injectivity claim above
+        // is therefore scoped to **a tree's child nodes**.
         Value::Attribute(_) => out.push('A'),
         Value::Namespace(_) => out.push('N'),
     }
 }
 
-/// `P-3` 比較保留下來的樣式元素是否逐一未變（**保留 `style:name`**）。
+/// `P-3`: compares each retained style element for being unchanged (**keeps
+/// `style:name`**).
 fn canonical_style(xot: &Xot, node: Node) -> String {
     canonical_subtree(xot, node, false)
 }
 
-/// ADR-0032 §2.2 指紋：規範化序列化，**移除根節點的 `style:name`**。
+/// Fingerprint: canonical serialization with the root node's `style:name`
+/// **removed**.
 fn style_fingerprint(xot: &Xot, node: Node) -> String {
     canonical_subtree(xot, node, true)
 }
 
-/// ADR-0032 §2.2：一個完全重複群。
+/// A group of fully duplicate styles.
 #[derive(Debug, Clone)]
 struct DuplicateGroup {
-    /// canonical 成員名。ADR-0032 §2.3 的字面是「**群內**樣式名以 byte 序最小者」，
-    /// 實作取的是 **`with_users` 子集**的最小者——群的 byte 序最小成員是孤兒時
-    /// 兩者分岐。無安全後果（兩候選在指紋上等價、決定性保持、且避免使孤兒復活
-    /// 妨礙 ADR-0032 §2.9 的管線），但屬字面落差，登錄於 ADR-0064 §6 第 6 項。
+    /// The canonical member's name. The literal definition is "the
+    /// lexicographically smallest style name **within the group**"; the
+    /// implementation instead takes the smallest name within the
+    /// **`with_users` subset** — the two diverge when the group's
+    /// lexicographically smallest member happens to be an orphan. This has
+    /// no safety consequence (both candidates are fingerprint-equivalent,
+    /// determinism is preserved, and it avoids reviving an orphan in a way
+    /// that would interfere with the downstream pipeline), but it is a
+    /// known gap between the literal definition and the implementation.
     canonical: String,
-    /// 有使用者的非 canonical 成員。
+    /// Non-canonical members that have at least one user.
     non_canonical: BTreeSet<String>,
-    /// 群內全部成員（含孤兒；前置條件檢查用）。
+    /// Every member of the group (including orphans; used by the
+    /// precondition check).
     members: BTreeSet<String>,
 }
 
-/// 指定 family 的 automatic style 節點（`office:automatic-styles` 直下）。
+/// The automatic style nodes for the given family (direct children of
+/// `office:automatic-styles`).
 fn automatic_styles_of(xot: &Xot, document: Node, family: StyleFamily) -> Vec<(String, Node)> {
     let Some(automatic) = xot
         .descendants(document)
@@ -1712,7 +1910,8 @@ fn automatic_styles_of(xot: &Xot, document: Node, family: StyleFamily) -> Vec<(S
         .collect()
 }
 
-/// 投影看得見的引用：`family` 的載體元素／屬性 QName 對。
+/// References the projection can see: the carrier element/attribute QName
+/// pairs for `family`.
 fn visible_users(xot: &Xot, document: Node, family: StyleFamily) -> BTreeMap<String, usize> {
     let mut users: BTreeMap<String, usize> = BTreeMap::new();
     for node in xot.descendants(document) {
@@ -1730,15 +1929,19 @@ fn visible_users(xot: &Xot, document: Node, family: StyleFamily) -> BTreeMap<Str
     users
 }
 
-/// ADR-0066 §2.0：目標 family 中**指紋相同**的成員集合——**桶**。
+/// A **bucket**: the set of members in the target family that share the
+/// same fingerprint.
 ///
-/// 只回成員數 ≥ 2 者：ADR-0032 §2.2 的**群**與 ADR-0066 §3.2 的**第 9 款閘門**
-/// 兩者的成員數門檻都是 ≥ 2，單成員桶對兩者皆無作用。
+/// Only buckets with 2 or more members are returned: both the **group**
+/// concept and the **clause 9 gate** use a membership threshold of ≥ 2, so a
+/// single-member bucket is inert for either.
 ///
-/// ADR-0066 §5.1 單位 1 的**純重構**：建桶迴圈原本內嵌於
-/// [`duplicate_groups`]，第 9 款需要**同一個**桶集合。抽出使兩者不可能各自
-/// 建桶而悄悄分岔；也使 `style_fingerprint()`（本操作最貴的一步）
-/// 在一次前置檢查中只跑一輪。
+/// This is a **pure refactor**: the bucket-building loop used to live inside
+/// [`duplicate_groups`], but clause 9 needs the exact same set of buckets.
+/// Pulling it out makes it impossible for the two to build buckets
+/// separately and silently drift apart, and it also means
+/// `style_fingerprint()` — the most expensive step in this operation — runs
+/// only once per precondition check instead of twice.
 fn fingerprint_buckets(xot: &Xot, document: Node, family: StyleFamily) -> Vec<BTreeSet<String>> {
     let mut by_fingerprint: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (name, node) in automatic_styles_of(xot, document, family) {
@@ -1753,22 +1956,29 @@ fn fingerprint_buckets(xot: &Xot, document: Node, family: StyleFamily) -> Vec<BT
         .collect()
 }
 
-/// 一次建桶的全部產物：**非群桶**、以及由桶導出的群。
+/// The full output of one bucket-building pass: the **non-group buckets**,
+/// and the groups derived from the buckets.
 ///
-/// ADR-0066 §3.2.5：前置檢查只建一次桶、只數一次使用者。
+/// Buckets are built and users are counted exactly once per precondition
+/// check.
 ///
-/// **為什麼分成 `non_group_buckets` 與 `groups` 而不是「全部桶 ＋ users」**：
-/// 第 9 款的條件一（載體整值使用者 ≥ 1 的成員數 < 2）與
-/// [`group_of_bucket`] 的排除條件是**同一個述詞**——ADR-0066 §2.6 的封閉定理
-/// 逐字依賴這件事。若閘門自己再數一次使用者，那個述詞就有了**兩份實作**，
-/// 定理便從結構性質退化成「兩處碰巧一致」。這裡改為：
-/// **一個桶要嘛成群、要嘛落入 `non_group_buckets`**，閘門只看後者，
-/// 條件一因此不需要（也無法）被重算。
+/// **Why split into `non_group_buckets` and `groups` instead of "all
+/// buckets plus a user count"**: clause 9's first condition (fewer than 2
+/// members with at least one carrier-level user) and [`group_of_bucket`]'s
+/// exclusion condition are **the same predicate** — the closure argument
+/// for the gate depends on this being literally true. If the gate recounted
+/// users itself, that predicate would have two separate implementations,
+/// and the argument would degrade from a structural guarantee into "these
+/// two happen to agree today". Instead: **a bucket either becomes a group,
+/// or it falls into `non_group_buckets`** — the gate only looks at the
+/// latter, so its first condition never needs to be (and cannot be)
+/// recomputed.
 struct ConvergeCandidates {
-    /// 成員數 ≥ 2、但**未**通過 ADR-0032 §2.2 納入條件的桶
-    /// ——即條件一（`with_users.len() < 2`）成立者，**恰為**閘門的域。
+    /// Buckets with 2 or more members that did **not** pass the
+    /// group-inclusion condition — i.e. where `with_users.len() < 2` holds.
+    /// This set is **exactly** the gate's domain.
     non_group_buckets: Vec<BTreeSet<String>>,
-    /// 通過 ADR-0032 §2.2 納入條件的桶。
+    /// Buckets that passed the group-inclusion condition.
     groups: Vec<DuplicateGroup>,
 }
 
@@ -1788,8 +1998,9 @@ fn converge_candidates(xot: &Xot, document: Node, family: StyleFamily) -> Conver
     }
 }
 
-/// §2.2 的納入條件：成員數 ≥ 2（由 [`fingerprint_buckets`] 保證），
-/// 且至少 2 個成員各有 ≥ 1 個使用者。
+/// Group-inclusion condition: at least 2 members (guaranteed by
+/// [`fingerprint_buckets`]), and at least 2 of those members each have ≥ 1
+/// user.
 fn group_of_bucket(
     members: &BTreeSet<String>,
     users: &BTreeMap<String, usize>,
@@ -1802,9 +2013,10 @@ fn group_of_bucket(
     if with_users.len() < 2 {
         return None;
     }
-    // §2.3：canonical 為 byte 序最小者。`BTreeSet` 即 byte 序。
+    // Canonical is the lexicographically smallest name. `BTreeSet` already
+    // iterates in that order.
     let mut iter = with_users.iter();
-    let canonical = iter.next().expect("非空").clone();
+    let canonical = iter.next().expect("non-empty").clone();
     Some(DuplicateGroup {
         non_canonical: iter.cloned().collect(),
         canonical,
@@ -1812,43 +2024,50 @@ fn group_of_bucket(
     })
 }
 
-/// §2.2 的納入條件：成員數 ≥ 2，且至少 2 個成員各有 ≥ 1 個使用者。
+/// Group-inclusion condition: at least 2 members, and at least 2 of them
+/// each have ≥ 1 user.
 fn duplicate_groups(xot: &Xot, document: Node, family: StyleFamily) -> Vec<DuplicateGroup> {
     converge_candidates(xot, document, family).groups
 }
 
-/// 本次前置條件求值的**側別**（ADR-0066 §3.2.3）。
+/// Which **side** this precondition check is evaluating.
 ///
-/// `measure_repair_metric()` 會被**來源**與**改寫後**內容各呼叫一次以取得
-/// `before`／`after`；加進 `check_converge_preconditions()` 的前置條件因此會
-/// 自動被套到引擎自己的產出上。第 9 款**只在來源側行使**，故必須有一個顯式
-/// 參數把兩次呼叫分開。
+/// `measure_repair_metric()` calls this once for the **source** content and
+/// once for the **rewritten** content to get `before`/`after`; any
+/// precondition added to `check_converge_preconditions()` therefore
+/// automatically gets applied to the engine's own output too. Clause 9 must
+/// run **only on the source side**, so an explicit parameter is needed to
+/// tell the two calls apart.
 ///
-/// **為什麼不是「把閘門移到獨立呼叫點」**：那會破壞款序
-/// （ADR-0066 §4 正向第 4 項），使 `error.message` 在第 3 款與第 9 款之間翻動；
-/// 見證 `R12-ORDER`（第四輪覆核實測）。
+/// **Why not just move the gate to its own call site**: that would break
+/// the required clause ordering, causing `error.message` to flip between
+/// reporting clause 3 and clause 9 depending on which ran first — a
+/// regression that was caught by a dedicated ordering test.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MetricSide {
-    /// 呼叫端交付的內容——第 9 款在此行使。
+    /// The content the caller supplied — clause 9 runs here.
     Source,
-    /// 本引擎剛產生的候選輸出——第 9 款**不**行使。
+    /// The candidate output the engine just produced — clause 9 does
+    /// **not** run here.
     Rewritten,
 }
 
-/// ADR-0032 §2.4 的 fail-closed 前置條件，加上 ADR-0066 §3.2 的第 9 款。
+/// The fail-closed preconditions, including clause 9.
 ///
-/// 第 6 款（跨 part 使用者）**結構上恆假**，故不實作為執行期檢查：
-/// 依 ADR-0030 §2.3.2，`content.xml` 的 automatic style 其 scope 即該 part，
-/// `styles.xml` 無法引用它們。詳見 ADR-0032 §2.4.6。
+/// Clause 6 (cross-part users) is **structurally always false**, so it is
+/// not implemented as a runtime check: an automatic style in `content.xml`
+/// is scoped to that part, so `styles.xml` can never reference one.
 ///
-/// **款序**（ADR-0066 §4 正向第 4 項）：ADR-0050 文件 family → 第 5／8 款 →
-/// **第 9 款** → 第 3／4 款 → 第 7 款。第 9 款必須置於 `in_group.is_empty()`
-/// 早退**之前**——它要攔的正是「一個群都沒有」的那些輸入。
+/// **Clause order** matters: document family → clauses 5/8 → **clause 9** →
+/// clauses 3/4 → clause 7. Clause 9 must run **before** the
+/// `in_group.is_empty()` early return — it exists precisely to catch inputs
+/// where there are no groups at all.
 ///
-/// **單遍**（ADR-0066 §3.2.5）：第 7 款與第 9 款需要的量在**同一輪**
-/// `descendants()` 走訪中算出。逐桶重掃是 |候選桶| × |文件| × |表| 的三重迴圈，
-/// 在 1,514 個 paragraph 樣式的真實文件上由 10.40 秒變成 95.89 秒
-/// `RESOURCE_DEADLINE_EXCEEDED`（ADR-0066 §1.3）。
+/// **Single pass**: the values clause 7 and clause 9 need are both computed
+/// in the **same** `descendants()` walk. Rescanning per bucket is a triple
+/// loop over |candidate buckets| × |document| × |table|, which on a real
+/// document with 1,514 paragraph styles took the runtime from 10.40 seconds
+/// to 95.89 seconds — enough to trip `RESOURCE_DEADLINE_EXCEEDED`.
 fn check_converge_preconditions(
     xot: &Xot,
     document: Node,
@@ -1856,15 +2075,19 @@ fn check_converge_preconditions(
     candidates: &ConvergeCandidates,
     side: MetricSide,
 ) -> Result<()> {
-    // ADR-0050 §3.1：document family 前置，與 `check_delete_preconditions` 同形。
-    // 少了這一項時，非 text 文件會走完前置、跑到後置條件才因投影拒絕 family
-    // 而失敗，得到 `REPAIR_POSTCONDITION_PROJECTION_FAILED`——同一個事實在兩個
-    // 操作上走兩條路。
-    // **ADR-0075**：與其餘兩處共用 `check_text_body()`。接受面收縮 ⇒ v5 → v6。
+    // A document-family precondition, matching the shape of
+    // `check_delete_preconditions`. Without it, a non-text document would
+    // pass every precondition and only fail later, at the postcondition
+    // stage, when the projection rejects the family — reporting
+    // `REPAIR_POSTCONDITION_PROJECTION_FAILED` for the same underlying fact
+    // that this operation and `delete` would otherwise report two different
+    // ways.
+    // Shares `check_text_body()` with the other two operations. Narrowing
+    // the acceptance surface here is why the version bumped from v5 to v6.
     check_text_body(xot, document)?;
 
-    // 第 5 款：缺 style:name（全文件，與 ADR-0030 同）。
-    // 第 8 款：跨 family 名稱碰撞。
+    // Clause 5: missing style:name (whole document, same as `delete`).
+    // Clause 8: the same name used across different families.
     let mut name_families: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     if let Some(automatic) = xot
         .descendants(document)
@@ -1892,22 +2115,31 @@ fn check_converge_preconditions(
         .flat_map(|group| group.members.iter().map(String::as_str))
         .collect();
 
-    // 第 10 款（ADR-0068 §3.1）：目標 family 內**同名多份定義**，
-    // 且該名是某群的**改寫對之名**（`canonical` 或 `non_canonical`）⇒ 拒。
+    // Clause 10: reject if the target family has **more than one
+    // definition with the same name**, and that name is one of the names a
+    // group would actually rewrite (its `canonical` or a `non_canonical`
+    // member).
     //
-    // **述詞為何綁「改寫參與」而不是「有重複」／「∈ 任一指紋桶」／「∈ 群
-    // `members`」**：後三者都會把今天 `success` 的輸入轉為拒絕
-    // ——見證 `D9`（歧義名只在非群桶內）與 `D10`（歧義名是群的孤兒成員），
-    // 兩者今天在 protocol 邊界 plan＋commit 皆 `success`（ADR-0068 §2.5）。
-    // 綁改寫參與是唯一與今天逐格一致的措辭。
+    // **Why the predicate is tied to "participates in the rewrite" rather
+    // than "is duplicated" / "is in some fingerprint bucket" / "is in a
+    // group's `members`"**: each of those broader predicates would turn an
+    // input that is `success` today into a rejection — there are
+    // constructed cases where the ambiguous name only appears in a
+    // non-group bucket, or is an orphan member of a group, and both of
+    // those still succeed at the plan+commit protocol boundary today.
+    // Tying the check to actual rewrite participation is the only wording
+    // consistent with today's behavior in every case.
     //
-    // **只在來源側行使**：`Q-3` 保證本操作不動定義，故改寫後側的多重性與來源側
-    // 逐項相同；在 `Rewritten` 側再查一次只會把引擎自己的合法產出擋下
-    // （與第 9 款同理，ADR-0066 §3.2.3）。
+    // **Runs only on the source side**: `Q-3` guarantees this operation
+    // never changes definitions, so the multiplicity on the rewritten side
+    // is identical to the source side; re-checking on the `Rewritten` side
+    // would only reject the engine's own legitimate output (the same
+    // reasoning as clause 9).
     //
-    // **視野必須與 `automatic_styles_of()` 一致**（`office:automatic-styles` 的
-    // 直接子節點 ＋ 目標 family）——與 `Q-7` 的 `unique_definition()` 同一視野。
-    // 視野不一致即分母不一致（ADR-0068 §3.1）。
+    // **The scope must match `automatic_styles_of()`** (direct children of
+    // `office:automatic-styles`, filtered to the target family) — the same
+    // scope `unique_definition()` uses for `Q-7`. A mismatched scope means a
+    // mismatched denominator.
     if side == MetricSide::Source && !candidates.groups.is_empty() {
         let rewritten_names: BTreeSet<&str> = candidates
             .groups
@@ -1925,19 +2157,22 @@ fn check_converge_preconditions(
         }
     }
 
-    // ADR-0066 §3.2：**單遍**走訪，同時算出第 7 款與第 9 款需要的量。
+    // A **single pass** computes what both clause 7 and clause 9 need.
     //
-    // 第 9 款只在來源側行使（§3.2.3），且桶集合為空時不可能觸發；
-    // 第 7 款只在有群時有作用。兩者皆不需要時整輪走訪都省掉——這使
-    // 「沒有重複候選」的文件成本與本 ADR 之前相同。
+    // Clause 9 only runs on the source side, and can't fire when the bucket
+    // set is empty; clause 7 only matters when there are groups. When
+    // neither is needed the whole walk is skipped — so a document with no
+    // duplicate candidates costs the same as it did before this check
+    // existed.
     let need_gate = side == MetricSide::Source && !candidates.non_group_buckets.is_empty();
     let need_clause_7 = !in_group.is_empty();
 
     let mut gate_hits: BTreeSet<&str> = BTreeSet::new();
     let mut outside_projection = false;
     if need_gate || need_clause_7 {
-        // 第 9 款的位置表：content 側 `NodeRef ∪ Chain ∪ KnownUnread`
-        // 中**可指涉本 family** 者（§3.2.4），附各自的值形狀（§3.2.1）。
+        // Clause 9's position table: the positions in the content-side
+        // `NodeRef ∪ Chain ∪ KnownUnread` categories that **can refer to
+        // this family**, each tagged with its value shape.
         let gate_lookup: BTreeMap<((&str, &str), (&str, &str)), bool> = if need_gate {
             crate::projection::gate_positions(family.as_str())
                 .into_iter()
@@ -1946,7 +2181,8 @@ fn check_converge_preconditions(
         } else {
             BTreeMap::new()
         };
-        // 閘門只關心**非群桶成員**是否被命中；其餘名稱不必記。
+        // The gate only cares whether **non-group-bucket members** are hit;
+        // other names don't need to be tracked.
         let bucket_members: BTreeSet<&str> = candidates
             .non_group_buckets
             .iter()
@@ -1962,38 +2198,43 @@ fn check_converge_preconditions(
             for (name_id, value) in xot.attributes(node).iter() {
                 let (local, namespace) = xot.name_ns_str(name_id);
 
-                // --- 第 9 款：分類位置的命中 ---
+                // --- Clause 9: hits at a classified position ---
                 if need_gate
                     && let Some(element) = element
                     && let Some(is_list) = gate_lookup.get(&(element, (namespace, local)))
                 {
                     if *is_list {
-                        // `styleNameRefs` 型（`rng:list` of `NCName`）⇒ 切 token。
+                        // `styleNameRefs` type (`rng:list` of `NCName`) ⇒
+                        // split into tokens.
                         for token in value.split_whitespace() {
                             if let Some(member) = bucket_members.get(token) {
                                 gate_hits.insert(member);
                             }
                         }
                     } else if let Some(member) = bucket_members.get(value.as_str()) {
-                        // 其餘一切（含無 OASIS 型別的 `loext:*`）⇒ **只比整值**。
+                        // Everything else (including `loext:*` attributes
+                        // with no OASIS type) ⇒ **compare the whole value
+                        // only**.
                         gate_hits.insert(member);
                     }
                 }
 
-                // --- 第 7 款：群內成員被**投影讀不到的屬性**引用即拒（§2.4.3）---
-                // 行為與 ADR-0032 逐字相同；只是把 `contains` 由配置 `String`
-                // 改為借用比較，並在同一輪走訪中求值。
+                // --- Clause 7: reject if a group member is referenced by
+                // an attribute the projection cannot read ---
+                // Behavior is identical to the original check; this version
+                // just compares borrowed values instead of allocating a
+                // `String`, and evaluates it in the same walk.
                 if !need_clause_7 || outside_projection {
                     continue;
                 }
                 if is_style && local == "name" && namespace == STYLE_NAMESPACE {
-                    continue; // 樣式自身的宣告
+                    continue; // the style's own declaration
                 }
                 let is_visible_carrier = family.carriers().chunks_exact(2).any(|carrier| {
                     element == Some(carrier[0]) && (namespace, local) == carrier[1]
                 });
                 if is_visible_carrier {
-                    continue; // 投影讀得到的引用
+                    continue; // a reference the projection can read
                 }
                 if value
                     .split_whitespace()
@@ -2005,13 +2246,17 @@ fn check_converge_preconditions(
         }
     }
 
-    // 第 9 款（ADR-0066 §3.2）：**桶**的載體整值使用者 < 2，
-    // 但被「可指涉本 family 的分類位置」引用的成員 ≥ 2 ⇒ 拒絕整個操作。
+    // Clause 9: a **bucket** with fewer than 2 whole-value carrier users,
+    // but with 2 or more members referenced from a position classified as
+    // able to refer to this family ⇒ reject the whole operation.
     //
-    // 條件一**不在這裡求值**：`non_group_buckets` 的定義就是它
-    // （[`converge_candidates`] 由 [`group_of_bucket`] 的回傳分流），
-    // 故「閘門只可能在非群桶上觸發」是構造事實而非兩處程式碼碰巧一致
-    // ——ADR-0066 §2.6 的封閉定理逐字依賴這一點。
+    // The first condition (fewer than 2 whole-value users) is **not
+    // re-evaluated here**: it is exactly the definition of
+    // `non_group_buckets` ([`converge_candidates`] routes based on
+    // [`group_of_bucket`]'s return value), so "the gate can only ever fire
+    // on a non-group bucket" is a fact guaranteed by construction, not two
+    // pieces of code that happen to agree — the closure argument for this
+    // gate depends on that literally.
     if need_gate {
         for members in &candidates.non_group_buckets {
             let referenced = members
@@ -2019,8 +2264,10 @@ fn check_converge_preconditions(
                 .filter(|name| gate_hits.contains(name.as_str()))
                 .count();
             if referenced >= 2 {
-                // 與第 7 款同一能力邊界（ADR-0051 §2.3）⇒ 同一個公開碼。
-                // 兩款對呼叫端**逐欄不可分辨**——ADR-0066 §3.3 明文接受。
+                // Same capability boundary as clause 7 ⇒ the same public
+                // error code. The two clauses are **indistinguishable to
+                // the caller** on every response field, and that is
+                // accepted by design.
                 return Err(repair_error("REPAIR_REFERENCE_OUTSIDE_PROJECTION"));
             }
         }
@@ -2030,7 +2277,9 @@ fn check_converge_preconditions(
         return Ok(());
     }
 
-    // 第 3／4 款：**窄化到群內成員**（§2.4.2 自證：本操作不動定義）。
+    // Clauses 3/4: **narrowed to group members** (this operation never
+    // touches definitions, so the check only needs to look at the members
+    // that will actually be renamed).
     let automatic_names: BTreeSet<String> = automatic_styles_of(xot, document, family)
         .into_iter()
         .map(|(name, _)| name)
@@ -2058,7 +2307,8 @@ fn check_converge_preconditions(
     Ok(())
 }
 
-/// §2.5 度量：指向非 canonical 成員的可見引用總數。
+/// The metric: the total count of visible references pointing at a
+/// non-canonical member.
 fn non_canonical_reference_count(
     xot: &Xot,
     document: Node,
@@ -2073,36 +2323,47 @@ fn non_canonical_reference_count(
         .sum()
 }
 
-/// automatic style 定義的**身分**：`(style:family, style:name)`。
+/// The **identity** of an automatic style definition: `(style:family, style:name)`.
 ///
-/// ADR-0060 §3.1：`None` ＝ 缺 `style:family`，`Some("")` ＝ `style:family=""`
-/// ——兩者在 ADR-0029 的接受面內都可達且相異。**這個區分只買表示忠實**；
-/// 辨識力來自 [`StyleLedger`] 的**重數**與 canonical 值。
+/// `None` means `style:family` is missing; `Some("")` means
+/// `style:family=""` — both are reachable and distinct among the inputs this
+/// module accepts. **This distinction alone only buys a faithful
+/// representation**; the actual discriminating power comes from
+/// [`StyleLedger`]'s **multiplicity** and canonical value.
 type StyleIdentity = (Option<String>, String);
 
-/// automatic style 定義的帳本：**保留重數**的排序 multiset。
+/// The ledger of automatic style definitions: a sorted multiset that
+/// **preserves multiplicity**.
 ///
-/// ADR-0060 §1.2：以 `style:name` 單獨作鍵的 map 是一個**有損投影**，
-/// 只在「登錄域內每個定義都有 name 且 name 全域唯一」時非失真。
-/// 後者不是 `delete` 的接受面所保證的（跨 family 同名**合法**），
-/// 故合法輸入即可使兩個定義互相覆蓋，使 `P-3` 算錯。
+/// A map keyed on `style:name` alone would be a **lossy projection**: it is
+/// faithful only when every definition in the registration domain has a name
+/// and that name is globally unique. Nothing guarantees the latter here (the
+/// same name in different families is legal), so legal input can make two
+/// definitions overwrite each other in such a map, which would make `P-3`
+/// count wrong.
 ///
-/// **不得摺回 map**：即使保留 [`StyleIdentity`] 的 `Option`，摺掉重數就摺掉了
-/// 辨識力（ADR-0060 §3.1 的明文聲明）。
+/// **Must not be folded back into a map**: even keeping [`StyleIdentity`]'s
+/// `Option`, folding away the multiplicity folds away the discriminating
+/// power.
 type StyleLedger = Vec<(StyleIdentity, String)>;
 
-/// 登錄域：文件樹內**全部** `office:automatic-styles` 容器的**直接子** `style:style`。
+/// The registration domain: the **direct children** `style:style` of **every**
+/// `office:automatic-styles` container in the document tree.
 ///
-/// ADR-0070 §2：容器域由「文件序第一個容器」擴為「全部容器」；容器**直接子節點**
-/// 的收錄規則不變。擴域的理由是同一個函式服務兩個呼叫點——`converge` 的 `Q-3`
-/// 與 `delete` 的 `P-3`——而第一容器視野在兩處各自產生一個具名缺陷：
-/// `converge` 靜默改動第二個以後容器內的定義（ADR-0070 §1.1），
-/// `delete` 的 `P-3` 對「同鍵跨容器出現」的文件偽陽性拒絕（同 §1.2）。
+/// The container domain covers every container, not just the first one in
+/// document order; the rule for which children count is unchanged. This
+/// function serves two call sites — `converge`'s `Q-3` and `delete`'s
+/// `P-3` — and a first-container-only view produced a distinct bug at each:
+/// `converge` would silently change definitions in a second or later
+/// container, and `delete`'s `P-3` would falsely reject a document merely
+/// because the same key appears in more than one container.
 ///
-/// **保證域的措辭上限**（ADR-0070 §2.1，不得寬於此）：本函式錨定的防護
-/// 只對上開登錄域內的定義成立。位於該域之外的定義子樹（`office:styles`、
-/// `office:master-styles`、任何 `office:*` 容器之外）**不在保證內**——
-/// 該未防護類與容器枚舉正交，登錄於 ADR-0070 §6.1，處置歸 ADR-0072。
+/// **Upper bound on what this guarantees**: the protection anchored by this
+/// function only holds for definitions inside the registration domain above.
+/// Definition subtrees outside that domain (`office:styles`,
+/// `office:master-styles`, anywhere outside an `office:*` container) are
+/// **not covered** — that unprotected class is orthogonal to container
+/// enumeration and is a separate, tracked limitation.
 fn automatic_style_ledger(xot: &Xot, document: Node) -> StyleLedger {
     let mut ledger: StyleLedger = Vec::new();
     for automatic in xot
@@ -2118,16 +2379,19 @@ fn automatic_style_ledger(xot: &Xot, document: Node) -> StyleLedger {
             }
         }
     }
-    // 排序使相等比較成為 multiset 相等，且與文件順序無關（ADR-0060 §1.4 的 `T2`）。
+    // Sorting turns equality comparison into multiset equality, independent
+    // of document order.
     ledger.sort();
     ledger
 }
 
-/// `before` 相對 `after` 的 multiset 差——即 `before` 有而 `after` 沒有的條目，
-/// **保留重數**。
+/// The multiset difference of `before` relative to `after` — the entries
+/// present in `before` but not in `after`, **preserving multiplicity**.
 ///
-/// 兩者都已排序，故雙指標一次線性掃描即可。**兩個指標都要能單獨前進**：
-/// 只在相等時前進 `after` 會把「`after` 排在前面的其他條目」誤判為不匹配。
+/// Both inputs are already sorted, so a single linear two-pointer scan is
+/// enough. **Both pointers must be able to advance independently**:
+/// advancing `after` only on a match would misclassify other entries that
+/// sort earlier in `after` as non-matches.
 fn ledger_difference(before: &StyleLedger, after: &StyleLedger) -> StyleLedger {
     let mut removed = Vec::new();
     let mut left = 0;
@@ -2148,12 +2412,14 @@ fn ledger_difference(before: &StyleLedger, after: &StyleLedger) -> StyleLedger {
     removed
 }
 
-/// ADR-0030 §2.5.1 交叉檢查的比較量（ADR-0060 §3.1.1）：
-/// **完全消失的 distinct `(family, name)` 鍵數**。
+/// The quantity compared during the cross-check: **the number of distinct
+/// `(family, name)` keys that disappeared entirely**.
 ///
-/// `StyleDb.auto_content` 是 `BTreeMap<(family, name), _>`、後寫覆蓋，
-/// 故 `stats.autoContentStyles` 計的是 **distinct key 數**。拿 multiset 的
-/// entry 數去對它，會把「同鍵重複的未引用定義被正確全刪」翻成偽陽性。
+/// `StyleDb.auto_content` is a `BTreeMap<(family, name), _>` where a later
+/// write overwrites an earlier one, so `stats.autoContentStyles` counts
+/// **distinct keys**. Comparing that against the multiset's raw entry count
+/// would turn "every duplicate-keyed unreferenced definition was correctly
+/// deleted" into a false positive failure.
 fn vanished_key_count(before: &StyleLedger, after: &StyleLedger) -> usize {
     let survivors: BTreeSet<&StyleIdentity> = after.iter().map(|(key, _)| key).collect();
     before
@@ -2164,14 +2430,20 @@ fn vanished_key_count(before: &StyleLedger, after: &StyleLedger) -> usize {
         .len()
 }
 
-/// **來源側**投影：失敗表示來源有投影不支援的構造——**能力邊界**。
+/// The **source-side** projection: a failure here means the source uses a
+/// construction the projection does not support — a **capability boundary**,
+/// not a bug.
 ///
-/// ADR-0034 §2.7.1 第 5 項當初以 `cause` 帶出被吞掉的投影碼，理由是
-/// 呼叫端須能區分「你的文件用了未實作的繼承來源／未分類的引用」與「引擎壞了」。
-/// **該理由已由 ADR-0051 §3.5 清償**：`REPAIR_PRECONDITION_UNSUPPORTED`（宣告拒絕）／
-/// `REPAIR_PRESERVATION_VIOLATION`（引擎違約）／`TOOL_INTERNAL_FAILURE`（引擎壞了）
-/// 三個**公開碼**已把該區分說完，「哪個構造」改由逐 cause 靜態 `error.message` 承載。
-/// core 層仍保留 code 與 detail（ADR-0051 §3.8 第 7 項），只是不再上浮到協定面。
+/// An earlier version surfaced the swallowed projection code via `cause`, so
+/// callers could tell "your document uses an unimplemented inheritance
+/// source / unclassified reference" apart from "the engine is broken". That
+/// distinction is now carried by three separate **public codes** instead:
+/// `REPAIR_PRECONDITION_UNSUPPORTED` (a declared rejection),
+/// `REPAIR_PRESERVATION_VIOLATION` (an engine contract violation), and
+/// `TOOL_INTERNAL_FAILURE` (the engine is genuinely broken). Which specific
+/// construction triggered it is now carried by a static `error.message` per
+/// cause instead. The core layer still keeps the code and detail
+/// internally; they just no longer surface to the protocol layer.
 fn projection_of_source(
     content: &[u8],
     styles: &[u8],
@@ -2183,12 +2455,17 @@ fn projection_of_source(
     )
 }
 
-/// **輸出側**投影：失敗表示**引擎自己產出的文件**投影不了——**缺陷**，不是能力邊界。
+/// The **output-side** projection: a failure here means the document the
+/// engine itself just produced cannot be projected — a **defect**, not a
+/// capability boundary.
 ///
-/// ADR-0051 §3.3：兩側原本共用同一個包裝，產生**逐字相同**的 cause，
-/// 使「來源含有…」的具體訊息會在輸出側失敗時被發出——**那是一句關於來源的假話**。
-/// 側別以獨立核心碼分開後，輸出側落到 §3.2 的 fallback（與 γ 同處置）。
-/// 該碼**不登錄於 `spec/`、不上浮到協定面**，只決定選哪一條訊息。
+/// The two sides used to share the same wrapper and produce an **identical**
+/// cause, so a message like "the source contains…" could be emitted for an
+/// output-side failure — which is simply false, since it is a statement
+/// about the source. Splitting the two sides onto separate internal codes
+/// means the output side now falls back to a generic message instead. That
+/// internal code is **not part of the public spec and never surfaces to the
+/// protocol layer** — it only decides which message gets picked.
 fn projection_of_rewritten(
     content: &[u8],
     styles: &[u8],
@@ -2200,11 +2477,13 @@ fn projection_of_rewritten(
     )
 }
 
-/// ADR-0051 §3.3：**側別選擇只在這一處**。
+/// **The source/output distinction is decided in exactly one place.**
 ///
-/// 兩個 `verify_*_postconditions` 都經由本函式取得 before／after 投影，
-/// 使「哪一側用哪個包裝」成為單一決策點——否則每加一個修復操作就多一次
-/// 寫錯的機會，而寫錯的後果是輸出側缺陷戴著來源側的 cause（§3.3）。
+/// Both `verify_*_postconditions` functions get their before/after
+/// projections through this function, making "which side uses which
+/// wrapper" a single decision point — otherwise every new repair operation
+/// would be one more chance to get it wrong, and getting it wrong here means
+/// an output-side defect ends up wearing a source-side cause.
 fn projections_of(
     original_content: &[u8],
     rewritten_content: &[u8],
@@ -2218,18 +2497,25 @@ fn projections_of(
     Ok((before, after))
 }
 
-/// ADR-0055 §3.1：**控制／資源類核心碼原樣回傳，不套包裝。**
+/// **Control/resource-class core codes are returned unchanged, without the
+/// wrapper.**
 ///
-/// 重映後的碼以 `REPAIR_` 起首，會被 `repair_failure()` 的收攏臂接走而變成
-/// `REPAIR_PRECONDITION_UNSUPPORTED`（`operation`／exit 5）。取消與逾時
-/// **不是關於文件內容的任何陳述**，`XML_LIMIT_*` 在 `spec/06` §5 的凍結詞彙裡
-/// 已被分類為資源條件（ADR-0027）——三者的真碼都是 `RESOURCE_*` 且都已登錄。
+/// A remapped code starts with `REPAIR_` and would otherwise be picked up
+/// by the catch-all branch of `repair_failure()` and turned into
+/// `REPAIR_PRECONDITION_UNSUPPORTED` (an `operation`-class rejection).
+/// Cancellation and timeout **are not statements about the document's
+/// content at all**, and the `XML_LIMIT_*` family is already classified as
+/// a resource condition — all three map to a `RESOURCE_*` code.
 ///
-/// **兩側同樣處置**：ADR-0051 §3.3 的側別分離是為了讓「來源含有…」不出現在
-/// 輸出側失敗上；資源邊界兩側都不是關於來源的陳述，側別在此無區分意義。
+/// **Both sides are handled the same way here**: the source/output
+/// distinction elsewhere exists so that "the source contains…" cannot leak
+/// onto an output-side failure, but a resource boundary is not a statement
+/// about the source on either side, so the distinction does not matter
+/// here.
 ///
-/// XML **格式**群（`XML_MALFORMED` 等）**不在此列**——其現行公開碼與訊息為真
-/// （ADR-0055 §3.2），維持重映。
+/// The XML **format** family (`XML_MALFORMED` and similar) is **not**
+/// included in this pass-through — its existing public code and message are
+/// accurate, so it keeps going through the remapping.
 fn remap_projection_failure(
     result: Result<DocumentProjection>,
     code: &'static str,
@@ -2246,24 +2532,32 @@ fn remap_projection_failure(
         PackageError::new(Diagnostic::error(code).detail(detail))
     })
 }
-/// ADR-0062 §3.1：**跨實例**的全樹句法比對。
+/// Whole-tree syntactic comparison **across two separate trees** (as
+/// opposed to comparing a tree with itself).
 ///
-/// 對 `xot` 可表示的 parsed-tree value **窮盡**（`ValueType` 恰七個變體）：
-/// `descendants()` 走 Document／Element／Text／Comment／PI 五種，
-/// attribute 與 namespace 宣告另由 element accessor 比。
+/// This is **exhaustive** over every parsed-tree value that `xot` can
+/// represent (there are exactly seven value-type variants): `descendants()`
+/// walks Document / Element / Text / Comment / PI, and attributes and
+/// namespace declarations are compared separately via the element
+/// accessors.
 ///
-/// **不在比對內**（lexical 層，非 node model 漏項，ADR-0062 §3.1）：
-/// 元素的 lexical prefix、屬性書寫順序、namespace 宣告順序、
-/// self-closing／CDATA／引號風格、XML 宣告。
+/// **Not compared** (these are lexical-layer details, not gaps in the node
+/// model): an element's lexical prefix, attribute write order, namespace
+/// declaration order, self-closing/CDATA/quote style, and the XML
+/// declaration.
 ///
-/// # 每一個名字都比字串（ADR-0062 §2.4）
+/// # Every name is compared as a string
 ///
-/// `NameId`／`PrefixId`／`NamespaceId` 都是 **arena 內的索引**，只在其所屬 `Xot`
-/// 內有意義；兩個 `Xot` 對同一個名字可能 intern 出不同的 id。
-/// **PI 的 `target()` 也是 `NameId`**——這一項曾在設計期的原型探針中被漏掉，
-/// 因為該探針以「同一 bytes 解析兩次」測試、intern 順序恰同而測不出來。
-/// 而 `delete` 正會移除可能含 unique name 的較早子樹，故 production 的
-/// intern 順序**真的**會不同。由 `adr0062_跨實例的intern順序位移不影響判定` 釘住。
+/// `NameId`/`PrefixId`/`NamespaceId` are all **indices into an arena** and
+/// are only meaningful within the `Xot` they belong to; two different
+/// `Xot`s can intern the same name to different ids.
+/// **A processing instruction's `target()` is also a `NameId`** — an
+/// earlier prototype missed this, because it tested by parsing the same
+/// bytes twice, so both trees happened to intern names in the same order
+/// and the bug never showed up. In production, `delete` removes an earlier
+/// subtree that may contain a unique name, so the intern order on the two
+/// sides genuinely can differ. This is pinned down by the
+/// `cross_instance_intern_order_shift_does_not_affect_verdict` test.
 fn trees_equal(
     left: &Xot,
     left_root: Node,
@@ -2271,7 +2565,8 @@ fn trees_equal(
     right_root: Node,
     control: &ExecutionControl,
 ) -> Result<bool> {
-    // streaming——不先收兩個 `Vec<Node>`（ADR-0062 §6 第 8 項）。
+    // Streaming — the two node sequences are not collected into
+    // `Vec<Node>` up front.
     let mut left_nodes = left.descendants(left_root);
     let mut right_nodes = right.descendants(right_root);
     let mut seen: u32 = 0;
@@ -2305,7 +2600,7 @@ fn node_equal(left: &Xot, a: Node, right: &Xot, b: Node) -> bool {
         (Value::Text(x), Value::Text(y)) => x.get() == y.get(),
         (Value::Comment(x), Value::Comment(y)) => x.get() == y.get(),
         (Value::ProcessingInstruction(x), Value::ProcessingInstruction(y)) => {
-            // target 是 `NameId`——**必須比字串**（§2.4）。
+            // target is a NameId — it must be compared as a string.
             left.name_ns_str(x.target()) == right.name_ns_str(y.target()) && x.data() == y.data()
         }
         (Value::Document, Value::Document) => true,
@@ -2313,8 +2608,8 @@ fn node_equal(left: &Xot, a: Node, right: &Xot, b: Node) -> bool {
     }
 }
 
-/// 排序後的 `(namespace, local, value)` view——不逐鍵線性 `find`
-/// （單元素最壞為平方，ADR-0062 §6 第 8 項）。
+/// A sorted `(namespace, local, value)` view — avoids a linear `find` per
+/// key, which would be quadratic in the worst case for a single element.
 fn attribute_view(xot: &Xot, node: Node) -> Vec<(&str, &str, &str)> {
     let mut view: Vec<(&str, &str, &str)> = xot
         .attributes(node)
@@ -2338,10 +2633,12 @@ fn namespace_view(xot: &Xot, node: Node) -> Vec<(&str, &str)> {
     view
 }
 
-/// ADR-0062 §3.1 第 1 步（`delete`）：對輸入樹**就地**套用宣告的改動。
+/// First step of postcondition verification for `delete`: apply the
+/// declared change to the input tree **in place**.
 ///
-/// **接收已算出的選取結果**，不重算（ADR-0062 §6 第 7 項）。
-/// **必須在 `P-3` 之後呼叫**——`P-3` 要用未改動的輸入帳本與 selector（§2.3）。
+/// **Takes an already-computed selection** rather than recomputing it.
+/// **Must be called after `P-3`** — `P-3` needs the unmodified input
+/// ledger and selector.
 fn reconstruct_delete(xot: &mut Xot, doomed: Vec<Node>) -> Result<()> {
     for node in doomed {
         xot.remove(node)
@@ -2350,11 +2647,13 @@ fn reconstruct_delete(xot: &mut Xot, doomed: Vec<Node>) -> Result<()> {
     Ok(())
 }
 
-/// ADR-0062 §3.1 第 1 步（`converge`）：同上。
+/// First step of postcondition verification for `converge`: same idea as
+/// above.
 ///
-/// **接收已算出的群**，不重算——converge 改完使用者後，`duplicate_groups()` 的
-/// 「至少兩個成員各有使用者」納入條件**可能改變**（ADR-0062 §6 第 7 項）。
-/// **必須在 `Q-5` 之後呼叫**（§2.3）。
+/// **Takes the already-computed groups** rather than recomputing them —
+/// once `converge` has rewritten the users, `duplicate_groups()`'s
+/// eligibility condition ("at least two members each have a user") can
+/// change. **Must be called after `Q-5`**.
 fn reconstruct_converge(
     xot: &mut Xot,
     document: Node,
@@ -2390,12 +2689,14 @@ fn reconstruct_converge(
     }
 }
 
-/// ADR-0030 §2.5 的 `P-1`／`P-2`／`P-3`。
-/// ADR-0032 §2.6：`Q-1`–`Q-5`。
+/// Postconditions `P-1`/`P-2`/`P-3`, and `Q-1`-`Q-5` for `converge`.
 ///
-/// `Q-3`＋`Q-4`＋`Q-5` 是**純句法**的（不經投影），把輸出與輸入的差集刻畫為
-/// 「若干 `text:style-name` 值由群成員換成該群 canonical 名」——§2.8.3 的承重
-/// 論證掛在這三者上。`Q-1`／`Q-2` 為語意層的第二道確認。
+/// `Q-3` + `Q-4` + `Q-5` are **purely syntactic** (no projection involved):
+/// together they characterize the difference between output and input as
+/// "some `text:style-name` values changed from a group member's name to
+/// that group's canonical name" — the load-bearing argument for this
+/// operation's safety rests on these three. `Q-1`/`Q-2` are a second,
+/// semantic-layer confirmation.
 fn verify_converge_postconditions(
     original_content: &[u8],
     styles: &[u8],
@@ -2403,10 +2704,12 @@ fn verify_converge_postconditions(
     family: StyleFamily,
     control: &ExecutionControl,
 ) -> Result<()> {
-    // ADR-0065 §5.2.1：**production wrapper 是選取結果的唯一計算點**。
-    // inner 收選取函數而非自己算，使測試能注入「executor 與 verifier 共用
-    // 同一個錯誤選取結果」這個錯誤模型——**不留任何 test-only 符號**，
-    // 測試與出貨走同一份接線。
+    // The production wrapper is the single place where the selection is
+    // actually computed. The inner function takes the selection function
+    // as a parameter instead of computing it itself, so a test can inject
+    // the failure mode "the executor and the verifier share the same wrong
+    // selection" — without leaving behind any test-only symbol, since
+    // tests and production wiring go through the same code path.
     verify_converge_postconditions_with_selection(
         original_content,
         styles,
@@ -2428,18 +2731,23 @@ fn verify_converge_postconditions_with_selection(
     let (original_xot, original_document) = parse(original_content, control)?;
     let (new_xot, new_document) = parse(rewritten_content, control)?;
 
-    // Q-3：樣式定義逐 byte 未動（既不新增、不刪除、不修改）。
-    // **保全域**＝ 全部 `office:automatic-styles` 容器的直接子定義
-    // （ADR-0070 §2.1 的措辭上限，一字不得寬於此）；該域之外的定義子樹
-    // 不在本保證內，見 `automatic_style_ledger()` 的說明與 ADR-0070 §6.1。
+    // Q-3: style definitions are untouched byte-for-byte (no additions, no
+    // deletions, no modifications).
+    // **The scope of this guarantee** is the direct child definitions of
+    // every `office:automatic-styles` container; definition subtrees
+    // outside that scope are not covered by this guarantee — see
+    // `automatic_style_ledger()`.
     if automatic_style_ledger(&original_xot, original_document)
         != automatic_style_ledger(&new_xot, new_document)
     {
         return Err(repair_error("REPAIR_POSTCONDITION_STYLE_MODIFIED"));
     }
 
-    // Q-4／Q-5：逐節點平行走訪，任何差異必須是「群成員 → 該群 canonical」。
-    // **選取只算一次**（ADR-0062 §6 第 7 項），由 wrapper 傳進來的 `select`。
+    // Q-4/Q-5: walk both trees node by node in parallel; every difference
+    // found must be "a group member's name changed to that group's
+    // canonical name".
+    // **The selection is computed only once**, via the `select` function
+    // passed in by the wrapper.
     let groups = select(&original_xot, original_document, family);
     let mut expected: BTreeMap<String, String> = BTreeMap::new();
     for group in &groups {
@@ -2453,7 +2761,8 @@ fn verify_converge_postconditions_with_selection(
         return Err(repair_error("REPAIR_POSTCONDITION_UNEXPECTED_REWRITE"));
     }
     let carriers = family.carriers();
-    // ADR-0065 §3.2：`Q-7` 的輸入取自**這一次走訪的觀察**，不取自 `groups`。
+    // `Q-7`'s input comes from what is **observed during this same walk**,
+    // not from `groups`.
     let mut substitutions: BTreeSet<(String, String)> = BTreeSet::new();
     for (before, after) in before_nodes.iter().zip(after_nodes.iter()) {
         let before_attributes = attribute_map(&original_xot, *before);
@@ -2472,8 +2781,10 @@ fn verify_converge_postconditions_with_selection(
             if before_value == after_value {
                 continue;
             }
-            // Q-4：只有目標載體的 text:style-name 可以變，且其**舊值**必須是
-            // 某個納入群的非 canonical 成員——否則就是不該被改的節點被改了。
+            // Q-4: only the target carrier's text:style-name may change,
+            // and its **old value** must be a non-canonical member of some
+            // eligible group — otherwise a node that should not have
+            // changed was changed.
             let is_visible_carrier = is_carrier.is_some_and(|carrier| {
                 let (attribute_namespace, attribute_local) = carrier[1];
                 key == &format!("{attribute_namespace}:{attribute_local}")
@@ -2484,7 +2795,8 @@ fn verify_converge_postconditions_with_selection(
             let Some(canonical) = expected.get(before_value) else {
                 return Err(repair_error("REPAIR_POSTCONDITION_UNEXPECTED_REWRITE"));
             };
-            // Q-5：新值必須恰為**該處舊值所屬群**的 canonical 名。
+            // Q-5: the new value must be exactly the canonical name of the
+            // group that the old value belonged to.
             if canonical != after_value {
                 return Err(repair_error(
                     "REPAIR_POSTCONDITION_CONVERGENCE_TARGET_MISMATCH",
@@ -2494,13 +2806,15 @@ fn verify_converge_postconditions_with_selection(
         }
     }
 
-    // Q-1／Q-2：語意層的第二道確認（獨立於上述句法檢查的程式路徑）。
+    // Q-1/Q-2: a second, semantic-layer confirmation, on a code path
+    // independent of the syntactic checks above.
     let (before, after) = projections_of(original_content, rewritten_content, styles, control)?;
     if before.stats.unresolved_style_refs != after.stats.unresolved_style_refs {
         return Err(repair_error("REPAIR_POSTCONDITION_DANGLING_REFERENCE"));
     }
-    // 收斂改變 provenance（`style` 欄位）但不得改變任何屬性**值**，故只比
-    // `(propertyKey, value)`——§2.6 的逐欄位範圍。
+    // Convergence changes provenance (the `style` field) but must not
+    // change any property **value**, so only `(propertyKey, value)` is
+    // compared here.
     let values = |nodes: &[crate::projection::ProjectionNode]| -> Vec<Vec<(String, String)>> {
         nodes
             .iter()
@@ -2517,14 +2831,18 @@ fn verify_converge_postconditions_with_selection(
     {
         return Err(repair_error("REPAIR_POSTCONDITION_COMPUTED_STYLE_CHANGED"));
     }
-    // Q-6：**宣告差集重建**（ADR-0062 §3.1）。
+    // Q-6: rebuild the declared difference set by re-applying the
+    // recorded change and comparing.
     //
-    // 排在 `Q-5` **之後**——`Q-4`／`Q-5` 要逐節點比對**原始 carrier 的屬性值**，
-    // 就地 mutation 會毀掉它們的輸入（§2.3）。注意 `Q-3` 不受影響
-    // （它只比 automatic-style 定義，而本重建不動定義），故 `Q-3` 不是這個
-    // 順序要求的來源——ADR-0062 修訂 1 更正了草稿的這個錯誤。
+    // Ordered **after** `Q-4`/`Q-5` — those need to compare the **original
+    // carrier attribute values** node by node, and an in-place mutation
+    // would destroy their input. Note `Q-3` is unaffected (it only
+    // compares automatic-style definitions, and this reconstruction does
+    // not touch definitions), so `Q-3` is not the reason for this
+    // ordering requirement.
     //
-    // 上面的 `projections_of()` 讀的是 bytes 而非樹，故不受就地 mutation 影響。
+    // `projections_of()` above reads bytes rather than the tree, so it is
+    // unaffected by the in-place mutation.
     let mut original_xot = original_xot;
     reconstruct_converge(&mut original_xot, original_document, family, &groups);
     if !trees_equal(
@@ -2537,19 +2855,24 @@ fn verify_converge_postconditions_with_selection(
         return Err(repair_error("REPAIR_POSTCONDITION_UNEXPECTED_REWRITE"));
     }
 
-    // `Q-7`：**選取健全性的獨立覆核**（ADR-0065 §3.2）。
+    // `Q-7`: an independent check of the soundness of the selection.
     //
-    // `substitutions` 取自 `Q-4`／`Q-5` 的**觀察**，不取自 `groups`
-    // ——這是它獨立於分桶的關鍵。比對直接走樹，不經 `canonical_subtree()`。
+    // `substitutions` comes from what `Q-4`/`Q-5` **observed**, not from
+    // `groups` — that is what makes it independent of the bucketing logic.
+    // The comparison walks the tree directly, without going through
+    // `canonical_subtree()`.
     //
-    // **前提**：`Q-3` 已通過（輸出定義 ≡ 輸入定義），故查輸出樹與 selector
-    // 分群時看的定義同義。順序不可調換（ADR-0065 §3.2）。
+    // **Precondition**: `Q-3` has already passed (output definitions are
+    // equivalent to input definitions), so looking up definitions in the
+    // output tree means the same thing as when the selector grouped them.
+    // This ordering cannot be swapped.
     for (from, to) in &substitutions {
         let (Some(old_definition), Some(new_definition)) = (
             unique_definition(&new_xot, new_document, family, from),
             unique_definition(&new_xot, new_document, family, to),
         ) else {
-            // 不存在或**不唯一**——後者是 ADR-0065 §3.2.1 的 exactly-one 臂。
+            // Missing, or **not unique** — the latter is the exactly-one
+            // arm of the lookup.
             return Err(repair_error_with_detail(
                 "REPAIR_POSTCONDITION_CONVERGENCE_TARGET_NOT_EQUIVALENT",
                 format!("{from}#ambiguous-definition"),
@@ -2566,7 +2889,8 @@ fn verify_converge_postconditions_with_selection(
     Ok(())
 }
 
-/// 節點的屬性表（`namespace:local` → 值），供 `Q-4`／`Q-5` 的平行比對。
+/// A node's attribute table (`namespace:local` -> value), used for the
+/// Q-4/Q-5 parallel comparison.
 fn attribute_map(xot: &Xot, node: Node) -> BTreeMap<String, String> {
     xot.attributes(node)
         .iter()
@@ -2584,7 +2908,7 @@ fn verify_delete_postconditions(
     family: StyleFamily,
     control: &ExecutionControl,
 ) -> Result<()> {
-    // ADR-0065 §5.2.1：見 `verify_converge_postconditions` 的同型註解。
+    // See the equivalent comment on `verify_converge_postconditions`.
     verify_delete_postconditions_with_selection(
         original_content,
         styles,
@@ -2605,12 +2929,14 @@ fn verify_delete_postconditions_with_selection(
 ) -> Result<()> {
     let (before, after) = projections_of(original_content, rewritten_content, styles, control)?;
 
-    // P-1：投影解析出的懸空樣式引用不得增加（與 §2.2 掃描無共用程式碼）。
+    // P-1: the number of dangling style references resolved by the
+    // projection must not increase (this check shares no code with the
+    // conservative reference scan used elsewhere).
     if before.stats.unresolved_style_refs != after.stats.unresolved_style_refs {
         return Err(repair_error("REPAIR_POSTCONDITION_DANGLING_REFERENCE"));
     }
 
-    // P-2：computed style 零變化（§2.5.1 的逐欄位範圍）。
+    // P-2: zero change in computed style (compared field by field).
     if before.nodes != after.nodes {
         return Err(repair_error("REPAIR_POSTCONDITION_COMPUTED_STYLE_CHANGED"));
     }
@@ -2622,34 +2948,40 @@ fn verify_delete_postconditions_with_selection(
     if !unchanged {
         return Err(repair_error("REPAIR_POSTCONDITION_COMPUTED_STYLE_CHANGED"));
     }
-    // `skippedUnmappedProperties` 是**逐樣式加總**（auto ∪ common ∪ defaults），
-    // 與 `autoContentStyles` 同類：刪除樣式必然使它下降，不得要求相等。
-    // 只能要求不增加——保留樣式逐一未變由 `P-3` 保證，故任何下降都只可能
-    // 來自被刪除者。
+    // `skippedUnmappedProperties` is summed **per style** (auto ∪ common ∪
+    // defaults), so it behaves like `autoContentStyles`: deleting styles
+    // necessarily decreases it, so equality cannot be required — only that
+    // it does not increase. `P-3` guarantees that every kept style is
+    // unchanged, so any decrease can only come from deleted styles.
     if after.stats.skipped_unmapped_properties > before.stats.skipped_unmapped_properties {
         return Err(repair_error("REPAIR_POSTCONDITION_COMPUTED_STYLE_CHANGED"));
     }
 
-    // P-3：只刪不改——保留者逐一未變，差集恰為判定為未引用者。
+    // P-3: deletion only, no modification — every kept style is unchanged,
+    // and the difference set is exactly the styles judged unreferenced.
     let (original_xot, original_document) = parse(original_content, control)?;
     let (new_xot, new_document) = parse(rewritten_content, control)?;
     let original_ledger = automatic_style_ledger(&original_xot, original_document);
     let new_ledger = automatic_style_ledger(&new_xot, new_document);
 
-    // 「保留者逐一未變」＝ 輸出帳本是輸入帳本的 multiset 子集（含 canonical 相等）。
-    // 反過來說：輸出裡出現輸入沒有的 (identity, canonical) 組合，就是定義被改過。
+    // "Every kept style is unchanged" means the output ledger is a
+    // multiset subset of the input ledger (up to canonical equality).
+    // Equivalently: an (identity, canonical) pair in the output that is
+    // not in the input means a definition was modified.
     if !ledger_difference(&new_ledger, &original_ledger).is_empty() {
         return Err(repair_error("REPAIR_POSTCONDITION_STYLE_MODIFIED"));
     }
 
-    // 「刪除集合恰為未引用候選」——**保留重數**地比對身分。
+    // "The set of deletions is exactly the unreferenced candidates" —
+    // identities are compared **with multiplicity preserved**.
     let mut deleted: Vec<StyleIdentity> = ledger_difference(&original_ledger, &new_ledger)
         .into_iter()
         .map(|(identity, _)| identity)
         .collect();
     deleted.sort();
-    // 選取只算一次，`P-3` 的 expected 與 `P-4` 的重建共用
-    // （ADR-0062 §6 第 7 項：重建**接收**已算出的選取結果，不重算）。
+    // The selection is computed only once; `P-3`'s expected set and
+    // `P-4`'s reconstruction both reuse it (reconstruction **takes** the
+    // already-computed selection rather than recomputing it).
     let doomed = select(&original_xot, original_document, family);
     let mut expected: Vec<StyleIdentity> = doomed
         .iter()
@@ -2668,23 +3000,27 @@ fn verify_delete_postconditions_with_selection(
         return Err(repair_error("REPAIR_POSTCONDITION_DELETION_SET_MISMATCH"));
     }
 
-    // §2.5.1 的交叉檢查：autoContentStyles 恰好減少**完全消失的 distinct 鍵數**
-    // （ADR-0060 §3.1.1——拿 multiset 的 entry 數去對它會鑄出新的偽陽性）。
+    // Cross-check: `autoContentStyles` must decrease by exactly the number
+    // of **distinct keys that disappeared entirely** (comparing it against
+    // the multiset's raw entry count would mint a new false positive).
     let vanished = vanished_key_count(&original_ledger, &new_ledger);
     if before.stats.auto_content_styles != after.stats.auto_content_styles.saturating_add(vanished)
     {
         return Err(repair_error("REPAIR_POSTCONDITION_DELETION_SET_MISMATCH"));
     }
 
-    // P-4：**宣告差集重建**（ADR-0062 §3.1）。
+    // P-4: **rebuild the declared difference set**.
     //
-    // 排在 `P-3` **之後**——`P-3` 要用未改動的輸入帳本與 selector（§2.3）。
-    // 上面的 `projections_of()` 讀的是 bytes 而非樹，故不受就地 mutation 影響。
+    // This runs **after** `P-3`, which needs the unmodified input ledger and
+    // selection. `projections_of()` above reads bytes rather than the tree,
+    // so it is unaffected by the in-place mutation that follows.
     //
-    // **本道抓不到選取本身的錯誤**（重建與 executor 共用 `doomed`）。
-    // 它只抓「executor 相對其宣告的任何偏差」。選取正確性由 `P-1`／`P-2` 提供
-    // **部分、獨立**的 backstop——**不是完整的 selection oracle**，
-    // 未承接的域見 ADR-0062 §3.3 與 §6 第 1 項。
+    // **This check cannot catch an error in the selection itself** (the
+    // reconstruction and the executor share the same `doomed` set). It only
+    // catches the executor deviating from what it declared. Selection
+    // soundness gets a **partial, independent** backstop from `P-1`/`P-2` —
+    // it is **not a complete selection oracle**; the domain those two don't
+    // cover is a separate, tracked limitation.
     let mut original_xot = original_xot;
     reconstruct_delete(&mut original_xot, doomed)?;
     if !trees_equal(
@@ -2697,13 +3033,16 @@ fn verify_delete_postconditions_with_selection(
         return Err(repair_error("REPAIR_POSTCONDITION_UNEXPECTED_REWRITE"));
     }
 
-    // `P-5`：**選取健全性的獨立覆核**（ADR-0065 §3.1）。
+    // `P-5`: an **independent check on the soundness of the selection**.
     //
-    // 上面每一道都以**同一份選取結果**為前提，故「選錯了要刪的東西」
-    // 對它們恆成立（ADR-0065 §1.1）。本道改問**輸出**：被刪的名字
-    // 在 schema 分類的引用位址上還在不在。
+    // Every check above assumes **the same selection result**, so "the
+    // wrong things were selected for deletion" would slip past all of them
+    // identically. This check instead asks about the **output**: do any of
+    // the deleted names still appear at a reference address the schema
+    // classifies as such.
     //
-    // 掃**輸出**樹（`new_xot`），不受上面就地 mutation 影響。
+    // Scans the **output** tree (`new_xot`), so it is unaffected by the
+    // in-place mutation above.
     let deleted_names: BTreeSet<&str> = deleted.iter().map(|(_, name)| name.as_str()).collect();
     if let Some(locator) =
         deleted_styles_still_referenced(&new_xot, new_document, &deleted_names, control)?
@@ -2719,15 +3058,17 @@ fn verify_delete_postconditions_with_selection(
 
 
 // ============================================================================
-// `G7` 原型（`ADR-0029` §2.6.1 的 `testBuildOnly` 槽位；裁決 `AI-12` 檢核點〇）
+// `G7` prototype (a test-build-only slot).
 //
-// **本節的每一條規則都出自已裁決定文，不是本實作的決定**——來源見
-// `probes/2026-08-29k-g7-prototype/README.md` §1 的預先登錄假設。
-// 與已裁文的任何歧異一律以具名 `D2′` 更正入帳，不得靜默吸收（`AI-12`(b) 第 3 條）。
+// Every rule in this section comes from a settled specification, not from a
+// decision made by this implementation. Any discrepancy from that
+// specification must be recorded as a named correction, never silently
+// absorbed.
 // ============================================================================
 
-/// 圍欄第 3 款：候選中**至少一處引用**者。引用語料同 `ADR-0074` §2.3
-/// （`styles.xml` ＋ `content.xml` ＋ 其餘每一個 well-formed XML entry）。
+/// Fence clause 3: candidates with **at least one reference**. The
+/// reference corpus is `styles.xml` + `content.xml` + every other
+/// well-formed XML entry in the package.
 fn referenced_converted_named_styles(
     styles_xot: &Xot,
     styles_document: Node,
@@ -2771,10 +3112,13 @@ fn referenced_converted_named_styles(
         .collect())
 }
 
-/// 前置條件 `P1`：每個 `old(T)`，在本 package 內只被**一個元素**宣告。
+/// Precondition `P1`: for every `old(T)`, it is declared by only **one
+/// element** in this package.
 ///
-/// 「宣告」＝任一元素帶 `style:name` 且其值等於該名。第二稿的 `P1` 量化對象是
-/// （QName, family）**序對**，第二輪覆核者指出序對唯一不蘊含宣告唯一（`aa-A1`）。
+/// "Declared" means any element carries a `style:name` attribute whose
+/// value equals that name. An earlier version of this check quantified
+/// over (QName, family) pairs instead; that was not sufficient, since pair
+/// uniqueness does not imply declaration uniqueness.
 fn check_rename_p1(
     styles_xot: &Xot,
     styles_document: Node,
@@ -2820,12 +3164,15 @@ fn check_rename_p1(
     Ok(())
 }
 
-/// 前置條件 `P2′`（裁決 `AI-5.3` 第 1 點，裁決者所寫）。
+/// Precondition `P2'`.
 ///
-/// `C` ＝ `styles.xml` 解析成功後，滿足圍欄第 1、2 款的全部 `style:name` 值
-/// ——**宣告側候選，不查引用**。對 `styles.xml`／`content.xml` 以外的每一個
-/// zip entry，其解壓後 payload 取得成功者，bytes 含任一 `UTF-8(c)` 即拒絕。
-/// payload 取得失敗者依 `D-3`／`D-4` 既有臂處置，本操作不改。
+/// Let `C` be the set of `style:name` values that satisfy fence clauses 1
+/// and 2 once `styles.xml` has parsed successfully — these are the
+/// declaration-side candidates; references are not checked here. For every
+/// zip entry other than `styles.xml`/`content.xml` whose payload can be
+/// read, reject if its bytes contain the UTF-8 encoding of any value in
+/// `C`. An entry whose payload cannot be read is handled by the existing
+/// document-corpus arms, unchanged by this operation.
 fn check_rename_p2_prime(
     styles_xot: &Xot,
     styles_document: Node,
@@ -2848,7 +3195,8 @@ fn check_rename_p2_prime(
     };
     for (part, payload) in &extra.declared_xml {
         control.check()?;
-        // payload 取得失敗者不在本條的域內——`D-3` 既有臂處置。
+        // An entry whose payload cannot be read is outside the scope of
+        // this check — handled by the existing document-corpus arm.
         let Ok(bytes) = payload else { continue };
         if let Some(index) = scan(bytes) {
             return Err(repair_error_with_detail(
@@ -2869,16 +3217,20 @@ fn check_rename_p2_prime(
     Ok(())
 }
 
-/// `G7` 原型的後置條件（`ADR-0079` §2.5）。
+/// Postcondition for the `G7` prototype.
 ///
-/// **重算一次，不信任執行路徑**（同 `ADR-0074` §2.4 的「整樹重建逐 byte 相等」）：
-/// 自**輸入**重跑目標選擇、`P1`／`P2′`、命名 scheme 與 (a)(b)(c) 三類替換，
-/// 再與實際輸出逐 byte 比較。
+/// **Recomputes everything from scratch rather than trusting the execution
+/// path** (the same "rebuild the whole tree and compare byte-for-byte"
+/// approach used elsewhere): re-runs target selection, `P1`/`P2'`, the
+/// naming scheme, and the (a)(b)(c) substitutions from the **input**, then
+/// compares the result to the actual output byte-for-byte.
 ///
-/// **一則登錄（候選 `D2′`）**：`ADR-0079` §2.5 的第 3 條（「每個 `new(T)` 等於
-/// 以 §2.3 的述詞……自輸入重新求得之值」）在本實作下**被第 2 條完全涵蓋**——
-/// 重算整棵樹即重算了新名。此為第三輪 `ac-A3` 所指同一形狀在新條文上的再現，
-/// **本原型不自行處置**，依 `AI-12`(b) 第 2 條以具名歧異入帳，交裁決。
+/// One requirement of the specification — that each `new(T)` equals the
+/// value recomputed from the input by the predicate used elsewhere — is
+/// **fully subsumed** by recomputing the whole tree, since that already
+/// recomputes the new names too. This prototype does not attempt to
+/// resolve that redundancy on its own; it is recorded as a named
+/// discrepancy for review.
 fn verify_rename_postconditions(
     original_content: &[u8],
     original_styles: &[u8],
@@ -2886,7 +3238,8 @@ fn verify_rename_postconditions(
     execution: &RepairExecution,
     control: &ExecutionControl,
 ) -> Result<()> {
-    // 後置條件 1：宣告集合恰為兩個 part，且重寫表不逸出它。
+    // Postcondition 1: the declared-parts set is exactly the two parts,
+    // and the rewrite table does not escape it.
     let declared: BTreeSet<&str> = execution
         .declared_parts
         .iter()
@@ -2901,7 +3254,9 @@ fn verify_rename_postconditions(
         }
     }
 
-    // 後置條件 2：自輸入重算，逐 byte 比較。原第 3 條依 `ADR-0079` `AJ-2` 刪除。
+    // Postcondition 2: recompute from the input and compare byte-for-byte.
+    // (A third original postcondition was dropped as redundant with this
+    // one.)
     let (mut styles_xot, styles_document) = parse(original_styles, control)?;
     check_rename_p2_prime(&styles_xot, styles_document, extra, control)?;
     let targets = referenced_converted_named_styles(
@@ -2927,7 +3282,8 @@ fn verify_rename_postconditions(
         .map(|(_, old, new)| (old.clone(), new.clone()))
         .collect();
 
-    // 後置條件 3：response 的（舊名 → 新名）對，以宣告站點鍵標識，重算一次比對。
+    // Postcondition 3: recompute the response's (old name -> new name)
+    // pairs, keyed by declaration site, and compare once.
     let expected_renamed: Vec<RenamedStyle> = plan
         .iter()
         .map(|(node, old, new)| RenamedStyle {
@@ -2981,10 +3337,12 @@ fn verify_rename_postconditions(
     Ok(())
 }
 
-/// `ADR-0079` §2.1 的宣告站點鍵：part、元素 QName、`style:family`、文件序。
+/// A declaration-site key: part, element QName, `style:family`, and
+/// document order.
 ///
-/// 文件序取該元素在 `office:styles` 子節點序列中的位置——`P1` 保證舊名唯一，
-/// 故本鍵在一次執行內兩兩相異。
+/// Document order is the element's position among the children of
+/// `office:styles` — `P1` guarantees the old name is unique, so this key is
+/// pairwise distinct within a single execution.
 fn declaration_site_key(xot: &Xot, styles_document: Node, node: Node) -> String {
     let (local, namespace) = xot
         .element(node)
@@ -2999,12 +3357,14 @@ fn declaration_site_key(xot: &Xot, styles_document: Node, node: Node) -> String 
     format!("styles.xml|{{{namespace}}}{local}|{family}|{index}")
 }
 
-/// `checker` 的**七條**指紋（`AH-4.2` 甲臂條件 2 與 5 所指）。
+/// The checker's **seven** fingerprint patterns.
 ///
-/// **一次性快照**，來源 `odfvalidator-lib` 的 `FragmentedStyleChecker`，
-/// 快照日 2026-08-29。其比對語意的限定詞（`std::regex_search` 且無 multiline
-/// ⇒ `^` 只錨在字串開頭）隨行於 `probes/2026-08-29a-fragmented-style-decomposition/`
-/// §0。**本快照失效時，失效的是「新名不中檢」這條登錄，不是本操作的正確性。**
+/// This is a point-in-time snapshot of an external fragmented-style
+/// checker's patterns. Its matching semantics (a non-multiline regex
+/// search, so `^` anchors only at the start of the string) are recorded
+/// alongside it. **If this snapshot goes stale, what becomes unreliable is
+/// the claim that a newly generated name will not match the checker — not
+/// the correctness of this operation itself.**
 fn matches_any_checker_fingerprint(name: &str) -> bool {
     fn all_digits_after(name: &str, prefix: &str) -> bool {
         name.strip_prefix(prefix)
@@ -3028,10 +3388,13 @@ fn is_generated_name_shape(name: &str) -> bool {
     bytes.all(|b| b.is_ascii_alphanumeric())
 }
 
-/// 裁決 `AH-4.2` 的命名 scheme，逐條實作。回 `(節點, 舊名, 新名)`，順序即指派序。
+/// Implements the naming scheme clause by clause. Returns
+/// `(node, old_name, new_name)`; the order is the assignment order.
 ///
-/// **本函式不作任何裁量**——六個甲臂條件、乙臂迴圈、`occupied` 的跨 family 聯集
-/// 與計數器紀律全部出自裁決條文。
+/// **This function makes no independent judgment calls** — the six
+/// readable-name conditions, the fallback-counter loop, and the
+/// cross-family union that makes up `occupied` are all dictated by the
+/// naming scheme, not chosen here.
 fn assign_renamed_names(
     styles_xot: &Xot,
     targets: &[(Node, String)],
@@ -3044,25 +3407,25 @@ fn assign_renamed_names(
         let display = attribute(styles_xot, *node, STYLE_NAMESPACE, "display-name");
         let readable = display.and_then(|display| {
             if matches_any_checker_fingerprint(display) {
-                return None; // 條件 2
+                return None; // condition 2
             }
-            let candidate: String = display // 條件 3
+            let candidate: String = display // condition 3
                 .chars()
                 .filter(char::is_ascii_alphanumeric)
                 .collect();
             if candidate.is_empty() || !is_generated_name_shape(&candidate) {
-                return None; // 條件 4
+                return None; // condition 4
             }
             if matches_any_checker_fingerprint(&candidate) {
-                return None; // 條件 5
+                return None; // condition 5
             }
             if occupied.contains(&candidate) {
-                return None; // 條件 6
+                return None; // condition 6
             }
             Some(candidate)
         });
         let new = readable.unwrap_or_else(|| {
-            // 乙臂：`while ("ConvertedStyle" + n) ∈ occupied: n += 1`
+            // Fallback arm: `while ("ConvertedStyle" + n) ∈ occupied: n += 1`
             loop {
                 let candidate = format!("ConvertedStyle{counter}");
                 if !occupied.contains(&candidate) {
@@ -3078,15 +3441,21 @@ fn assign_renamed_names(
     plan
 }
 
-/// §2.1 (a)(b)(c) 的改寫，逐 part 施行。
+/// Applies the (a)(b)(c) rewrite, part by part.
 ///
-/// - (a) 目標宣告的 `style:name` 由 `old(T)` 變 `new(T)`；
-/// - (b) 該宣告的 `style:display-name` **移除**；
-/// - (c) 每一個經 `STYLE_REFERENCE_SOURCES` 分類為 `NodeRef ∪ Chain ∪ KnownUnread`
-///   的屬性，**依其值形狀**改寫——`list_valued()` 者切空白 token，其餘整值比較。
+/// - (a) the target declaration's `style:name` changes from `old(T)` to
+///   `new(T)`;
+/// - (b) that declaration's `style:display-name` is **removed**;
+/// - (c) every attribute classified by `STYLE_REFERENCE_SOURCES` as
+///   `NodeRef ∪ Chain ∪ KnownUnread` is rewritten **according to its value
+///   shape** — a `list_valued()` attribute is split on whitespace tokens,
+///   everything else is compared as a whole value.
 ///
-/// **值形狀相依出自 `ADR-0066` §3.2.2 的凍結表**，不是本實作的裁量：55 個載體
-/// 三元組中僅 6 個為清單值，其餘 49 個是單值（含無 OASIS 型別而依 §3.2.1 取整值者）。
+/// **The value-shape dependency comes from a frozen reference table, not
+/// a judgment call made by this implementation**: of the 55 carrier
+/// triples in that table, only 6 are list-valued; the other 49 are
+/// single-valued (including attributes with no OASIS type, which are
+/// compared as a whole value by convention).
 fn rewrite_renamed_part(
     xot: &mut Xot,
     document: Node,
@@ -3094,7 +3463,7 @@ fn rewrite_renamed_part(
     declarations: &[(Node, String, String)],
     mapping: &BTreeMap<String, String>,
 ) -> Result<()> {
-    // (a)(b)：只在宣告所在的 part 施行。
+    // (a)(b): only applied to the part where the declaration lives.
     if part == "styles.xml" {
         let style_ns = xot.add_namespace(STYLE_NAMESPACE);
         let name_id = xot.add_name_ns("name", style_ns);
@@ -3105,7 +3474,7 @@ fn rewrite_renamed_part(
         }
     }
 
-    // (c)：分類載體，值形狀相依。
+    // (c): classify carriers; behavior depends on value shape.
     let carriers: BTreeSet<(&str, &str, &str, &str)> = crate::projection::STYLE_REFERENCE_SOURCES
         .iter()
         .filter(|source| {
@@ -3168,7 +3537,7 @@ fn rewrite_renamed_part(
     Ok(())
 }
 
-/// `occupied₀`＝`declared ∪ uiName ∪ dangling` 的**跨 family 聯集**（`AH-4.2`）。
+/// `occupied₀` = the **cross-family union** of `declared ∪ uiName ∪ dangling`.
 fn rename_occupied_initial(
     styles_xot: &Xot,
     styles_document: Node,
@@ -3222,10 +3591,12 @@ mod tests {
 
     use zip::ZipArchive;
 
-    /// 測試輔助：把 bytes 當成**已宣告為 XML** 的 part 放進語料。
+    /// Test helper: puts `bytes` into the reference corpus as a part
+    /// **declared as XML**.
     ///
-    /// 依裁決 `D-3`，宣告為 XML 者讀不通即整個操作拒絕——故以本輔助建構的構造
-    /// 走的是**有宣稱**的那一臂，不是 `D-4` 的無宣稱臂。
+    /// A declared-XML entry that fails to parse rejects the whole operation,
+    /// so a construction built with this helper exercises the
+    /// **claim-bearing** arm, not the no-claim arm for undeclared entries.
     fn extra_with(parts: Vec<Vec<u8>>) -> crate::package_update::ExtraParts {
         crate::package_update::ExtraParts {
             declared_xml: parts
@@ -3262,7 +3633,8 @@ mod tests {
         (content, styles)
     }
 
-    /// 造一份含 N 個未使用 paragraph automatic style 的 content.xml。
+    /// Builds a `content.xml` containing `count` unused paragraph automatic
+    /// styles.
     fn content_with_unused(count: usize) -> Vec<u8> {
         let mut styles = String::new();
         for index in 0..count {
@@ -3283,7 +3655,7 @@ mod tests {
     }
 
     #[test]
-    fn 度量計出未使用的paragraph_automatic_style() {
+    fn metric_counts_unused_paragraph_automatic_styles() {
         let content = content_with_unused(3);
         assert_eq!(
             measure_repair_metric(&drop_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
@@ -3292,7 +3664,7 @@ mod tests {
     }
 
     #[test]
-    fn 執行後度量下降且使用中的樣式被保留() {
+    fn metric_decreases_after_execution_and_used_styles_are_kept() {
         let content = content_with_unused(3);
         let (_, styles) = fixture_parts("P7-ODT-STYLE-CHAIN.odt");
         let execution =
@@ -3312,13 +3684,13 @@ mod tests {
         let rewritten = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         assert!(
             rewritten.contains(r#"style:name="P1""#),
-            "使用中的樣式須保留"
+            "a style still in use must be kept"
         );
-        assert!(!rewritten.contains(r#"style:name="U0""#), "未使用者須移除");
+        assert!(!rewritten.contains(r#"style:name="U0""#), "an unused style must be removed");
     }
 
     #[test]
-    fn 無可移除者時度量不改善() {
+    fn metric_does_not_improve_when_nothing_removable() {
         let content = content_with_unused(0);
         let (_, styles) = fixture_parts("P7-ODT-STYLE-CHAIN.odt");
         let execution =
@@ -3330,12 +3702,12 @@ mod tests {
                 .metric
                 .direction
                 .improved(execution.metric.before, execution.metric.after),
-            "相等不算改善——冪等重跑第二次必須失敗"
+            "an equal value is not an improvement -- running an idempotent repair a second time must report no improvement"
         );
     }
 
     #[test]
-    fn sabotage會重寫未宣告的part() {
+    fn sabotage_rewrites_undeclared_part() {
         let content = content_with_unused(2);
         let (_, styles) = fixture_parts("P7-ODT-STYLE-CHAIN.odt");
         let operation = RepairOperation::ExperimentalDropUnusedParagraphStyles {
@@ -3352,11 +3724,11 @@ mod tests {
         assert_eq!(
             execution.declared_parts,
             vec!["content.xml".to_owned()],
-            "宣告集合不含 styles.xml，G-1 必須據此攔下"
+            "the declared set does not include styles.xml, so G-1 must catch this"
         );
     }
 
-    // ---- ADR-0030 ----
+    // ---- delete_unused_automatic_styles ----
 
     fn delete_op() -> RepairOperation {
         RepairOperation::DeleteUnusedAutomaticStyles {
@@ -3370,33 +3742,40 @@ mod tests {
         }
     }
 
-    /// ADR-0051 §3.3 的**結構性釘樁**：`projections_of()` 必須把**輸出**餵給
-    /// `projection_of_rewritten`，不是 `projection_of_source`。
+    /// **Structural pin**: `projections_of()` must feed the **output**
+    /// document into `projection_of_rewritten`, not `projection_of_source`.
     ///
-    /// 為什麼需要這一格：protocol 面的訊息測試是**直餵核心碼**的，把側別分離
-    /// 還原（兩側共用來源側包裝）它們照樣通過——被還原的正是「輸出側不得戴著
-    /// β 的 cause」這個性質本身。
+    /// Why this test earns its place: protocol-level message tests feed the
+    /// core code directly, so if the two sides' projection calls were
+    /// swapped back to sharing the source-side wrapper, those tests would
+    /// still pass — the very thing that would go unnoticed is "the output
+    /// side must not carry the source side's cause".
     ///
-    /// 走 `verify_delete_postconditions`：它的投影在句法檢查**之前**，故
-    /// 「來源投影得成、輸出投影不成」可構造。`verify_converge_postconditions`
-    /// 的 `Q-3`／`Q-4`／`Q-5` 排在投影之前，同型輸入會先被句法閘攔下——
-    /// 但兩者共用 `projections_of()`，**側別選擇只有一個決策點**，
-    /// 故本測試對兩條路徑同時成立。
+    /// This goes through `verify_delete_postconditions`, whose projection
+    /// step runs **before** the syntactic check, so a case where the source
+    /// projects fine but the output does not can be constructed.
+    /// `verify_converge_postconditions`'s own precondition checks run before
+    /// its projection step, so the same shape of input would be caught by
+    /// the syntax gate first — but both functions share `projections_of()`,
+    /// and which side gets fed to which projection call is decided in
+    /// exactly one place, so this test covers both code paths at once.
     #[test]
-    fn adr0051_輸出側投影失敗發輸出側核心碼() {
+    fn output_side_projection_failure_emits_output_side_core_code() {
         let styles = minimal_styles();
         let original = odt_content(
             &para_style("P1"),
             r#"<text:p text:style-name="P1">內文</text:p>"#,
         );
-        // 輸出缺 `office:text`——投影以 `PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED` 拒絕。
+        // The output is missing `office:text` -- the projection rejects it
+        // with `PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED`.
         let rewritten = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}"><office:automatic-styles/><office:body/></office:document-content>"#
         )
         .into_bytes();
 
-        // 前置：同一份輸出擺在**來源**位置時，發的是來源側碼——兩碼確實不同，
-        // 本測試才有鑑別力。
+        // Precondition for the test to be meaningful: the same document,
+        // placed at the **source** position, must produce the source-side
+        // code -- confirming the two codes really are different.
         let source_side = projection_of_source(&rewritten, &styles, &control()).unwrap_err();
         assert_eq!(
             source_side.diagnostic().code,
@@ -3414,11 +3793,12 @@ mod tests {
         assert_eq!(
             error.diagnostic().code,
             "REPAIR_POSTCONDITION_OUTPUT_PROJECTION_FAILED",
-            "輸出側必須發自己的碼，否則會沿用 β 的「來源含有…」訊息"
+            "the output side must emit its own code, or it would inherit the source side's \"the source contains...\" message"
         );
     }
 
-    /// `styles` 為 automatic-styles 內容，`body` 為 office:text 內容。
+    /// `styles` is the content of `automatic-styles`; `body` is the content
+    /// of `office:text`.
     fn odt_content(styles: &str, body: &str) -> Vec<u8> {
         format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:automatic-styles>{styles}</office:automatic-styles><office:body><office:text>{body}</office:text></office:body></office:document-content>"#
@@ -3445,10 +3825,11 @@ mod tests {
         )
     }
 
-    // ---- ADR-0063：親鏈前置條件改為 family-scoped ----
+    // ---- parent-chain precondition is family-scoped ----
 
-    /// 造一份 content.xml：`P1`(paragraph) 的 parent 指向 **common** 樣式 `Standard`，
-    /// 另有一個 automatic 樣式也叫 `Standard`（family 由參數給定）。
+    /// Builds a `content.xml` where `P1` (paragraph) has its parent pointing
+    /// at the **common** style `Standard`, and there is also an automatic
+    /// style also named `Standard` (family given by the parameter).
     fn adr0063_doc(other_family: Option<&str>, other_name: &str) -> Vec<u8> {
         let family_attribute = match other_family {
             Some(family) => format!(r#" style:family="{family}""#),
@@ -3467,9 +3848,9 @@ mod tests {
         odt_content(&styles, r#"<text:p text:style-name="P1">x</text:p>"#)
     }
 
-    // ---- ADR-0068 第 10 款：同 (family, name) 重複定義 ----
+    // ---- clause 10: duplicate definitions sharing the same (family, name) ----
 
-    /// ADR-0068 §3.1 的固定形狀：`paragraph` 樣式 ＋ 指定 body。
+    /// A fixed shape: `paragraph` styles plus a given body.
     fn adr0068_doc(styles: &str, body: &str) -> Vec<u8> {
         odt_content(styles, body)
     }
@@ -3480,7 +3861,8 @@ mod tests {
         )
     }
 
-    /// 走完整條 execute ＋ postcondition，回內部碼（`Ok` 表示全程通過）。
+    /// Runs the full execute + postcondition path, returning the internal
+    /// error code on failure (`Ok` means it passed all the way through).
     fn adr0068_outcome(content: &[u8]) -> std::result::Result<(u64, u64), String> {
         let styles = minimal_styles();
         let op = RepairOperation::ConvergeDuplicateAutomaticStyles {
@@ -3493,13 +3875,16 @@ mod tests {
         Ok((execution.metric.before, execution.metric.after))
     }
 
-    /// `D1`：歧義名是群的 **canonical**（改寫的 `to`）⇒ 第 10 款拒。
+    /// `D1`: the ambiguous name is the group's **canonical** name (the
+    /// rewrite's `to`) => clause 10 rejects it.
     ///
-    /// **紅路徑**：本 ADR 之前，同一份輸入走到 `Q-7` 才被
-    /// `REPAIR_POSTCONDITION_CONVERGENCE_TARGET_NOT_EQUIVALENT` 攔下，
-    /// 公開碼說 precondition、實情是 postcondition、訊息是 fallback 泛句。
+    /// **Red path**: before this check existed, the same input would run
+    /// all the way to `Q-7` and only then get caught by
+    /// `REPAIR_POSTCONDITION_CONVERGENCE_TARGET_NOT_EQUIVALENT` -- a
+    /// postcondition failure surfacing with a generic fallback message where
+    /// a precondition should have rejected it up front with a specific one.
     #[test]
-    fn adr0068_歧義名為canonical時第10款拒() {
+    fn clause10_rejects_when_ambiguous_name_is_canonical() {
         let content = adr0068_doc(
             &(adr0068_style("A", "0cm") + &adr0068_style("A", "0cm") + &adr0068_style("B", "0cm")),
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
@@ -3510,9 +3895,10 @@ mod tests {
         );
     }
 
-    /// `D6`：歧義名是群的 **non-canonical**（改寫的 `from`）⇒ 同樣拒。
+    /// `D6`: the ambiguous name is the group's **non-canonical** name (the
+    /// rewrite's `from`) => also rejected.
     #[test]
-    fn adr0068_歧義名為non_canonical時第10款拒() {
+    fn clause10_rejects_when_ambiguous_name_is_non_canonical() {
         let content = adr0068_doc(
             &(adr0068_style("A", "0cm") + &adr0068_style("B", "0cm") + &adr0068_style("B", "0cm")),
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
@@ -3523,13 +3909,18 @@ mod tests {
         );
     }
 
-    /// `D9`：歧義名只落在**非群桶**內 ⇒ 不參與改寫 ⇒ **必須仍接受**。
+    /// `D9`: the ambiguous name only falls into a **non-group bucket** =>
+    /// it does not participate in any rewrite => it **must still be
+    /// accepted**.
     ///
-    /// 這是第 10 款**述詞窄度**的負控制。若述詞改寫成「有重複定義即拒」或
-    /// 「歧義名 ∈ 任一指紋桶即拒」，本測試立刻變紅——那正是 ADR-0068 §2.5
-    /// 拒絕那兩個措辭的理由（接受面收縮）。
+    /// This is a negative control on how narrowly clause 10's predicate is
+    /// scoped. If the predicate were rewritten as "reject whenever there is
+    /// any duplicate definition" or "reject whenever the ambiguous name is
+    /// in any fingerprint bucket", this test would immediately fail -- which
+    /// is exactly why both of those broader wordings were rejected (they
+    /// would shrink the acceptance surface).
     #[test]
-    fn adr0068_歧義名不參與改寫時仍接受_非群桶() {
+    fn clause10_accepts_ambiguous_name_not_rewritten_non_group_bucket() {
         let content = adr0068_doc(
             &(adr0068_style("X", "0cm")
                 + &adr0068_style("Y", "0cm")
@@ -3541,12 +3932,14 @@ mod tests {
         assert_eq!(adr0068_outcome(&content), Ok((1, 0)));
     }
 
-    /// `D10`：歧義名是群的**孤兒成員**（在 `members` 內、不在 `with_users` 內）
-    /// ⇒ 不參與改寫 ⇒ **必須仍接受**。
+    /// `D10`: the ambiguous name is an **orphan member** of the group (in
+    /// `members` but not in `with_users`) => it does not participate in any
+    /// rewrite => it **must still be accepted**.
     ///
-    /// 若述詞改寫成「歧義名 ∈ 群 `members` 即拒」，本測試變紅。
+    /// If the predicate were rewritten as "reject whenever the ambiguous
+    /// name is in a group's `members`", this test would fail.
     #[test]
-    fn adr0068_歧義名不參與改寫時仍接受_群孤兒成員() {
+    fn clause10_accepts_ambiguous_name_not_rewritten_group_orphan_member() {
         let content = adr0068_doc(
             &(adr0068_style("P", "0cm")
                 + &adr0068_style("Q", "0cm")
@@ -3557,9 +3950,10 @@ mod tests {
         assert_eq!(adr0068_outcome(&content), Ok((1, 0)));
     }
 
-    /// 正控制：無重複定義 ⇒ 行為與本 ADR 之前逐項相同。
+    /// Positive control: no duplicate definitions => behavior is unchanged
+    /// from before this check existed.
     #[test]
-    fn adr0068_無重複定義時行為不變() {
+    fn clause10_behavior_unchanged_when_no_duplicate_definitions() {
         let content = adr0068_doc(
             &(adr0068_style("A", "0cm") + &adr0068_style("B", "0cm")),
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
@@ -3567,18 +3961,20 @@ mod tests {
         assert_eq!(adr0068_outcome(&content), Ok((1, 0)));
     }
 
-    /// 第 10 款**只在來源側行使**：把上一根的輸出餵回去，不得因引擎自己的
-    /// 產出而被擋（`Q-3` 保證定義不動，故多重性兩側相同——本測試釘住
-    /// 「來源側限定」這個條件真的有效，而不是碰巧沒觸發）。
+    /// Clause 10 is **only enforced on the source side**: feeding an
+    /// engine's own output back in must not trip it (`Q-3` guarantees
+    /// definitions are unchanged, so the multiplicity is the same on both
+    /// sides -- this test pins down that the source-side restriction is
+    /// actually doing something, not just happening not to fire).
     #[test]
-    fn adr0068_第10款不在改寫後側行使() {
+    fn clause10_not_enforced_on_post_rewrite_side() {
         let content = adr0068_doc(
             &(adr0068_style("A", "0cm") + &adr0068_style("A", "0cm") + &adr0068_style("B", "0cm")),
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
         );
         let (xot, document) = parse(&content, &control()).expect("parse");
         let candidates = converge_candidates(&xot, document, StyleFamily::Paragraph);
-        // 來源側：拒。
+        // Source side: rejected.
         assert!(
             check_converge_preconditions(
                 &xot,
@@ -3589,7 +3985,7 @@ mod tests {
             )
             .is_err()
         );
-        // 改寫後側：同一份輸入、同一組候選，第 10 款不得行使。
+        // Rewritten side: same input, same candidate set, clause 10 must not fire.
         assert!(
             check_converge_preconditions(
                 &xot,
@@ -3602,19 +3998,26 @@ mod tests {
         );
     }
 
-    // ---- ADR-0070：帳本容器域擴為全部 `office:automatic-styles` ----
+    // ---- the ledger's container domain covers every `office:automatic-styles` ----
     //
-    // 全部釘**處置後**行為（ADR-0070 §5.2）。**構造標籤說明**：`N1`–`N5` 沿用
-    // ADR-0068 封存量測的標籤；`delete` 側的跨容器未引用構造在封存量測裡叫
-    // `E1`／`E2`，與 ADR-0068 §1.4 的 `E1`–`E5`（單容器重複定義構造）同名異物，
-    // 故入 repo 一律改稱**跨容器未引用構造**，不在測試名或註解裡重用 `E1`–`E5`。
+    // All of these tests pin down **post-repair** behavior. Construction
+    // labels `N1`-`N5` are carried over from an earlier round of test
+    // construction; the cross-container unreferenced-style construction used
+    // on the `delete` side is unrelated to the `E1`-`E5` labels used
+    // elsewhere for single-container duplicate-definition constructions, so
+    // to avoid confusion it is always called out here by name as the
+    // **cross-container unreferenced construction** rather than reusing an
+    // `E`-prefixed label.
 
-    /// 多容器 content.xml：`blocks` 的每一項產出一個 `office:automatic-styles`
-    /// 容器，順序即文件序。
+    /// A multi-container `content.xml`: each entry in `blocks` produces one
+    /// `office:automatic-styles` container, in document order.
     ///
-    /// **為什麼需要這個 helper**：`odt_content()` 只吐一個容器，而單容器文件
-    /// 在定義上分不開兩種帳本寬度（ADR-0070 §6 第 4 項登錄的盲區）——既有邊界
-    /// 構造的零翻轉因此不構成任何一側不受影響的證據。
+    /// **Why this helper is needed**: `odt_content()` only ever emits a
+    /// single container, and a single-container document cannot, by
+    /// construction, distinguish between two different container-scanning
+    /// widths for the ledger -- so a construction that shows zero difference
+    /// under the old, narrower scan is not evidence that either scan width
+    /// is unaffected.
     fn adr0070_doc(blocks: &[&str], body: &str) -> Vec<u8> {
         let containers: String = blocks
             .iter()
@@ -3626,9 +4029,10 @@ mod tests {
         .into_bytes()
     }
 
-    /// 巢狀構造：把一個 `text:p` **載體**放進 `style:style` 定義子樹內
-    /// （`probes/2026-08-22-adr-0068-probes/nested_definition_carrier_probe.py`
-    /// 的 `nested()`）。executor 以載體 tag 過濾整樹，會改寫這個 `text:style-name`。
+    /// A nested construction: puts a `text:p` **carrier** inside a
+    /// `style:style` definition's own subtree. The executor filters the
+    /// whole tree by carrier tag, so it will rewrite this `text:style-name`
+    /// too.
     fn adr0070_nested(name: &str, margin: &str, reference: &str) -> String {
         format!(
             r#"<style:style style:name="{name}" style:family="paragraph"><style:paragraph-properties fo:margin-top="{margin}"/><text:p text:style-name="{reference}">inside-definition</text:p></style:style>"#
@@ -3639,8 +4043,8 @@ mod tests {
         r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#;
     const ADR0070_A_BODY: &str = r#"<text:p text:style-name="A">a</text:p>"#;
 
-    /// `delete` 走完整條 execute ＋ postcondition，回 `(before, after, 輸出)`
-    /// 或內部碼。
+    /// Runs `delete` through the full execute + postcondition path,
+    /// returning `(before, after, output)` or the internal error code.
     fn adr0070_delete_outcome(content: &[u8]) -> std::result::Result<(u64, u64, String), String> {
         let styles = minimal_styles();
         let op = delete_op();
@@ -3655,14 +4059,19 @@ mod tests {
         ))
     }
 
-    /// ADR-0070 §2 的處置本身：帳本必須登錄**第二個**容器的定義。
+    /// The ledger must record the definitions of the **second** container,
+    /// not just the first.
     ///
-    /// 這是擴域的直接釘樁——帳本改回 `.find` 即紅。同一格併釘
-    /// 「容器**直接子節點**的收錄規則不變」：巢狀於 `style:style` 內的定義
-    /// 不是容器的直接子節點，擴域後仍**不**登錄（該未防護類與容器枚舉正交，
-    /// 登錄於 ADR-0070 §6.1，處置歸 ADR-0072）。
+    /// This directly pins down the widened container scan -- reverting the
+    /// ledger to only look at the first container (e.g. via `.find`) turns
+    /// this red. The same test also pins down that the rule for what counts
+    /// as a container's collected definitions is unchanged: a definition
+    /// nested inside a `style:style` element is not a direct child of the
+    /// container, and widening the scan to more containers still does
+    /// **not** record it (that gap is orthogonal to how many containers are
+    /// scanned, and is handled separately).
     #[test]
-    fn adr0070_帳本登錄全部容器的直接子定義() {
+    fn ledger_records_direct_child_definitions_in_every_container() {
         let second = format!(
             r#"<style:style style:name="OUTER" style:family="paragraph"><style:style style:name="INNER" style:family="paragraph"/></style:style>{}"#,
             adr0068_style("B", "9cm")
@@ -3676,18 +4085,21 @@ mod tests {
         assert_eq!(
             names,
             vec!["A".to_owned(), "B".to_owned(), "OUTER".to_owned()],
-            "第二容器的直接子定義必須登錄；巢狀於 `style:style` 內的 INNER 不得登錄"
+            "the second container's direct-child definitions must be recorded; INNER, nested inside a `style:style` element, must not be"
         );
     }
 
-    /// `N1`：巢狀載體在**第二**容器的定義內、引用名（`B`）在 rename map 內
-    /// ⇒ 處置後由 `success` 轉拒。
+    /// `N1`: a nested carrier inside a definition in the **second**
+    /// container, whose reference name (`B`) is in the rename map ⇒ after
+    /// the fix, this case is rejected instead of `success`.
     ///
-    /// 這是 ADR-0070 §1.1 的第一個具名缺陷見證——處置前 plan＋commit 皆
-    /// `success` 而該定義的 `text:style-name` 被靜默由 `B` 改成 `A`，
-    /// `Q-3` 的「既不新增、不刪除、不修改」對它為假。
+    /// This is the first concretely constructed witness of the underlying
+    /// bug: before the fix, both `plan` and `commit` reported `success`
+    /// while this definition's `text:style-name` was silently changed from
+    /// `B` to `A` -- violating `Q-3`'s guarantee that a definition is
+    /// neither added, removed, nor modified.
     #[test]
-    fn adr0070_第二容器內巢狀載體改寫轉拒_n1型() {
+    fn nested_carrier_in_second_container_rewrite_rejected_case_n1() {
         let content = adr0070_doc(
             &[
                 &(adr0068_style("A", "0cm") + &adr0068_style("B", "0cm")),
@@ -3701,12 +4113,14 @@ mod tests {
         );
     }
 
-    /// `N4`：巢狀載體放進一個**只定義一次**的名（`C`）內。
+    /// `N4`: the nested carrier's reference points to a name (`C`) that is
+    /// **defined only once** in the whole document.
     ///
-    /// 全文件無任何重複名 ⇒ **任何寬度的 ADR-0068 第 10 款都不觸發**，
-    /// 故本格證明此缺陷類與重複定義**正交**（ADR-0070 §1.1）。
+    /// With no duplicate name anywhere in the document, clause 10 never
+    /// fires regardless of how broadly it is scoped, so this case proves
+    /// that this class of bug is orthogonal to duplicate definitions.
     #[test]
-    fn adr0070_第二容器內單次定義的巢狀載體改寫轉拒_n4型() {
+    fn nested_carrier_single_definition_in_second_container_rewrite_rejected_case_n4() {
         let content = adr0070_doc(
             &[
                 &(adr0068_style("A", "0cm") + &adr0068_style("B", "0cm")),
@@ -3720,12 +4134,16 @@ mod tests {
         );
     }
 
-    /// `N2`／`N5`：巢狀載體在**第一**容器 ⇒ 處置前後皆拒（負控制）。
+    /// `N2`/`N5`: the nested carrier is in the **first** container ⇒
+    /// rejected both before and after the fix (negative control).
     ///
-    /// 這兩格釘住擴域**沒有動到**第一容器本來就有的防護；同時它們與
-    /// `N1`／`N4` 共用內部碼，證明翻轉的是**視野**而非判別式。
+    /// These two cases pin down that widening the ledger's scan did **not**
+    /// touch the protection the first container already had. They also
+    /// share the same internal error code as `N1`/`N4`, showing that what
+    /// changed is the ledger's *field of view*, not the rejection
+    /// predicate itself.
     #[test]
-    fn adr0070_第一容器內巢狀載體仍拒_n2與n5型() {
+    fn nested_carrier_in_first_container_still_rejected_cases_n2_n5() {
         let n2 = adr0070_doc(
             &[
                 &(adr0070_nested("A", "0cm", "B") + &adr0070_nested("B", "0cm", "B")),
@@ -3746,17 +4164,21 @@ mod tests {
             assert_eq!(
                 adr0068_outcome(&content),
                 Err("REPAIR_POSTCONDITION_STYLE_MODIFIED".to_owned()),
-                "{label} 型在處置前後都必須拒"
+                "the {label} case must be rejected both before and after the fix"
             );
         }
     }
 
-    /// `N3`：巢狀載體的引用名（`Z`）**不在** rename map 內 ⇒ 仍受理（受理控制）。
+    /// `N3`: the nested carrier's reference name (`Z`) is **not** in the
+    /// rename map ⇒ still accepted (positive-acceptance control).
     ///
-    /// 鑑別力所在：若擴域被誤寫成「容器內有巢狀載體就拒」，本格立刻變紅——
-    /// 拒絕必須來自「改寫確實動到定義」，不是來自巢狀本身。
+    /// This is what gives the test its discriminating power: if the
+    /// widened scan were mistakenly written as "reject whenever a
+    /// container has a nested carrier at all", this case would
+    /// immediately turn red -- a rejection must come from "the rewrite
+    /// actually touches a definition", not from nesting by itself.
     #[test]
-    fn adr0070_巢狀載體不在rename_map內仍受理_n3型() {
+    fn nested_carrier_not_in_rename_map_still_accepted_case_n3() {
         let content = adr0070_doc(
             &[
                 &(adr0070_nested("A", "0cm", "Z") + &adr0070_nested("B", "0cm", "Z")),
@@ -3767,14 +4189,19 @@ mod tests {
         assert_eq!(adr0068_outcome(&content), Ok((1, 0)));
     }
 
-    /// **跨容器未引用構造**（封存量測標籤 `E1`／`E2`）：同 `(family, name)` 鍵
-    /// 跨容器出現的未引用定義，處置前由 `P-3` 交叉檢查偽陽性拒絕
-    /// （內部碼 `REPAIR_POSTCONDITION_DELETION_SET_MISMATCH`），處置後受理。
+    /// A cross-container unreferenced-definition construction: an
+    /// unreferenced definition whose `(family, name)` key appears in more
+    /// than one container. Before the fix, `P-3`'s cross-check falsely
+    /// rejected this as a mismatch
+    /// (`REPAIR_POSTCONDITION_DELETION_SET_MISMATCH`); after the fix, it
+    /// is accepted.
     ///
-    /// 兩格分別是同鍵**同內容**與同鍵**內容相異**——後者證明受理不是靠
-    /// 「兩份剛好相等」蒙混過關。`Ok` 即代表 `P-3` 通過且 metric 改善。
+    /// The two cases are same-key **identical content** and same-key
+    /// **divergent content** -- the second rules out the possibility that
+    /// acceptance only works because the two definitions happen to be
+    /// equal. `Ok` means `P-3` passed and the metric improved.
     #[test]
-    fn adr0070_跨容器同鍵未引用定義受理() {
+    fn cross_container_same_key_unreferenced_definition_accepted() {
         let identical = adr0070_doc(
             &[
                 &(adr0068_style("A", "0cm") + &adr0068_style("U", "3cm")),
@@ -3789,41 +4216,46 @@ mod tests {
             ],
             ADR0070_A_BODY,
         );
-        for (label, content) in [("同內容", identical), ("內容相異", divergent)] {
+        for (label, content) in [("identical content", identical), ("divergent content", divergent)] {
             let (before, after, _) = adr0070_delete_outcome(&content)
-                .unwrap_or_else(|code| panic!("{label}：處置後必須受理，實得 {code}"));
-            assert!(before > after, "{label}：metric 必須改善");
+                .unwrap_or_else(|code| panic!("{label}: must be accepted after the fix, got {code}"));
+            assert!(before > after, "{label}: the metric must improve");
             assert_eq!((before, after), (1, 0), "{label}");
         }
     }
 
-    /// **限制記錄**（封存量測標籤 `E3`）：未引用定義**只**在第二容器時，
-    /// executor 與 selector 看不見它，metric 不改善。
+    /// Documents a known limitation: when an unreferenced definition
+    /// exists **only** in the second container, the executor and selector
+    /// cannot see it, so the metric does not improve.
     ///
-    /// 本格釘住的是 ADR-0070 §6 第 1 項登錄的**限制，不是背書**——處置只擴
-    /// 帳本（防護側）的容器域，**不動** executor 與 selector 的視野，兩者
-    /// 維持第一容器（§4 的 metric 語意）。日後變更該視野的 ADR 必須翻改本格
-    /// 並自行承接。
+    /// This case records a **limitation, not an endorsement**: the fix
+    /// only widens the ledger's (protection-side) container scan; it does
+    /// **not** change the executor's or selector's field of view, which
+    /// both remain scoped to the first container. Any future change that
+    /// widens that field of view must revisit this test and take
+    /// ownership of the change.
     #[test]
-    fn adr0070_限制_只在第二容器的未引用定義不被刪除() {
+    fn limitation_unreferenced_definition_only_in_second_container_not_deleted() {
         let content = adr0070_doc(
             &[&adr0068_style("A", "0cm"), &adr0068_style("U", "3cm")],
             ADR0070_A_BODY,
         );
-        let (before, after, output) = adr0070_delete_outcome(&content).expect("執行不得失敗");
-        assert_eq!(before, after, "第一容器視野看不見它 ⇒ metric 不改善");
+        let (before, after, output) = adr0070_delete_outcome(&content).expect("execution must not fail");
+        assert_eq!(before, after, "the first-container-only field of view cannot see it, so the metric does not improve");
         assert!(
             output.contains(r#"style:name="U""#),
-            "第二容器內的未引用定義仍留在輸出"
+            "the unreferenced definition in the second container remains in the output"
         );
     }
 
-    /// **限制記錄**（封存量測標籤 `E4`）：兩個容器各有一個相異的未引用定義，
-    /// 只有第一容器那個被刪。
+    /// Documents a known limitation: when each of two containers has a
+    /// different unreferenced definition, only the one in the first
+    /// container gets deleted.
     ///
-    /// 同上——所釘為 ADR-0070 §6 第 1 項的登錄限制，非背書。
+    /// Same caveat as above -- this records a limitation, not an
+    /// endorsement.
     #[test]
-    fn adr0070_限制_只刪第一容器內的未引用定義() {
+    fn limitation_only_deletes_unreferenced_definitions_in_first_container() {
         let content = adr0070_doc(
             &[
                 &(adr0068_style("A", "0cm") + &adr0068_style("U", "3cm")),
@@ -3831,12 +4263,12 @@ mod tests {
             ],
             ADR0070_A_BODY,
         );
-        let (before, after, output) = adr0070_delete_outcome(&content).expect("執行不得失敗");
+        let (before, after, output) = adr0070_delete_outcome(&content).expect("execution must not fail");
         assert_eq!((before, after), (1, 0));
-        assert!(!output.contains(r#"style:name="U""#), "第一容器的 U 被刪");
+        assert!(!output.contains(r#"style:name="U""#), "U, in the first container, must be deleted");
         assert!(
             output.contains(r#"style:name="V""#),
-            "第二容器的 V 不在 executor 視野內，仍留在輸出"
+            "V, in the second container, is outside the executor's field of view and remains in the output"
         );
     }
 
@@ -3845,26 +4277,28 @@ mod tests {
             .map_err(|error| error.diagnostic().code.clone())
     }
 
-    /// `T1`：跨 family 的同名假命中**不再誤拒**。
+    /// `T1`: a false match across families sharing the same name is **no
+    /// longer** incorrectly rejected.
     #[test]
-    fn adr0063_跨family同名不再誤判為親鏈() {
-        // 對照：不同名 ⇒ 本來就通過
+    fn cross_family_same_name_no_longer_misclassified_as_parent_chain() {
+        // Control: different names ⇒ this already passed before the fix
         assert_eq!(
             adr0063_precondition(&adr0063_doc(Some("text"), "TX")),
             Ok(1),
-            "對照組"
+            "control case"
         );
-        // 標的：同名但不同 family ⇒ 修法後通過，且 metric 與對照相同
+        // Target: same name but different family ⇒ passes after the fix, with the same metric as the control
         assert_eq!(
             adr0063_precondition(&adr0063_doc(Some("text"), "Standard")),
             Ok(1),
-            "跨 family 同名不得被判為親鏈"
+            "a same name across different families must not be treated as a style lineage"
         );
     }
 
-    /// `T2`：**同 family** 的真實親鏈仍被拒——`paragraph` 與 `text` 各一格。
+    /// `T2`: a genuine lineage within the **same family** is still
+    /// rejected -- one case each for `paragraph` and `text`.
     #[test]
-    fn adr0063_同family的真實親鏈仍被拒() {
+    fn genuine_same_family_parent_chain_still_rejected() {
         for (family, child_family) in [("paragraph", "paragraph"), ("text", "text")] {
             let styles = concat!(
                 r#"<style:style style:name="BASE" style:family="{f}">"#,
@@ -3878,26 +4312,29 @@ mod tests {
             assert_eq!(
                 adr0063_precondition(&content),
                 Err("REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED".to_owned()),
-                "{family} 的同 family 真鏈必須維持被拒"
+                "a genuine same-family lineage for {family} must remain rejected"
             );
         }
     }
 
-    /// `T3a`–`T3d`：**缺／空 family 的四個方向全部保守拒絕**。
+    /// `T3a`-`T3d`: all four directions of a missing/empty `family` are
+    /// conservatively rejected.
     ///
-    /// 初稿的 literal 實作在「child 有 family、candidate 缺 family」那一格會**放行**
-    /// ——本鍵釘住 ADR-0063 §3.1 的對稱規則。
+    /// An earlier, more literal implementation would **admit** the case
+    /// where the child has a family but the candidate parent's family is
+    /// missing -- this test pins down the symmetric rule that closes that
+    /// gap.
     #[test]
-    fn adr0063_缺或空family的四個方向皆保守拒絕() {
-        // T3b／T3d：child 有 family（paragraph），candidate 缺／空 family
+    fn missing_or_empty_family_conservatively_rejected_in_all_four_directions() {
+        // T3b/T3d: the child has a family (paragraph), the candidate is missing/has an empty family
         for candidate_family in [None, Some("")] {
             assert_eq!(
                 adr0063_precondition(&adr0063_doc(candidate_family, "Standard")),
                 Err("REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED".to_owned()),
-                "candidate family={candidate_family:?} 必須保守拒絕"
+                "candidate family={candidate_family:?} must be conservatively rejected"
             );
         }
-        // T3a／T3c：child 缺／空 family，candidate 有 family
+        // T3a/T3c: the child is missing/has an empty family, the candidate has a family
         for child_family in ["", " style:family=\"\""] {
             let attribute = if child_family.is_empty() {
                 String::new()
@@ -3915,18 +4352,21 @@ mod tests {
             assert_eq!(
                 adr0063_precondition(&content),
                 Err("REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED".to_owned()),
-                "child family={child_family:?} 必須保守拒絕"
+                "child family={child_family:?} must be conservatively rejected"
             );
         }
     }
 
-    /// `T5`：**空名稱的同 family 真鏈仍被拒**。
+    /// `T5`: a genuine same-family lineage with an **empty name** is
+    /// still rejected.
     ///
-    /// ADR-0063 §2.1：`referenced_tokens()` 用 `split_whitespace()`，空名稱產生
-    /// **0 個 token** ⇒ 保守掃描**不承接**這一類。本 ADR 的改動**不得**損及
-    /// ADR-0030 §2.3 對它的覆蓋——同 family 在 `(family, name)` 下仍同鍵。
+    /// `referenced_tokens()` uses `split_whitespace()`, so an empty name
+    /// produces **zero tokens** -- the conservative reference scan does
+    /// not cover this case on its own. This fix must not regress that
+    /// existing coverage: within the same family, an empty name is still
+    /// the same key under `(family, name)`.
     #[test]
-    fn adr0063_空名稱的同family真鏈仍被拒() {
+    fn empty_name_same_family_genuine_chain_still_rejected() {
         let styles = concat!(
             r#"<style:style style:name="" style:family="paragraph">"#,
             r#"<style:paragraph-properties fo:margin-top="1cm"/></style:style>"#,
@@ -3937,14 +4377,16 @@ mod tests {
         assert_eq!(
             adr0063_precondition(&content),
             Err("REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED".to_owned()),
-            "空名稱的同 family 真鏈必須維持被拒（保守掃描不承接它）"
+            "a genuine same-family lineage with an empty name must remain rejected (the conservative scan does not cover it)"
         );
     }
 
-    /// `S4`：`converge` 的前置處置**完全不變**——用**真的** duplicate group ＋ 親鏈，
-    /// 不走 `in_group.is_empty()` 的平凡路徑。
+    /// `S4`: `converge`'s precondition handling is **completely
+    /// unchanged** -- uses a **genuine** duplicate group plus a style
+    /// lineage, rather than taking the trivial `in_group.is_empty()`
+    /// path.
     #[test]
-    fn adr0063_converge的前置處置不變() {
+    fn converge_precondition_handling_unchanged() {
         let same = |name: &str, parent: &str| {
             let parent_attribute = if parent.is_empty() {
                 String::new()
@@ -3955,7 +4397,7 @@ mod tests {
                 r#"<style:style style:name="{name}" style:family="paragraph"{parent_attribute}><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#
             )
         };
-        // 兩個同指紋、各有使用者的成員 ⇒ 真的有 duplicate group
+        // Two members with the same fingerprint, each with a user ⇒ a genuine duplicate group exists
         let styles = format!("{}{}", same("A1", ""), same("A2", ""));
         let content = odt_content(
             &styles,
@@ -3965,11 +4407,12 @@ mod tests {
             measure_repair_metric(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
                 .map_err(|error| error.diagnostic().code.clone()),
             Ok(1),
-            "有可收斂群時 converge 必須通過前置"
+            "converge must pass its precondition when a convergeable group exists"
         );
-        // 群內成員帶 automatic→automatic 親鏈 ⇒ converge 仍以自己的款項拒絕。
-        // **兩個成員都要帶同一個 parent**——只有一個帶時指紋不同、群不成立，
-        // 親鏈檢查（只走群內成員）根本不會跑。
+        // A group member carries an automatic-to-automatic style lineage ⇒ converge still rejects it under its own clause.
+        // **Both members must share the same parent** -- if only one did, their fingerprints would
+        // differ, no group would form, and the lineage check (which only runs on group members)
+        // would never execute.
         let chained = format!(
             "{}{}{}",
             same("BASE", ""),
@@ -3984,13 +4427,13 @@ mod tests {
             measure_repair_metric(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
                 .map_err(|error| error.diagnostic().code.clone()),
             Err("REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED".to_owned()),
-            "converge 的親鏈款項不得被本 ADR 改變"
+            "converge's style-lineage clause must not be changed by this fix"
         );
     }
 
-    // ---- ADR-0062：宣告差集重建 ----
+    // ---- declared-part diff reconstruction ----
 
-    /// 造一份同時滿足兩個操作前置的 content.xml。
+    /// Builds a content.xml that satisfies both operations' preconditions.
     fn adr0062_doc(styles: &str, body: &str) -> Vec<u8> {
         odt_content(styles, body)
     }
@@ -4009,7 +4452,8 @@ mod tests {
         }
     }
 
-    /// 真實執行後對輸出做**恰好一次**替換，再送後置條件。
+    /// Runs the real execution, applies **exactly one** substitution to
+    /// the output, then feeds it to the postcondition check.
     fn adr0062_tamper(
         op: &RepairOperation,
         content: &[u8],
@@ -4020,15 +4464,16 @@ mod tests {
             execute_repair_operation(content, &minimal_styles(), &crate::package_update::ExtraParts::default(), op, &control()).expect("execute");
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         let tampered = out.replacen(from, to, 1);
-        assert_ne!(tampered, out, "竄改必須實際套用：{from}");
+        assert_ne!(tampered, out, "the tampering must actually take effect: {from}");
         let forged = adr0062_forged(op, tampered.into_bytes(), execution.metric.before);
         verify_repair_postconditions(op, content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &forged, &control())
             .map_err(|error| error.diagnostic().code.clone())
     }
 
     fn adr0062_delete_doc() -> Vec<u8> {
-        // `P1` 的定義內刻意放一段文字（`DEFTEXT`）——`canonical_style()` 只遞迴
-        // element 子節點，故此前對它的改動漏放。
+        // `P1`'s definition deliberately contains a text node (`DEFTEXT`) --
+        // `canonical_style()` only recurses into element children, so a
+        // change to this text node used to go undetected.
         let p1 = r#"<style:style style:name="P1" style:family="paragraph">DEFTEXT<style:paragraph-properties fo:margin-top="0cm"/></style:style>"#;
         adr0062_doc(
             &format!("{}{}", p1, para_style("ORPHAN0")),
@@ -4040,56 +4485,62 @@ mod tests {
         )
     }
 
-    /// `T1`–`T5`：`delete` 的**位置性**盲區——投影涵蓋不到的地方，
-    /// 本 ADR 之前一律漏放，之後一律 `UNEXPECTED_REWRITE`。
+    /// `T1`-`T5`: `delete`'s **positional** blind spots -- places the
+    /// projection does not cover. Before this fix, tampering there always
+    /// went undetected; after it, it always raises `UNEXPECTED_REWRITE`.
     #[test]
-    fn adr0062_delete的位置性盲區全部關閉() {
+    fn delete_closes_all_positional_blind_spots() {
         let content = adr0062_delete_doc();
-        // 每一格帶**期望碼**——本 ADR 之前全部漏放的，期望
-        // `UNEXPECTED_REWRITE`；投影本來就看得到的，維持既有的碼（`S4` 的一部分）。
+        // Each case carries an **expected code**: cases that used to go
+        // undetected before this fix expect `UNEXPECTED_REWRITE`; cases the
+        // projection already covered keep their previous code (part of the
+        // `S4` coverage).
         let cases: &[(&str, &str, &str, &str)] = &[
             (
-                "T1 非投影元素改名",
+                "T1 renaming a non-projected element",
                 "text:bookmark",
                 "text:bookmarkX",
                 "REPAIR_POSTCONDITION_UNEXPECTED_REWRITE",
             ),
             (
-                "T3 非樣式屬性改值",
+                "T3 changing a non-style attribute value",
                 r#"text:name="mark""#,
                 r#"text:name="markX""#,
                 "REPAIR_POSTCONDITION_UNEXPECTED_REWRITE",
             ),
             (
-                "T4 投影外的裸文字",
+                "T4 bare text outside the projection",
                 ">stray<",
                 ">strayX<",
                 "REPAIR_POSTCONDITION_UNEXPECTED_REWRITE",
             ),
-            // ADR-0064 起這一格由 `P-3` 而非 `P-4` 攔下——帳本的規範化序列化
-            // 現在**看得見** `style:style` 的文字子節點（ADR-0064 §1.2），
-            // 而 `P-3` 排在 `P-4` 之前。攔下的事實不變，攔下的**道**變了。
+            // This case is now caught by `P-3` rather than `P-4` -- the
+            // ledger's canonical serialization now sees a `style:style`
+            // element's text-node children, and `P-3` runs before `P-4`.
+            // It is still caught either way; only which check catches it
+            // has changed.
             (
-                "T5 樣式定義內的文字",
+                "T5 text inside a style definition",
                 ">DEFTEXT<",
                 ">DEFTEXX<",
                 "REPAIR_POSTCONDITION_STYLE_MODIFIED",
             ),
             (
-                "T6a comment 改內容",
+                "T6a changing a comment's content",
                 "<!--keep-->",
                 "<!--keepX-->",
                 "REPAIR_POSTCONDITION_UNEXPECTED_REWRITE",
             ),
             (
-                "T6b PI 改內容",
+                "T6b changing a processing instruction's content",
                 "<?keep data?>",
                 "<?keep dataX?>",
                 "REPAIR_POSTCONDITION_UNEXPECTED_REWRITE",
             ),
-            // 對照：投影**看得到**的本文文字，仍由既有的 `P-2` 攔下（碼不變）
+            // Control: body text the projection does see is still caught by
+            // the existing `P-2` check (code unchanged)
             (
-                "C1 投影可見的本文文字",
+                "C1 body text visible to the projection",
                 ">alpha<",
                 ">alphaX<",
                 "REPAIR_POSTCONDITION_COMPUTED_STYLE_CHANGED",
@@ -4097,14 +4548,15 @@ mod tests {
         ];
         for (label, from, to, expected) in cases {
             let code = adr0062_tamper(&delete_op(), &content, from, to)
-                .expect_err(&format!("{label} 必須被攔下"));
-            assert_eq!(&code, expected, "{label} 的碼不對");
+                .expect_err(&format!("{label} must be caught"));
+            assert_eq!(&code, expected, "{label}: wrong code");
         }
     }
 
-    /// `T7`：**namespace 宣告**——兩個操作的**共同**盲區。
+    /// `T7`: a **namespace declaration** -- a blind spot **shared** by
+    /// both operations.
     #[test]
-    fn adr0062_未使用的namespace宣告改動被攔下() {
+    fn unused_namespace_declaration_change_is_blocked() {
         let content = adr0062_delete_doc();
         let code = adr0062_tamper(
             &delete_op(),
@@ -4112,14 +4564,15 @@ mod tests {
             "<office:document-content ",
             r#"<office:document-content xmlns:zz="urn:zz" "#,
         )
-        .expect_err("新增未使用的 xmlns 必須被攔下");
+        .expect_err("adding an unused xmlns declaration must be caught");
         assert_eq!(code, "REPAIR_POSTCONDITION_UNEXPECTED_REWRITE");
     }
 
-    /// `T9`：`automatic-styles` 內新增**非 `style:style`** 子元素——
-    /// 帳本只收 `style:style`，故此前漏放。
+    /// `T9`: adding a child element that is **not** `style:style` inside
+    /// `automatic-styles` -- the ledger only tracks `style:style`, so this
+    /// used to go undetected.
     #[test]
-    fn adr0062_automatic_styles內新增非style元素被攔下() {
+    fn new_non_style_element_inside_automatic_styles_is_blocked() {
         let content = adr0062_delete_doc();
         let code = adr0062_tamper(
             &delete_op(),
@@ -4127,14 +4580,16 @@ mod tests {
             "</office:automatic-styles>",
             r#"<text:list-style style:name="L1"/></office:automatic-styles>"#,
         )
-        .expect_err("新增非 style:style 子元素必須被攔下");
+        .expect_err("adding a non-style:style child element must be caught");
         assert_eq!(code, "REPAIR_POSTCONDITION_UNEXPECTED_REWRITE");
     }
 
-    /// `T10`／`T11`：`converge` 的**維度性**盲區——它全樹每節點都比，
-    /// 但**只比屬性表**，故元素改名與文字改值此前漏放。
+    /// `T10`/`T11`: a **dimensional** blind spot in `converge` — it compares
+    /// every node in the whole tree, but **only compares attribute tables**,
+    /// so renaming an element or changing text content used to slip through
+    /// unnoticed.
     #[test]
-    fn adr0062_converge的維度性盲區全部關閉() {
+    fn converge_closes_all_dimensional_blind_spots() {
         let same = |name: &str| {
             format!(
                 r#"<style:style style:name="{name}" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#
@@ -4144,19 +4599,22 @@ mod tests {
             &format!("{}{}", same("A1"), same("A2")),
             r#"<text:p text:style-name="A1">alpha</text:p><text:p text:style-name="A2">beta</text:p>"#,
         );
-        // T11：文字內容改值
+        // T11: change a text node's content
         let code = adr0062_tamper(&converge_op(), &content, ">alpha<", ">alphaX<")
-            .expect_err("文字改值必須被攔下");
+            .expect_err("changing text content must be caught");
         assert_eq!(code, "REPAIR_POSTCONDITION_UNEXPECTED_REWRITE");
     }
 
-    /// `T12`：**輸出＝輸入**、metric 宣稱有改善。
+    /// `T12`: **output equals input**, yet the metric claims an
+    /// improvement.
     ///
-    /// `Q-4`／`Q-5` 刻畫的是「**若有**差異必須是群成員→canonical」，
-    /// 空差集恆滿足；而 `G-2` 的 metric 從不由 `rewritten` 重新導出。
-    /// ⇒ 本 ADR 之前這一格**漏放**。
+    /// `Q-4`/`Q-5` only require that "**if** there is a difference, it must
+    /// be a group member being rewritten to its canonical form" — an empty
+    /// difference set trivially satisfies that, and `G-2`'s metric is never
+    /// recomputed from `rewritten`. This combination used to slip through
+    /// uncaught.
     #[test]
-    fn adr0062_converge對什麼都沒做的輸出不再放行() {
+    fn converge_no_longer_allows_a_no_op_output() {
         let same = |name: &str| {
             format!(
                 r#"<style:style style:name="{name}" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#
@@ -4166,11 +4624,12 @@ mod tests {
             &format!("{}{}", same("A1"), same("A2")),
             r#"<text:p text:style-name="A1">alpha</text:p><text:p text:style-name="A2">beta</text:p>"#,
         );
-        // 真實執行取得序列化形式，再把它整份換成「未收斂」的樣子
+        // Run a real execution to get a valid serialized form, then
+        // replace it wholesale with an "unconverged" version
         let execution =
             execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &converge_op(), &control())
                 .expect("execute");
-        assert!(execution.metric.before > 0, "本 fixture 必須真的有可收斂群");
+        assert!(execution.metric.before > 0, "this fixture must actually have a convergeable group");
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         let noop = out.replacen(
             r#"text:style-name="A1">beta"#,
@@ -4180,16 +4639,17 @@ mod tests {
         assert_ne!(noop, out);
         let forged = adr0062_forged(&converge_op(), noop.into_bytes(), execution.metric.before);
         let error = verify_repair_postconditions(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &forged, &control())
-        .expect_err("輸出等於輸入而 metric 宣稱有改善，必須被攔下");
+        .expect_err("output equal to input while the metric claims an improvement must be caught");
         assert_eq!(
             error.diagnostic().code,
             "REPAIR_POSTCONDITION_UNEXPECTED_REWRITE"
         );
     }
 
-    /// **對照**：未竄改的真實輸出必須通過（`S1` 的最小形式）。
+    /// **Control**: an untampered real output must pass (the minimal form
+    /// of this check).
     #[test]
-    fn adr0062_真實輸出不被新道拒絕() {
+    fn real_output_not_rejected_by_new_check() {
         for (op, content) in [
             (delete_op(), adr0062_delete_doc()),
             (delete_text_op(), adr0062_delete_doc()),
@@ -4197,18 +4657,22 @@ mod tests {
             let execution = execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &op, &control())
                 .expect("execute");
             verify_repair_postconditions(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
-                .expect("真實輸出不得被新道拒絕");
+                .expect("a real output must not be rejected by the new check");
         }
     }
 
-    /// `S7`：**跨實例的 intern 順序位移**不得影響判定（ADR-0062 §2.4）。
+    /// `S7`: a **cross-instance shift in intern order** must not affect the
+    /// verdict.
     ///
-    /// `PI` 的 `target()` 是 `NameId`，只在其所屬 `Xot` 內有意義。
-    /// `delete` 會移除可能含 unique name 的較早子樹 ⇒ 兩側 intern 順序**真的**會不同。
+    /// A processing instruction's `target()` is a `NameId`, which is only
+    /// meaningful within the `Xot` instance that produced it. `delete`
+    /// removes an earlier subtree that may contain unique names, so the two
+    /// sides' intern order can **genuinely** differ.
     #[test]
-    fn adr0062_跨實例的intern順序位移不影響判定() {
+    fn cross_instance_intern_order_shift_does_not_affect_verdict() {
         let mut left = Xot::new();
-        // 左側先 intern 一批只出現在「將被刪除的子樹」裡的名字
+        // The left side interns a batch of names that only appear in the
+        // subtree that will be deleted.
         let left_root = left
             .parse(r#"<r xmlns:t="urn:t"><t:z1/><t:z2/><t:z3/><?keep d?>x</r>"#)
             .unwrap();
@@ -4216,7 +4680,8 @@ mod tests {
         let right_root = right
             .parse(r#"<r xmlns:t="urn:t"><?keep d?>x</r>"#)
             .unwrap();
-        // 兩棵樹的 PI target 字串相同、raw id 不同
+        // Both trees' PI target strings are identical; their raw ids are
+        // not.
         let target = |xot: &Xot, root| -> xot::NameId {
             xot.descendants(root)
                 .find_map(|node| match xot.value(node) {
@@ -4230,9 +4695,10 @@ mod tests {
         assert_eq!(
             left.name_ns_str(left_target),
             right.name_ns_str(right_target),
-            "字串必須相同"
+            "the strings must be identical"
         );
-        // 把左側的三個 z 元素刪掉，使兩棵樹**內容相同但 intern 順序不同**
+        // Delete the three "z" elements on the left, so the two trees end
+        // up with **identical content but different intern order**.
         let doomed: Vec<Node> = left
             .descendants(left_root)
             .filter(|node| {
@@ -4245,27 +4711,30 @@ mod tests {
         }
         assert!(
             trees_equal(&left, left_root, &right, right_root, &control()).unwrap(),
-            "intern 順序不同但內容相同 ⇒ 必須判等"
+            "different intern order but identical content ⇒ must compare equal"
         );
-        // 負向：PI data 不同 ⇒ 必須判不等
+        // Negative case: different PI data ⇒ must compare unequal.
         let mut other = Xot::new();
         let other_root = other
             .parse(r#"<r xmlns:t="urn:t"><?keep dX?>x</r>"#)
             .unwrap();
         assert!(
             !trees_equal(&left, left_root, &other, other_root, &control()).unwrap(),
-            "PI data 不同 ⇒ 必須判不等"
+            "different PI data ⇒ must compare unequal"
         );
     }
 
-    /// `S1c`：**病理母體**——這些形狀本 ADR 之前沒有被任何測試涵蓋，
-    /// 而它們正是新 gate 最可能誤報（偽陽性）的地方。
+    /// `S1c`: a **pathological population** — shapes that were not covered
+    /// by any test before this check existed, and that are exactly where a
+    /// new gate is most likely to false-positive.
     ///
-    /// 涵蓋：pretty-printed 空白 ＋ 相鄰 text consolidation、連續與非連續的多處刪除、
-    /// comment／PI 夾在被刪節點之間、深層 namespace scope、同 `(family,name)` 重複、
-    /// 兩個 family、converge 的多群與部分使用者。
+    /// Covers: pretty-printed whitespace plus adjacent text consolidation,
+    /// contiguous and non-contiguous multi-node deletions, comments/PIs
+    /// interleaved between deleted nodes, deeply nested namespace scopes,
+    /// duplicate definitions with the same `(family, name)`, two families at
+    /// once, and `converge` with multiple groups and partial users.
     #[test]
-    fn adr0062_病理母體上真實輸出不被拒絕() {
+    fn real_output_not_rejected_on_pathological_population() {
         let orphan = |name: &str| {
             format!(
                 r#"<style:style style:name="{name}" style:family="paragraph"><style:paragraph-properties fo:margin-top="0cm"/></style:style>"#
@@ -4278,17 +4747,17 @@ mod tests {
         };
         let cases: Vec<(&str, String, String)> = vec![
             (
-                "pretty-printed 空白 ＋ 相鄰 text consolidation",
+                "pretty-printed whitespace plus adjacent text consolidation",
                 format!("\n  {}\n  {}\n  {}\n  ", para_style("KEEP"), orphan("A"), orphan("B")),
                 r#"<text:p text:style-name="KEEP">x</text:p>"#.to_owned(),
             ),
             (
-                "連續多處刪除",
+                "contiguous multi-node deletion",
                 format!("{}{}{}{}", para_style("KEEP"), orphan("A"), orphan("B"), orphan("C")),
                 r#"<text:p text:style-name="KEEP">x</text:p>"#.to_owned(),
             ),
             (
-                "非連續刪除（被保留者隔開）",
+                "non-contiguous deletion (separated by a retained style)",
                 format!(
                     "{}{}{}{}{}",
                     orphan("A"), para_style("KEEP"), orphan("B"), para_style("KEEP2"), orphan("C")
@@ -4296,7 +4765,7 @@ mod tests {
                 r#"<text:p text:style-name="KEEP">x</text:p><text:p text:style-name="KEEP2">y</text:p>"#.to_owned(),
             ),
             (
-                "comment／PI 夾在被刪節點之間",
+                "comment/PI interleaved between deleted nodes",
                 format!(
                     "{}<!--c1-->{}<?pi d?>{}",
                     para_style("KEEP"), orphan("A"), orphan("B")
@@ -4304,12 +4773,12 @@ mod tests {
                 r#"<text:p text:style-name="KEEP">x</text:p><!--body--><?bodypi d?>"#.to_owned(),
             ),
             (
-                "同 (family,name) 重複的孤兒",
+                "duplicate orphans with the same (family,name)",
                 format!("{}{}{}", para_style("KEEP"), orphan("DUP"), orphan("DUP")),
                 r#"<text:p text:style-name="KEEP">x</text:p>"#.to_owned(),
             ),
             (
-                "兩個 family 並存",
+                "two families coexisting",
                 format!(
                     "{}{}{}{}",
                     para_style("KEEP"), orphan("A"), text_orphan("T1"), text_orphan("T2")
@@ -4328,25 +4797,27 @@ mod tests {
                 let Ok(execution) =
                     execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &op, &control())
                 else {
-                    continue; // 前置擋下者不在本鍵範圍
+                    continue; // rejected by a precondition — out of scope for this check
                 };
                 verify_repair_postconditions(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
                 .unwrap_or_else(|error| {
-                    panic!("{label} 的真實輸出被拒：{}", error.diagnostic().code)
+                    panic!("real output for {label} was rejected: {}", error.diagnostic().code)
                 });
             }
         }
     }
 
-    /// `S1c`（converge 分支）：**多群 ＋ 部分使用者**。
+    /// `S1c` (the `converge` branch): **multiple groups plus partial
+    /// users**.
     #[test]
-    fn adr0062_converge多群與部分使用者的真實輸出不被拒絕() {
+    fn converge_real_output_with_multiple_groups_and_partial_users_not_rejected() {
         let styled = |name: &str, margin: &str| {
             format!(
                 r#"<style:style style:name="{name}" style:family="paragraph"><style:paragraph-properties fo:margin-top="{margin}"/></style:style>"#
             )
         };
-        // 兩個指紋群：{G1a,G1b} 與 {G2a,G2b}；另有一個無使用者的 LONE
+        // Two fingerprint groups: {G1a,G1b} and {G2a,G2b}; plus a LONE style
+        // with no users.
         let styles = format!(
             "{}{}{}{}{}",
             styled("G1a", "1cm"),
@@ -4366,19 +4837,21 @@ mod tests {
         let execution =
             execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &converge_op(), &control())
                 .expect("execute");
-        assert!(execution.metric.before >= 2, "本 fixture 必須有多群可收斂");
+        assert!(execution.metric.before >= 2, "this fixture must have multiple convergeable groups");
         verify_repair_postconditions(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
-        .expect("多群收斂的真實輸出不得被拒");
+        .expect("real output from converging multiple groups must not be rejected");
     }
 
-    /// `S1d`：**property differential**——對一批決定性生成的 accepted tree，
-    /// `execute` 的真實輸出**必須**通過新 gate。
+    /// `S1d`: a **differential property test** — for a batch of
+    /// deterministically generated accepted trees, `execute`'s real output
+    /// **must** pass the new check.
     ///
-    /// 這把 `S1`／`S1b`／`S1c` 的有限樣本升為一條性質：
-    /// 「只要 executor 只做它宣告的事，重建就必然相符」。
+    /// This turns the finite examples in `S1`/`S1b`/`S1c` into a general
+    /// property: "as long as the executor only does what it declares, the
+    /// rebuild is guaranteed to match".
     #[test]
-    fn adr0062_property_differential_真實輸出恆通過() {
-        // 決定性偽隨機（不用 rand，避免相依）
+    fn property_differential_real_output_always_passes() {
+        // Deterministic pseudo-random (no `rand` dependency).
         let mut seed: u64 = 0x0062_0021;
         let mut next = move || {
             seed ^= seed << 13;
@@ -4430,19 +4903,20 @@ mod tests {
                 verify_repair_postconditions(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
                 .unwrap_or_else(|error| {
                     panic!(
-                        "case {case}（orphans={orphans} keeps={keeps} dups={dups}）的真實輸出被拒：{}",
+                        "real output for case {case} (orphans={orphans} keeps={keeps} dups={dups}) was rejected: {}",
                         error.diagnostic().code
                     )
                 });
                 checked += 1;
             }
         }
-        assert!(checked >= 64, "行使的格數過少：{checked}");
+        assert!(checked >= 64, "too few cases actually exercised: {checked}");
     }
 
-    // ---- ADR-0060：帳本改為保留重數的 family-aware multiset ----
+    // ---- The ledger is a family-aware multiset that preserves multiplicity ----
 
-    /// 缺 `style:family` 的定義（ADR-0029 的接受面內可達，schema 不合規）。
+    /// A definition missing `style:family` (reachable among accepted
+    /// inputs, though not schema-compliant).
     fn family_less_style(name: &str, weight: &str) -> String {
         format!(
             r#"<style:style style:name="{name}"><style:text-properties fo:font-weight="{weight}"/></style:style>"#
@@ -4463,9 +4937,10 @@ mod tests {
         }
     }
 
-    /// `T1`／`T1b`：合法的跨 family 同名不再使後置條件誤報。
+    /// `T1`/`T1b`: a legal same-name-across-families case no longer
+    /// false-positives a postcondition.
     #[test]
-    fn adr0060_跨family同名不再誤報() {
+    fn cross_family_same_name_no_longer_false_positive() {
         let content = odt_content(
             &format!(
                 "{}{}{}",
@@ -4481,13 +4956,13 @@ mod tests {
             assert_eq!(execution.metric.before, expected_before);
             assert_eq!(execution.metric.after, 0);
             verify_repair_postconditions(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
-                .expect("跨 family 同名是合法輸入，後置條件不得誤報");
+                .expect("a same name across families is a legitimate input; the postcondition must not misreport it");
         }
     }
 
-    /// `T2`：判定**不依賴**兩個定義的書寫順序（ADR-0060 §1.4）。
+    /// The verdict does **not** depend on the order in which the two definitions are written.
     #[test]
-    fn adr0060_後置條件不依賴定義的書寫順序() {
+    fn postcondition_does_not_depend_on_definition_order() {
         let front = format!(
             "{}{}{}",
             text_style("T1"),
@@ -4506,17 +4981,20 @@ mod tests {
                 let execution =
                     execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &op, &control()).unwrap();
                 verify_repair_postconditions(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
-                .expect("四種 (位置 × family) 組合的結果必須相同");
+                .expect("all four (position x family) combinations must give the same result");
             }
         }
     }
 
-    /// `T2b`：**偽造**「保留目標 family 的候選、改刪另一個 family 的同名樣式」。
+    /// `T2b`: a **forged** output that keeps the target family's candidate
+    /// but deletes the same-named style from a different family instead.
     ///
-    /// 這一鍵才是辨識半套實作的那一個——`expected` 若仍只收名稱，
-    /// 正常執行的四格（`T2`）照樣全過，只有這裡會紅。
+    /// This is the case that actually distinguishes a half-finished
+    /// implementation: if `expected` still keyed only on the name, all four
+    /// of `T2`'s normal-execution cases would still pass, and only this one
+    /// would fail.
     #[test]
-    fn adr0060_偽造的錯family刪除被攔下() {
+    fn forged_wrong_family_deletion_is_blocked() {
         let content = odt_content(
             &format!(
                 "{}{}{}",
@@ -4526,22 +5004,24 @@ mod tests {
             ),
             r#"<text:p text:style-name="P1">x</text:p>"#,
         );
-        // 目標是 paragraph/T1，偽造輸出卻留下它、改刪 text/T1。
+        // The real target is paragraph/T1, but the forged output keeps it
+        // and deletes text/T1 instead.
         let forged = odt_content(
             &format!("{}{}", para_style("P1"), para_style("T1")),
             r#"<text:p text:style-name="P1">x</text:p>"#,
         );
         let error = verify_repair_postconditions(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &forged_delete_execution(forged, 1, 0), &control())
-        .expect_err("刪錯 family 必須被攔下");
+        .expect_err("deleting from the wrong family must be caught");
         assert_eq!(
             error.diagnostic().code,
             "REPAIR_POSTCONDITION_DELETION_SET_MISMATCH"
         );
     }
 
-    /// `T4`：同根因的第三個形態——同名但**缺 `style:family`**（ADR-0060 §3.1.2）。
+    /// `T4`: a third variant of the same root cause — same name, but
+    /// **missing `style:family`**.
     #[test]
-    fn adr0060_缺family的同名定義不再誤報() {
+    fn missing_family_same_name_definition_no_longer_false_positive() {
         let content = odt_content(
             &format!(
                 "{}{}{}",
@@ -4557,16 +5037,20 @@ mod tests {
         assert_eq!(execution.metric.before, 1);
         assert_eq!(execution.metric.after, 0);
         verify_repair_postconditions(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
-        .expect("缺 family 的同名定義不得使後置條件誤報");
+        .expect("a same-named definition missing family must not false-positive the postcondition");
     }
 
-    /// `T5`：**偽造**「順手多刪一個缺 family 的同名定義」。
+    /// `T5`: a **forged** output that sneaks in one extra deletion of a
+    /// same-named definition that is missing `family`.
     ///
-    /// 這是 ADR-0060 修訂 0「以空字串補 family」原案的反例：那個原案下兩個
-    /// 缺 family 的同名定義仍共用一個鍵、互相覆蓋，多刪一個不留痕跡。
-    /// **保留重數**才擋得住。
+    /// This is the counterexample to an earlier, rejected design where a
+    /// missing family was filled in with an empty string: under that
+    /// design two same-named, family-less definitions would still share
+    /// one key and overwrite each other, so deleting one extra of them
+    /// would leave no trace. Only **preserving multiplicity** in the ledger
+    /// catches this.
     #[test]
-    fn adr0060_偽造的多刪缺family定義被攔下() {
+    fn forged_extra_deletion_of_family_less_definition_is_blocked() {
         let content = odt_content(
             &format!(
                 "{}{}{}{}",
@@ -4577,25 +5061,28 @@ mod tests {
             ),
             r#"<text:p text:style-name="P1">x</text:p>"#,
         );
-        // 正確輸出只刪 paragraph/ORPHAN0；偽造輸出另刪掉第一個缺 family 的 NF。
+        // The correct output only deletes paragraph/ORPHAN0; the forged
+        // output additionally deletes the first family-less NF.
         let forged = odt_content(
             &format!("{}{}", para_style("P1"), family_less_style("NF", "normal")),
             r#"<text:p text:style-name="P1">x</text:p>"#,
         );
         let error = verify_repair_postconditions(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &forged_delete_execution(forged, 1, 0), &control())
-        .expect_err("多刪一個缺 family 的定義必須被攔下");
+        .expect_err("an extra deletion of a family-less definition must be caught");
         assert_eq!(
             error.diagnostic().code,
             "REPAIR_POSTCONDITION_DELETION_SET_MISMATCH"
         );
     }
 
-    /// `T6`：同 `(family, name)` 重複的未引用定義被**正確全刪**時必須通過。
+    /// `T6`: when duplicate unreferenced definitions with the same
+    /// `(family, name)` are **all correctly deleted**, this must pass.
     ///
-    /// 釘的是 ADR-0060 §3.1.1 的計數語意：`stats.autoContentStyles` 計的是
-    /// **distinct key 數**，拿 multiset 的 entry 數去對它會把這一格翻成偽陽性。
+    /// Pins down the counting semantics: `stats.autoContentStyles` counts
+    /// **distinct keys**, and comparing it against the multiset's raw entry
+    /// count would turn this case into a false positive.
     #[test]
-    fn adr0060_同鍵重複的未引用定義正確全刪時通過() {
+    fn duplicate_unreferenced_definitions_same_key_all_deleted_correctly_passes() {
         let dup = |margin: &str| {
             format!(
                 r#"<style:style style:name="DUP" style:family="paragraph"><style:paragraph-properties fo:margin-top="{margin}"/></style:style>"#
@@ -4613,15 +5100,16 @@ mod tests {
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         assert!(
             !out.contains(r#"style:name="DUP""#),
-            "兩個同鍵定義都該被刪掉"
+            "both same-keyed definitions should be deleted"
         );
         verify_repair_postconditions(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
-        .expect("輸出正確，交叉檢查不得因 multiset 的重數而誤報");
+        .expect("output is correct; the cross-check must not false-positive on the multiset's multiplicity");
     }
 
-    /// `T7`：`Q-3` 對**偽造的定義刪除**的辨識力（ADR-0060 頁首第 3 點的負控制）。
+    /// `T7`: `Q-3`'s ability to catch a **forged definition deletion** (a
+    /// negative control).
     #[test]
-    fn adr0060_偽造的定義刪除使q3攔下() {
+    fn forged_definition_deletion_is_blocked_by_q3() {
         let same = |name: &str| {
             format!(
                 r#"<style:style style:name="{name}" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#
@@ -4631,7 +5119,8 @@ mod tests {
             &format!("{}{}", same("A1"), same("A2")),
             r#"<text:p text:style-name="A1">x</text:p><text:p text:style-name="A2">y</text:p>"#,
         );
-        // 收斂只改引用、不動定義；偽造輸出額外刪掉一個定義。
+        // Convergence only changes references, never definitions; the
+        // forged output additionally deletes a definition.
         let forged = odt_content(
             &same("A1"),
             r#"<text:p text:style-name="A1">x</text:p><text:p text:style-name="A1">y</text:p>"#,
@@ -4648,16 +5137,18 @@ mod tests {
             renamed: Vec::new(),
         };
         let error = verify_repair_postconditions(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
-        .expect_err("收斂不得刪除定義");
+        .expect_err("convergence must not delete a definition");
         assert_eq!(
             error.diagnostic().code,
             "REPAIR_POSTCONDITION_STYLE_MODIFIED"
         );
     }
 
-    /// `S1`：`converge` 對跨 family 同名的**前置**處置不變（本 ADR 不動它）。
+    /// `S1`: `converge`'s **precondition** handling of
+    /// same-name-across-families is unchanged (this check does not touch
+    /// it).
     #[test]
-    fn adr0060_converge的跨family前置維持不變() {
+    fn converge_cross_family_precondition_unchanged() {
         let content = odt_content(
             &format!(
                 "{}{}{}",
@@ -4669,7 +5160,7 @@ mod tests {
         );
         for op in [converge_op(), converge_text_op()] {
             let error =
-                measure_repair_metric(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).expect_err("第 8 款必須維持攔下");
+                measure_repair_metric(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).expect_err("clause 8 must still catch this");
             assert_eq!(
                 error.diagnostic().code,
                 "REPAIR_STYLE_NAME_FAMILY_COLLISION"
@@ -4677,18 +5168,19 @@ mod tests {
         }
     }
 
-    // ---- ADR-0032：收斂 ----
+    // ---- Convergence ----
 
     // ==================================================================
-    // ADR-0066 §3.2 第 9 款：閘門的行為鍵。
+    // Clause 9 gate: behavioral test keys.
     //
-    // **為什麼這些必須在 repo 內**：外部探針
-    // （`<workspace>/2026-08-21-adr-0066-probes/k_fixtures.py`，43 份）
-    // 覆蓋面更廣，但它**不在版控內**，故對 repo 而言不是回歸網。
-    // 下列各鍵逐一對應該探針的一份 fixture，同名標註。
+    // **Why these need to live in this repo**: a broader external probe
+    // suite covers more cases, but it is not under version control, so it
+    // is not part of this repo's regression net. Each key below
+    // corresponds to one fixture from that probe suite, named to match.
     // ==================================================================
 
-    /// ADR-0066 的 fixture 用的 `content.xml`：可指定額外命名空間宣告。
+    /// The `content.xml` fixture used by these tests: extra namespace
+    /// declarations can be supplied.
     fn adr0066_content(extra_ns: &str, styles: &str, body: &str) -> Vec<u8> {
         const LOEXT: &str = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0";
         const TABLE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
@@ -4710,7 +5202,8 @@ mod tests {
         )
     }
 
-    /// 乾淨群（paragraph）：C／D 同指紋、皆有載體使用者 ⇒ metric before = 1。
+    /// A clean group (paragraph): C/D share a fingerprint and both have
+    /// carrier users ⇒ metric before = 1.
     const ADR0066_CLEAN_BODY: &str =
         r#"<text:p text:style-name="C">c</text:p><text:p text:style-name="D">d</text:p>"#;
 
@@ -4718,28 +5211,36 @@ mod tests {
         format!("{}{}", adr0066_para("C", "0cm"), adr0066_para("D", "0cm"))
     }
 
-    /// 量測 `converge` 的來源側結果，回 `Ok(metric)` 或 `Err(公開碼)`。
+    /// Measures `converge`'s source-side result, returning `Ok(metric)` or
+    /// `Err(public code)`.
     fn adr0066_measure(op: &RepairOperation, content: &[u8]) -> std::result::Result<u64, String> {
         measure_repair_metric(op, content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
             .map_err(|error| error.diagnostic().code.clone())
     }
 
-    /// ADR-0066 §2.6 **封閉定理的承重前提**，釘成結構性質。
+    /// The **load-bearing precondition of the closure argument**, pinned as
+    /// a structural property.
     ///
-    /// 定理逐字依賴「閘門的條件一與 `duplicate_groups()` 的排除條件
-    /// （`with_users.len() < 2`）是**同一個述詞**」。原本的承重是一段
-    /// `sed -n '/fn duplicate_groups/,/^}/p' | grep with_users.len` ——
-    /// 第五輪覆核 `S9` 指出那段指令**已經被本次重構打斷**
-    /// （`duplicate_groups()` 現在是一行委派），而一段可以被重構打斷的
-    /// `grep` 不足以承載一條定理。改為本測試：
+    /// That argument depends, word for word, on "the gate's first
+    /// condition and `duplicate_groups()`'s exclusion condition
+    /// (`with_users.len() < 2`) are **the same predicate**". This used to
+    /// be enforced by a textual grep over the source pinning that wording,
+    /// but a later refactor turned `duplicate_groups()` into a one-line
+    /// delegation, silently breaking that grep-based check — and a
+    /// text-matching check that a routine refactor can break like that
+    /// cannot carry the weight of a theorem. This test replaces it:
     ///
-    /// [`converge_candidates`] 對桶做**分割**——每個桶要嘛成群、要嘛落入
-    /// `non_group_buckets`，兩者不重不漏。閘門只讀後者，
-    /// 故「閘門只可能在非群桶上觸發」不是兩處程式碼碰巧一致，是型別上的事實。
+    /// [`converge_candidates`] **partitions** the buckets — every bucket
+    /// either becomes a group or falls into `non_group_buckets`, with no
+    /// overlap and nothing left out. The gate only reads the latter, so
+    /// "the gate can only ever fire on a non-group bucket" is not two
+    /// pieces of code that happen to agree, it is a fact guaranteed by the
+    /// types.
     #[test]
-    fn adr0066_候選桶被分割為群與非群兩塊且不重不漏() {
-        // 一個群（C／D 皆有使用者）、一個非群桶（A／B 無使用者）、
-        // 一個單成員桶（E，不入任何一邊）。
+    fn candidate_buckets_partitioned_into_group_and_non_group_without_overlap_or_gap() {
+        // One group (C/D, both with users), one non-group bucket (A/B, no
+        // users), and one single-member bucket (E, which belongs to
+        // neither).
         let content = adr0066_content(
             "",
             &format!(
@@ -4756,13 +5257,13 @@ mod tests {
         let buckets = fingerprint_buckets(&xot, document, family);
         let candidates = converge_candidates(&xot, document, family);
 
-        assert_eq!(buckets.len(), 2, "A/B 與 C/D 兩個桶；E 是單成員不成桶");
+        assert_eq!(buckets.len(), 2, "two buckets, A/B and C/D; E is a single-member bucket and doesn't count");
         assert_eq!(candidates.groups.len(), 1);
         assert_eq!(candidates.non_group_buckets.len(), 1);
         assert_eq!(
             candidates.groups.len() + candidates.non_group_buckets.len(),
             buckets.len(),
-            "分割必須不重不漏"
+            "the partition must have no overlap and nothing left out"
         );
 
         let grouped: BTreeSet<&String> = candidates
@@ -4773,17 +5274,18 @@ mod tests {
         let ungrouped: BTreeSet<&String> = candidates.non_group_buckets.iter().flatten().collect();
         assert!(
             grouped.is_disjoint(&ungrouped),
-            "同一個名稱不得同時在群與非群桶內"
+            "the same name must not appear in both a group and a non-group bucket"
         );
 
-        // 分流依據**就是**條件一：`with_users < 2` ⇔ 落入 non_group_buckets。
+        // The routing criterion **is** condition one: `with_users < 2` ⇔ it
+        // lands in non_group_buckets.
         let users = visible_users(&xot, document, family);
         for members in &candidates.non_group_buckets {
             let with_users = members
                 .iter()
                 .filter(|name| users.get(*name).copied().unwrap_or(0) > 0)
                 .count();
-            assert!(with_users < 2, "非群桶必然滿足閘門條件一");
+            assert!(with_users < 2, "a non-group bucket must satisfy the gate's first condition");
         }
         for group in &candidates.groups {
             let with_users = group
@@ -4791,17 +5293,20 @@ mod tests {
                 .iter()
                 .filter(|name| users.get(*name).copied().unwrap_or(0) > 0)
                 .count();
-            assert!(with_users >= 2, "群必然不滿足閘門條件一");
+            assert!(with_users >= 2, "a group must not satisfy the gate's first condition");
         }
     }
 
-    /// `K0-VISIBLE`（正控制）＋ `K1-HIDDEN-ONLY`（落差本體）。
+    /// `K0-VISIBLE` (positive control) plus `K1-HIDDEN-ONLY` (the actual
+    /// gap).
     ///
-    /// `K1` 今天回 `REPAIR_METRIC_NOT_IMPROVED`——那個碼的「無病灶」讀法為假。
-    /// 第 9 款把它換成 `REPAIR_REFERENCE_OUTSIDE_PROJECTION`。
-    /// **沒有 `K0`，`K1` 的拒絕可能只是「這條路整條都拒」。**
+    /// Without clause 9, `K1` returns `REPAIR_METRIC_NOT_IMPROVED` —
+    /// wrongly implying nothing is wrong. Clause 9 replaces that with
+    /// `REPAIR_REFERENCE_OUTSIDE_PROJECTION`.
+    /// **Without `K0`, `K1`'s rejection could just mean this whole code
+    /// path always rejects.**
     #[test]
-    fn adr0066_第9款把hidden_only桶的沉默換成明確拒絕() {
+    fn clause9_turns_hidden_only_bucket_silence_into_explicit_rejection() {
         let visible = adr0066_content(
             "",
             &format!("{}{}", adr0066_para("A", "0cm"), adr0066_para("B", "0cm")),
@@ -4810,7 +5315,7 @@ mod tests {
         assert_eq!(
             adr0066_measure(&converge_op(), &visible),
             Ok(1),
-            "K0 正控制"
+            "K0: positive control"
         );
 
         let hidden = adr0066_content(
@@ -4821,16 +5326,18 @@ mod tests {
         assert_eq!(
             adr0066_measure(&converge_op(), &hidden),
             Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned()),
-            "K1：沉默必須被消滅"
+            "K1: the silent false pass must be eliminated"
         );
     }
 
-    /// `K3-MIXED`：**升 v3 的全部承重**——今天 `success` 1→0，落地後整份被拒。
+    /// `K3-MIXED`: **carries the full weight of the version bump** — a case
+    /// that was `success` before and is rejected entirely now.
     ///
-    /// 乾淨群 P1／P2 ＋ hidden-only 桶 A／B。第 9 款必須置於
-    /// `in_group.is_empty()` 早退**之前**，否則本鍵不會紅（變異 `T8`）。
+    /// A clean group P1/P2 plus a hidden-only bucket A/B. Clause 9 must run
+    /// **before** the `in_group.is_empty()` early return, or this key would
+    /// never fail even with a broken gate.
     #[test]
-    fn adr0066_乾淨群與中毒桶並存時整份被拒() {
+    fn whole_document_rejected_when_clean_group_and_poisoned_bucket_coexist() {
         let mixed = adr0066_content(
             "",
             &format!(
@@ -4852,15 +5359,16 @@ mod tests {
         );
     }
 
-    /// 精確度鍵。**兩根都要**（ADR-0066 §5.2）：
+    /// Precision keys. **Both are needed**:
     ///
-    /// * `K10-NOTAREF-ONLY`：`table:table@table:name` 屬 `NotAReference`，
-    ///   不在閘門域 ⇒ 不得觸發；
-    /// * `K13`（探針的 `R13-TABLECELL-PHANTOM`）：`table:table-cell@table:style-name`
-    ///   是 **`NodeRef`** 而非 `NotAReference`，其 family 為 `table-cell`
-    ///   ⇒ 由 §3.2.4 過濾掉。`K10` 對這一列給的是**假保證**，故不能只有它。
+    /// * `K10-NOTAREF-ONLY`: `table:table@table:name` is `NotAReference`,
+    ///   outside the gate's domain ⇒ must not trigger it;
+    /// * `K13`: `table:table-cell@table:style-name` **is a `NodeRef`**, not
+    ///   `NotAReference` — its family is `table-cell` ⇒ it gets filtered
+    ///   out by the family check instead. `K10` alone would give a **false
+    ///   sense of assurance** here, so it can't stand alone.
     #[test]
-    fn adr0066_閘門不對不可指涉的位置觸發() {
+    fn gate_does_not_trigger_on_unaddressable_positions() {
         let not_a_reference = adr0066_content(
             "",
             &format!("{}{}", adr0066_para("A", "0cm"), adr0066_para("B", "0cm")),
@@ -4873,7 +5381,7 @@ mod tests {
         assert_eq!(
             adr0066_measure(&converge_op(), &not_a_reference),
             Ok(0),
-            "K10：NotAReference 不得使閘門觸發（metric 0 ⇒ 由 engine 判 NOT_IMPROVED）"
+            "K10: NotAReference must not trigger the gate (metric 0 ⇒ the engine reports NOT_IMPROVED)"
         );
 
         let cross_family = adr0066_content(
@@ -4897,19 +5405,23 @@ mod tests {
         assert_eq!(
             adr0066_measure(&converge_op(), &cross_family),
             Ok(1),
-            "K13：table-cell family 的 NodeRef 位置不可指涉 paragraph ⇒ 必須被 §3.2.4 過濾"
+            "K13: a NodeRef position in the table-cell family cannot refer to paragraph ⇒ must be filtered out by the family check"
         );
     }
 
-    /// 取值軸的兩根鍵（§3.2.1）。
+    /// The two keys for the value-shape axis.
     ///
-    /// * `K11-TOKEN-PHANTOM`：`text:style-name="A B"` 依釘選 schema 是**一個**
-    ///   （不合規的）名稱 ⇒ 閘門取整值 ⇒ 命不中 A／B ⇒ 仍接受。
-    ///   「整值 ∪ token」的變異（`T9`）會使本鍵紅——那是修訂 2 被否證的規則。
-    /// * `K12-CLASS-NAMES`：`text:class-names` 是表中唯一的 `styleNameRefs`
-    ///   型屬性 ⇒ 切 token ⇒ 命中。「一律整值」的變異（`T10`）會使本鍵紅。
+    /// * `K11-TOKEN-PHANTOM`: `text:style-name="A B"` is, under the pinned
+    ///   schema, **one** (non-compliant) name ⇒ the gate compares the whole
+    ///   value ⇒ it does not match A or B ⇒ still accepted. A mutation that
+    ///   compares "whole value or token" would make this key fail — that
+    ///   was a rule that got disproved.
+    /// * `K12-CLASS-NAMES`: `text:class-names` is the only `styleNameRefs`
+    ///   type attribute in the table ⇒ it gets split into tokens ⇒ it
+    ///   matches. A mutation that always compares the whole value would
+    ///   make this key fail.
     #[test]
-    fn adr0066_值的形狀逐屬性依schema型別() {
+    fn value_shape_checked_per_attribute_by_schema_type() {
         let phantom = adr0066_content(
             "",
             &format!(
@@ -4923,7 +5435,7 @@ mod tests {
         assert_eq!(
             adr0066_measure(&converge_op(), &phantom),
             Ok(1),
-            "K11：單值位置不得切 token"
+            "K11: a single-value position must not be split into tokens"
         );
 
         let class_names = adr0066_content(
@@ -4938,21 +5450,25 @@ mod tests {
         assert_eq!(
             adr0066_measure(&converge_op(), &class_names),
             Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned()),
-            "K12：styleNameRefs 型必須切 token"
+            "K12: a styleNameRefs-type attribute must be split into tokens"
         );
     }
 
-    /// `R1-SPACE-NAME-HIDDEN`：**§3.2.3「只在來源側求值」的唯一見證**。
+    /// `R1-SPACE-NAME-HIDDEN`: the **sole witness for "evaluate only on the
+    /// source side"**.
     ///
-    /// 群 {"A B", "C D"}（皆有載體使用者）⇒ 來源側閘門條件一不成立。
-    /// 但**收斂之後** "C D" 的載體使用者歸零，而
-    /// `loext:marker-style-name="C D"`（整值命中）＋ "A B"（載體命中）＝ 2
-    /// ⇒ 若閘門對引擎產出求值（變異 `T12`），本鍵翻成拒絕。
+    /// The group {"A B", "C D"} (both members with carrier users) ⇒ the
+    /// gate's first condition does not hold on the source side. But
+    /// **after convergence** "C D"'s carrier users drop to zero, while
+    /// `loext:marker-style-name="C D"` (a whole-value match) plus "A B" (a
+    /// carrier match) sums to 2 ⇒ if the gate were evaluated against the
+    /// engine's own output, this key would flip to a rejection.
     ///
-    /// 第 7 款不攔它：該款 `split_whitespace()` 後比 token，得 {"C","D"}，
-    /// 都不等於含空白的群成員名。
+    /// Clause 7 does not catch this: it splits on whitespace and compares
+    /// tokens, getting {"C", "D"}, neither of which equals a group member
+    /// name that contains a space.
     #[test]
-    fn adr0066_第9款不對引擎自己的產出求值() {
+    fn clause9_does_not_evaluate_the_engines_own_output() {
         let content = adr0066_content(
             "",
             &format!(
@@ -4969,15 +5485,17 @@ mod tests {
         assert_eq!(
             adr0066_measure(&converge_op(), &content),
             Ok(1),
-            "來源側必須接受"
+            "the source side must be accepted"
         );
 
         let execution =
             execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &converge_op(), &control())
-                .expect("執行必須成功——`after` 量測不得對產出行使第 9 款");
+                .expect("execution must succeed -- the `after` measurement must not run clause 9 against the output");
         assert_eq!((execution.metric.before, execution.metric.after), (1, 0));
 
-        // 反向釘死：對**產出**求值時閘門確實會觸發 ⇒ 上面那一步不是空真。
+        // Pin the reverse case too: evaluating the gate against the
+        // **output** really does trigger it ⇒ the step above is not
+        // vacuously true.
         let rewritten = &execution.rewritten[0].1;
         let (xot, document) = parse(rewritten, &control()).unwrap();
         let candidates = converge_candidates(&xot, document, StyleFamily::Paragraph);
@@ -4991,7 +5509,7 @@ mod tests {
         assert_eq!(
             source_side.unwrap_err().diagnostic().code,
             "REPAIR_REFERENCE_OUTSIDE_PROJECTION",
-            "把產出當來源餵回去確實會被閘門攔——故 MetricSide 的分辨是承重的"
+            "feeding the output back in as if it were the source really is caught by the gate -- so the MetricSide distinction is load-bearing"
         );
         assert!(
             check_converge_preconditions(
@@ -5002,17 +5520,19 @@ mod tests {
                 MetricSide::Rewritten,
             )
             .is_ok(),
-            "產出側不得行使第 9 款"
+            "clause 9 must not run on the output side"
         );
     }
 
-    /// `text` family 的承重鍵與負控制。
+    /// The load-bearing key and negative control for the `text` family.
     ///
-    /// 真實 corpus 上 `loext:marker-style-name` **9,946／9,946 指 `text` family**
-    /// （ADR-0066 §1.2），故 `K1` 形態在真實文件裡只在這個 family 成立。
-    /// 沒有負控制，就無法分辨「閘門正確觸發」與「text family 整條路都拒」。
+    /// In a real-world corpus, `loext:marker-style-name` **points to the
+    /// `text` family in every single case observed**, so the `K1` shape
+    /// only occurs in real documents for this family. Without a negative
+    /// control, there is no way to tell "the gate correctly triggered" from
+    /// "this whole code path rejects everything for the text family".
     #[test]
-    fn adr0066_text_family同樣行使閘門且有負控制() {
+    fn text_family_gate_also_enforced_with_negative_control() {
         let poisoned = adr0066_content(
             "",
             &format!(
@@ -5041,12 +5561,14 @@ mod tests {
         assert_eq!(
             adr0066_measure(&converge_text_op(), &control_only_clean),
             Ok(1),
-            "負控制：text family 的乾淨群仍須被收斂"
+            "negative control: a clean group in the text family must still be converged"
         );
 
-        // family 對偶：對 text 目標而言，`text:p@text:style-name`（NodeRef，
-        // family `paragraph`）不可指涉 ⇒ 被 §3.2.4 過濾 ⇒ 仍接受。
-        // 這是 `R2-SPAN-CROSSFAMILY` 的鏡像，兩者一起釘住過濾**兩個方向**都對。
+        // The family-dual case: for a `text`-family target,
+        // `text:p@text:style-name` (a NodeRef in the `paragraph` family)
+        // cannot refer to it ⇒ filtered out by the family check ⇒ still
+        // accepted. This mirrors `R2-SPAN-CROSSFAMILY`; together the two
+        // pin down that the filter works correctly in **both** directions.
         let cross = adr0066_content(
             "",
             &format!(
@@ -5065,20 +5587,25 @@ mod tests {
         assert_eq!(adr0066_measure(&converge_text_op(), &cross), Ok(1));
     }
 
-    /// **閘門的域是全部非群桶，不是群成員**（ADR-0066 `S4`）——
-    /// 第五輪覆核 `M2` 的兩對致命對照，收進 repo 以免退化。
+    /// **The gate's domain is every non-group bucket, not group members**
+    /// — two pairs of contrasting cases that once revealed a real gap are
+    /// checked in here so the gap cannot silently come back.
     ///
-    /// `R14`：`table:covered-table-cell@table:style-name` 的**被指涉 family
-    /// 與 `R13` 相同（`table-cell`）**，但它在 ADR-0035 §2.5 是 `KnownUnread`
-    /// ⇒ 無 family 標註 ⇒ fail-closed 計入 ⇒ **拒**，而 `R13` 接受。
-    /// `R19`：`text:span@text:class-names` 與 `R2` **同一個元素、同樣指涉
-    /// `text`**，但走 `KnownUnread` ⇒ **拒**，而 `R2` 接受。
+    /// `R14`: `table:covered-table-cell@table:style-name` refers to
+    /// **the same family as `R13` (`table-cell`)**, but it is classified as
+    /// `KnownUnread` — meaning it carries no family annotation, so it is
+    /// counted fail-closed ⇒ **rejected**, whereas `R13` is accepted.
+    /// `R19`: `text:span@text:class-names` is **the same element, referring
+    /// to the same family** as `R2`, but it goes through `KnownUnread` ⇒
+    /// **rejected**, whereas `R2` is accepted.
     ///
-    /// ⇒ §3.2.4 的過濾力是 **ADR-0035 分類軸（投影讀不讀）的副產品**，
-    /// 不是 ODF 語意（被指涉哪個 family）的函數。本測試把這件事釘成事實，
-    /// 使它不能被誤讀為「跨 family 的幽靈引用都已排除」。
+    /// So the filtering power here is a **side effect of the classification
+    /// axis (whether the projection reads it)**, not a function of ODF
+    /// semantics (which family is referenced). This test pins that down as
+    /// a fact, so it cannot be misread as "phantom references across
+    /// families are always filtered out".
     #[test]
-    fn adr0066_過濾力來自分類軸而非odf語意() {
+    fn filtering_power_comes_from_classification_axis_not_odf_semantics() {
         let styles = format!(
             "{}{}{}",
             adr0066_para("A", "1cm"),
@@ -5086,7 +5613,7 @@ mod tests {
             adr0066_clean_styles()
         );
 
-        // R14：covered cell（KnownUnread，同樣是 table-cell family）⇒ 拒。
+        // R14: a covered cell (KnownUnread, also table-cell family) => rejected.
         let covered = adr0066_content(
             "",
             &styles,
@@ -5104,10 +5631,10 @@ mod tests {
         assert_eq!(
             adr0066_measure(&converge_op(), &covered),
             Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned()),
-            "R14：與 R13 同 family 卻不同分類 ⇒ 不同結果"
+            "R14: same family as R13 but a different classification => different result"
         );
 
-        // R14-CONTROL：同形狀但只命中 1 個成員 ⇒ 條件二 < 2 ⇒ 仍接受。
+        // R14-CONTROL: same shape but only 1 member hit => condition two < 2 => still accepted.
         let covered_control = adr0066_content(
             "",
             &styles,
@@ -5124,11 +5651,11 @@ mod tests {
         assert_eq!(
             adr0066_measure(&converge_op(), &covered_control),
             Ok(1),
-            "負控制：命中 1 個成員不得觸發"
+            "negative control: hitting only 1 member must not trigger"
         );
 
-        // R19：span 的 class-names（KnownUnread ＋ 清單臂）⇒ 拒，
-        // 而同一元素的 text:style-name（NodeRef，family text）⇒ 接受。
+        // R19: a span's class-names (KnownUnread + the list arm) => rejected,
+        // while the same element's text:style-name (NodeRef, family text) => accepted.
         let span_class = adr0066_content(
             "",
             &styles,
@@ -5139,7 +5666,7 @@ mod tests {
         assert_eq!(
             adr0066_measure(&converge_op(), &span_class),
             Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned()),
-            "R19：與 R2 同元素同 family 卻不同分類 ⇒ 不同結果"
+            "R19: same element and family as R2 but a different classification => different result"
         );
         let span_noderef = adr0066_content(
             "",
@@ -5151,28 +5678,36 @@ mod tests {
         assert_eq!(
             adr0066_measure(&converge_op(), &span_noderef),
             Ok(1),
-            "R2：span 的 text:style-name 指涉 text family ⇒ 被過濾"
+            "R2: a span's text:style-name refers to the text family => filtered out"
         );
     }
 
-    /// **第六個否證構造**（第六輪覆核 `M1`／`M2`）：**載體列在混合命中下確實承重**。
+    /// A counter-example showing that a carrier row genuinely carries weight
+    /// even under a mixed hit.
     ///
-    /// ADR-0066 修訂 6 照抄自裁決的一句「`NodeRef` 同 family 的列就是條件一的
-    /// 載體，命中即成可見使用者，**無法**在 `c1 < 2 ∧ c2 ≥ 2` 下承重」——**為假**。
+    /// It is tempting to assume that any row sharing `NodeRef`'s family is
+    /// automatically a carrier for condition one, so that hitting it always
+    /// produces a visible user and it can **never** be the thing carrying
+    /// weight under `c1 < 2 ∧ c2 ≥ 2` — that assumption is false.
     ///
-    /// `c1` 數「有載體使用者的**成員**數」、`c2` 數「被命中的**成員**數」：
+    /// `c1` counts "members with a carrier-based user"; `c2` counts "members
+    /// that are hit at all":
     ///
-    /// * 兩個成員都被載體列命中 ⇒ `c1 = 2` ⇒ 成群 ⇒ 閘門不觸發
-    ///   （裁決考慮的就是這個形態，在該形態上它是對的）；
-    /// * **一個**載體命中 ＋ **一個**非載體命中 ⇒ `c1 = 1 < 2`、`c2 = 2`
-    ///   ⇒ **觸發**，且該載體列承重——拿掉它 `c2` 掉到 1。
+    /// * If both members are hit via a carrier row => `c1 = 2` => they group
+    ///   => the gate does not trigger (this is the shape where the tempting
+    ///   assumption above happens to hold);
+    /// * If **one** member is hit via a carrier and the **other** via a
+    ///   non-carrier => `c1 = 1 < 2`, `c2 = 2` => the gate **triggers**, and
+    ///   the carrier row is what carries the weight — removing it alone
+    ///   drops `c2` to 1.
     ///
-    /// `text:h@text:style-name` 在第六輪之前的探針裡**一根 fixture 都沒行使到**
-    /// （整份探針零個 `<text:h>`）。這正是修訂 7 把逐列覆蓋改為
-    /// **機械全枚舉**（`witness_generator.py`，70 格）的理由：手挑的鍵集
-    /// 看不見自己漏了什麼。
+    /// `text:h@text:style-name` was never exercised by any earlier fixture
+    /// for this gate (zero `<text:h>` in that whole corpus). That gap is why
+    /// row-by-row coverage was replaced with **exhaustive mechanical
+    /// enumeration** (`witness_generator.py`, 70 cells): a hand-picked set
+    /// of keys cannot see what it is missing.
     #[test]
-    fn adr0066_載體列在混合命中下確實承重() {
+    fn carrier_list_actually_matters_under_mixed_hits() {
         let styles = format!(
             "{}{}{}",
             adr0066_para("A", "1cm"),
@@ -5182,7 +5717,7 @@ mod tests {
         let section =
             r#"<text:section text:name="S1" text:style-name="B"><text:p>s</text:p></text:section>"#;
 
-        // 混合命中：A 由載體 `text:h` 命中（c1 = 1）、B 由 `text:section` 命中。
+        // Mixed hit: A is hit via the carrier `text:h` (c1 = 1); B is hit via `text:section`.
         let mixed = adr0066_content(
             "",
             &styles,
@@ -5191,17 +5726,20 @@ mod tests {
         assert_eq!(
             adr0066_measure(&converge_op(), &mixed),
             Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned()),
-            "載體列在此承重——它不是不可承重"
+            "the carrier row does carry weight here -- it is not incapable of doing so"
         );
 
-        // 負控制一：**唯一變數**是拿掉載體那一擊 ⇒ c2 = 1 ⇒ 不觸發。
-        // 沒有它，上面的拒絕可能只是 `text:section` 造成的。
+        // Negative control 1: the **only** variable changed is removing the
+        // carrier hit => c2 = 1 => does not trigger. Without this control,
+        // the rejection above could just be caused by `text:section`.
         let without_carrier =
             adr0066_content("", &styles, &format!("{ADR0066_CLEAN_BODY}{section}"));
         assert_eq!(adr0066_measure(&converge_op(), &without_carrier), Ok(1));
 
-        // 負控制二：兩擊都在載體 ⇒ c1 = 2 ⇒ 成群 ⇒ 不觸發。
-        // **這一份證明裁決那句話在它考慮的形態上是對的**——錯的是它的推廣。
+        // Negative control 2: both hits are via carriers => c1 = 2 => they
+        // group => does not trigger. This confirms the tempting assumption
+        // above is correct for the shape it considers -- what's wrong is
+        // generalizing it to every shape.
         let both_on_carrier = adr0066_content(
             "",
             &styles,
@@ -5211,7 +5749,7 @@ mod tests {
         );
         assert_eq!(adr0066_measure(&converge_op(), &both_on_carrier), Ok(2));
 
-        // `text` family 對偶：`text:span` 是該 family 的載體列。
+        // The text-family dual: `text:span` is the carrier row for that family.
         let text_mixed = adr0066_content(
             "",
             &format!(
@@ -5246,8 +5784,8 @@ mod tests {
     }
 
     #[test]
-    fn adr0032_重複群的使用者收斂到canonical且定義不動() {
-        // P1／P2／P3 逐 byte 相同（僅名稱不同），三者皆有使用者。
+    fn duplicate_group_users_converge_to_canonical_without_touching_definitions() {
+        // P1/P2/P3 are byte-for-byte identical (only the name differs); all three have users.
         let content = odt_content(
             &format!(
                 "{}{}{}",
@@ -5257,7 +5795,7 @@ mod tests {
             ),
             r#"<text:p text:style-name="P1">a</text:p><text:p text:style-name="P2">b</text:p><text:p text:style-name="P3">c</text:p>"#,
         );
-        // 度量＝指向非 canonical（P2、P3）的引用數。
+        // The metric is the number of references pointing at non-canonical styles (P2, P3).
         assert_eq!(
             measure_repair_metric(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
             2
@@ -5267,15 +5805,15 @@ mod tests {
                 .unwrap();
         assert_eq!((execution.metric.before, execution.metric.after), (2, 0));
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
-        // 使用者全部指向 canonical（byte 序最小者 P1）。
+        // All users now point at the canonical style (the byte-order-smallest name, P1).
         assert_eq!(out.matches(r#"text:style-name="P1""#).count(), 3);
         assert!(!out.contains(r#"text:style-name="P2""#));
         assert!(!out.contains(r#"text:style-name="P3""#));
-        // Q-3：三個定義**都還在**（收斂不刪除，故文件不會變小）。
+        // Q-3: all three definitions are **still present** (converge never deletes, so the document does not shrink).
         for name in ["P1", "P2", "P3"] {
             assert!(
                 out.contains(&format!(r#"style:name="{name}""#)),
-                "定義 {name} 不得被刪除"
+                "definition {name} must not be deleted"
             );
         }
         verify_repair_postconditions(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
@@ -5283,8 +5821,8 @@ mod tests {
     }
 
     #[test]
-    fn adr0032_只有一個成員有使用者的群不納入() {
-        // P1 有使用者、ORPHAN 無——這是刪除的範圍（ADR-0030），不是收斂的。
+    fn group_with_only_one_member_having_users_is_excluded() {
+        // P1 has a user, ORPHAN does not -- this falls in delete's scope, not converge's.
         let content = odt_content(
             &format!("{}{}", para_style("P1"), para_style("ORPHAN")),
             r#"<text:p text:style-name="P1">a</text:p>"#,
@@ -5296,7 +5834,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0032_text_family同樣可收斂() {
+    fn text_family_can_also_converge() {
         let content = odt_content(
             &format!("{}{}", text_style("T1"), text_style("T2")),
             r#"<text:p><text:span text:style-name="T1">a</text:span><text:span text:style-name="T2">b</text:span></text:p>"#,
@@ -5315,8 +5853,8 @@ mod tests {
     }
 
     #[test]
-    fn adr0032_前置條件各自成立() {
-        // 第 7 款：群成員被投影讀不到的屬性引用。
+    fn preconditions_each_hold_independently() {
+        // Clause 7: a group member referenced via an attribute the projection cannot read.
         let invisible = odt_content(
             &format!("{}{}", para_style("P1"), para_style("P2")),
             r#"<text:p text:style-name="P1" loext:marker-style-name="P2">a</text:p><text:p text:style-name="P2">b</text:p>"#,
@@ -5336,7 +5874,7 @@ mod tests {
             "REPAIR_REFERENCE_OUTSIDE_PROJECTION"
         );
 
-        // 第 8 款：跨 family 名稱碰撞（paragraph 與 text 各有一個 T1）。
+        // Clause 8: a cross-family name collision (paragraph and text each have a T1).
         let collision = odt_content(
             &format!(
                 r#"{}<style:style style:name="T1" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>{}"#,
@@ -5353,7 +5891,7 @@ mod tests {
             "REPAIR_STYLE_NAME_FAMILY_COLLISION"
         );
 
-        // 第 3 款：群成員帶 style:map。
+        // Clause 3: a group member carries a style:map.
         let conditional_style = |name: &str| {
             format!(
                 r#"<style:style style:name="{name}" style:family="paragraph"><style:map style:condition="ooow:cell-content()&gt;0" style:apply-style-name="Standard"/></style:style>"#
@@ -5371,7 +5909,7 @@ mod tests {
             "REPAIR_CONDITIONAL_STYLE_UNSUPPORTED"
         );
 
-        // 第 4 款：群成員的 parent 指向另一個 automatic style。
+        // Clause 4: a group member's parent points at another automatic style.
         let chained = odt_content(
             &format!(
                 "{}{}{}",
@@ -5390,40 +5928,46 @@ mod tests {
         );
     }
 
-    /// ADR-0050 §3.1：`converge` 的 document family 前置，與 `delete` 同形。
+    /// `converge`'s document-family precondition has the same shape as `delete`'s.
     ///
-    /// 少了這一項時，非 text 文件會走完前置（重複群為空 ⇒ 早退），跑到後置條件
-    /// 才因投影拒絕 family 而失敗，得到 `REPAIR_POSTCONDITION_PROJECTION_FAILED`
-    /// ——同一個事實（文件不是 text）在兩個操作上走兩條路。
+    /// Without this check, a non-text document would sail through the
+    /// precondition (the duplicate-group set is empty, so it exits early)
+    /// and would only fail at the postcondition stage once the projection
+    /// rejects the family, surfacing as
+    /// `REPAIR_POSTCONDITION_PROJECTION_FAILED` -- the same underlying fact
+    /// (the document isn't text) taking two different paths depending on
+    /// the operation.
     fn delete_table_cell_op() -> RepairOperation {
         RepairOperation::DeleteUnusedAutomaticStyles {
             style_family: StyleFamily::TableCell,
         }
     }
 
-    /// ADR-0098 §2.5 (C)，進入點 1：`measure_repair_metric` 對 `table-cell` **受理**
-    /// （ADR-0097 之拒絕見證翻面；紅案：把 `check_delete_preconditions()` 之拒絕臂加回）。
+    /// Entry point 1: `measure_repair_metric` accepts `table-cell` (this
+    /// flips an earlier rejection witness; the red case for this guarantee
+    /// is adding the rejection arm back into `check_delete_preconditions()`).
     #[test]
-    fn adr0098_delete對table_cell於measure進入點受理() {
+    fn delete_accepts_table_cell_at_measure_entry_point() {
         let content = odt_content(&para_style("P1"), r#"<text:p text:style-name="P1"/>"#);
         let count = measure_repair_metric(&delete_table_cell_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
-            .expect("delete × table-cell is accepted at the measure entry point (ADR-0098 §2.5)");
+            .expect("delete x table-cell is accepted at the measure entry point");
         assert_eq!(count, 0, "no table-cell definition in this document");
     }
 
-    /// ADR-0098 §2.5 (C)，進入點 2：`execute_repair_operation` 對 `table-cell` **受理**。
+    /// Entry point 2: `execute_repair_operation` accepts `table-cell`.
     #[test]
-    fn adr0098_delete對table_cell於execute進入點受理() {
+    fn delete_accepts_table_cell_at_execute_entry_point() {
         let content = odt_content(&para_style("P1"), r#"<text:p text:style-name="P1"/>"#);
         let execution = execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &delete_table_cell_op(), &control())
-            .expect("delete × table-cell is accepted at the execute entry point (ADR-0098 §2.5)");
+            .expect("delete x table-cell is accepted at the execute entry point");
         assert_eq!((execution.metric.before, execution.metric.after), (0, 0));
     }
 
-    /// ADR-0098 §2.5 (C)，進入點 3：`verify_repair_postconditions` 對 `table-cell` **受理**——
-    /// 餵一份「什麼都沒改」的執行結果，五道後置條件皆須成立而非被圍欄擋下。
+    /// Entry point 3: `verify_repair_postconditions` accepts `table-cell` --
+    /// feeding it an execution result where nothing changed, all five
+    /// postconditions must hold rather than being blocked by the family fence.
     #[test]
-    fn adr0098_delete對table_cell於verify進入點受理() {
+    fn delete_accepts_table_cell_at_verify_entry_point() {
         let content = odt_content(&para_style("P1"), r#"<text:p text:style-name="P1"/>"#);
         let op = delete_table_cell_op();
         let execution = RepairExecution {
@@ -5438,13 +5982,15 @@ mod tests {
             renamed: Vec::new(),
         };
         verify_repair_postconditions(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
-            .expect("delete × table-cell reaches and passes the postconditions on an unchanged output (ADR-0098 §2.5)");
+            .expect("delete x table-cell reaches and passes the postconditions on an unchanged output");
     }
 
-    // ---- ADR-0098 §2.6 第 14／15／16 列：故意違反，注入選取（ADR-0065 §5.2.1），detail 形即指認 ----
+    // ---- Rows 14/15/16: deliberate violations via an injected selection, identified by the shape of the `detail` field ----
 
-    /// 三個 `table-cell` 定義：`A` 被 `table:table-cell` 引用、`B` 無引用、`C` 只被
-    /// `table:covered-table-cell` 引用；另有 `table` family 之 `Tbl` 使投影可建。
+    /// Three `table-cell` definitions: `A` is referenced by `table:table-cell`,
+    /// `B` has no reference, and `C` is referenced only by
+    /// `table:covered-table-cell`; there is also a `table`-family `Tbl` so
+    /// the projection can be built.
     fn odt_table_cell_content(auto_styles: &str) -> Vec<u8> {
         format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}" xmlns:table="{TABLE_NAMESPACE}" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:automatic-styles>{auto_styles}</office:automatic-styles><office:body><office:text><table:table table:name="T1" table:style-name="Tbl"><table:table-column/><table:table-column/><table:table-row><table:table-cell table:style-name="A"><text:p>x</text:p></table:table-cell><table:covered-table-cell table:style-name="C"/></table:table-row></table:table></office:text></office:body></office:document-content>"#
@@ -5475,12 +6021,14 @@ mod tests {
         );
     }
 
-    /// 第 14 列：注入之選取含被 `table:table-cell` 引用之 `A` ⇒ `P-1` 先於 `P-2` 攔下，
-    /// `REPAIR_POSTCONDITION_DANGLING_REFERENCE` 且 detail **缺席**（`P-1` 臂以 `repair_error()` 發出）。
+    /// Row 14: the injected selection includes `A`, which is referenced by
+    /// `table:table-cell` => `P-1` blocks before `P-2` runs, producing
+    /// `REPAIR_POSTCONDITION_DANGLING_REFERENCE` with **no** detail (the
+    /// `P-1` arm is raised via `repair_error()`).
     #[test]
-    fn adr0098_row14_注入刪除被cell引用者由P1攔下且無detail() {
+    fn row14_injected_deletion_of_cell_referenced_style_blocked_by_p1_without_detail() {
         let full = format!("{}{}{}{}", table_style(), cell_style("A", "0.1cm"), cell_style("B", "0.2cm"), cell_style("C", "0.3cm"));
-        let sabotaged = format!("{}{}", table_style(), cell_style("C", "0.3cm")); // A 與 B 皆被刪
+        let sabotaged = format!("{}{}", table_style(), cell_style("C", "0.3cm")); // both A and B are deleted
         let error = verify_delete_postconditions_with_selection(
             &odt_table_cell_content(&full),
             &minimal_styles(),
@@ -5495,10 +6043,12 @@ mod tests {
         assert!(error.diagnostic().detail.is_none(), "P-1 emits no detail; a detail means P-5 answered instead");
     }
 
-    /// 第 15 列：正確刪除孤兒 `B`，但保留之 `A` 被竄改（插入註解——投影看不見、帳本看得見）
-    /// ⇒ `P-3` 攔下，`REPAIR_POSTCONDITION_STYLE_MODIFIED`。
+    /// Row 15: the orphan `B` is correctly deleted, but the retained `A` is
+    /// tampered with (a comment is inserted -- invisible to the projection
+    /// but visible to the ledger) => `P-3` blocks, with
+    /// `REPAIR_POSTCONDITION_STYLE_MODIFIED`.
     #[test]
-    fn adr0098_row15_保留定義被竄改由P3攔下() {
+    fn row15_tampering_with_kept_definition_blocked_by_p3() {
         let full = format!("{}{}{}{}", table_style(), cell_style("A", "0.1cm"), cell_style("B", "0.2cm"), cell_style("C", "0.3cm"));
         let tampered_a = r#"<style:style style:name="A" style:family="table-cell"><!-- tampered --><style:table-cell-properties fo:padding="0.1cm"/></style:style>"#;
         let sabotaged = format!("{}{}{}", table_style(), tampered_a, cell_style("C", "0.3cm"));
@@ -5514,13 +6064,16 @@ mod tests {
         assert_eq!(error.diagnostic().code, "REPAIR_POSTCONDITION_STYLE_MODIFIED");
     }
 
-    /// 第 16 列：注入之選取含**只**被 `table:covered-table-cell` 引用之 `C`（token 掃描本會保住它）
-    /// ⇒ `P-1`／`P-2` 對 covered cell 盲、`P-3`／`P-4` 因選取被注入而過，**`P-5`** 於輸出樹攔下，
-    /// detail 為 locator 形 `C@<table ns>:covered-table-cell@<table ns>:style-name`。
+    /// Row 16: the injected selection includes `C`, which is referenced
+    /// **only** by `table:covered-table-cell` (the token scan alone would
+    /// keep it) => `P-1`/`P-2` are blind to covered cells, `P-3`/`P-4` pass
+    /// because the selection was injected, and **`P-5`** blocks on the
+    /// output tree, with a locator-shaped detail:
+    /// `C@<table ns>:covered-table-cell@<table ns>:style-name`.
     #[test]
-    fn adr0098_row16_注入刪除covered_cell獨佔者由P5攔下且detail為locator() {
+    fn row16_injected_deletion_of_covered_cell_exclusive_style_blocked_by_p5_with_locator_detail() {
         let full = format!("{}{}{}{}", table_style(), cell_style("A", "0.1cm"), cell_style("B", "0.2cm"), cell_style("C", "0.3cm"));
-        let sabotaged = format!("{}{}", table_style(), cell_style("A", "0.1cm")); // B（真孤兒）與 C 皆被刪
+        let sabotaged = format!("{}{}", table_style(), cell_style("A", "0.1cm")); // B (a genuine orphan) and C are both deleted
         let error = verify_delete_postconditions_with_selection(
             &odt_table_cell_content(&full),
             &minimal_styles(),
@@ -5537,7 +6090,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0050_converge對非text文件在前置階段即拒絕() {
+    fn converge_rejects_non_text_document_at_precondition_stage() {
         let styles = minimal_styles();
         let spreadsheet = format!(
             r#"<?xml version="1.0"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}"><office:body><office:spreadsheet/></office:body></office:document-content>"#
@@ -5556,18 +6109,22 @@ mod tests {
                     .diagnostic()
                     .code,
                 "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED",
-                "拒絕必須發生在前置，不是後置條件"
+                "the rejection must happen at the precondition stage, not the postcondition"
             );
         }
     }
 
     #[test]
-    fn adr0032_q5攔下q1至q4都放行的錯誤收斂目標() {
-        // P1／P2／P3 完全相同、皆有使用者；canonical 為 P1。
-        // 偽造的執行把 P3 的使用者改成 **P2**（同群但非 canonical）。
-        // Q-1（無懸空）／Q-2（computed 相同，因三者 byte 等價）／Q-3（定義未動）／
-        // Q-4（改的確實是載體的 text:style-name 且舊值是群成員）**全部放行**，
-        // 只有 Q-5 攔得住——這正是 ADR-0032 §4 gate 3 要求的路徑。
+    fn q5_blocks_wrong_convergence_target_that_q1_through_q4_all_allow() {
+        // P1, P2, and P3 are byte-identical and all have users; the canonical
+        // style is P1. The fabricated execution changes P3's user to **P2**
+        // instead (same group, but not canonical).
+        // Q-1 (no dangling references), Q-2 (computed styles are equal,
+        // since all three are byte-equivalent), Q-3 (definitions untouched),
+        // and Q-4 (the rewritten attribute really is the carrier's
+        // text:style-name and the old value was a group member) **all
+        // pass**. Only Q-5 catches it — this is exactly the path gate 3
+        // exists to cover.
         let content = odt_content(
             &format!(
                 "{}{}{}",
@@ -5606,12 +6163,13 @@ mod tests {
     }
 
     #[test]
-    fn adr0032_q3攔下對樣式定義的改動() {
+    fn q3_blocks_changes_to_style_definitions() {
         let content = odt_content(
             &format!("{}{}", para_style("P1"), para_style("P2")),
             r#"<text:p text:style-name="P1">a</text:p><text:p text:style-name="P2">b</text:p>"#,
         );
-        // 收斂正確，但順手改了 P2 的定義——Q-3 必須攔下。
+        // The convergence itself is correct, but the fabricated output also
+        // edits P2's definition along the way — Q-3 must catch this.
         let sabotaged = odt_content(
             &format!(
                 "{}{}",
@@ -5641,14 +6199,17 @@ mod tests {
     }
 
     #[test]
-    fn adr0032_q4攔下非目標節點的改寫() {
-        // KEEP 的內容與 P1／P2 **不同**，故不屬於任何重複群。
+    fn q4_blocks_rewrites_of_non_target_nodes() {
+        // KEEP's content differs from both P1 and P2, so it does not belong
+        // to any duplicate group.
         let keep = r#"<style:style style:name="KEEP" style:family="paragraph"><style:paragraph-properties fo:margin-top="7cm"/></style:style>"#;
         let content = odt_content(
             &format!("{}{}{}", para_style("P1"), para_style("P2"), keep),
             r#"<text:p text:style-name="P1">a</text:p><text:p text:style-name="P2">b</text:p><text:p text:style-name="KEEP">c</text:p>"#,
         );
-        // 收斂正確，但額外把不屬於任何群的 KEEP 改掉——Q-4 必須攔下。
+        // The convergence itself is correct, but the fabricated output also
+        // rewrites KEEP, which is not part of any group — Q-4 must catch
+        // this.
         let sabotaged = odt_content(
             &format!("{}{}{}", para_style("P1"), para_style("P2"), keep),
             r#"<text:p text:style-name="P1">a</text:p><text:p text:style-name="P1">b</text:p><text:p text:style-name="P1">c</text:p>"#,
@@ -5674,7 +6235,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0032_收斂與刪除可串接成縮小管線() {
+    fn converge_and_delete_can_be_chained_into_a_shrinking_pipeline() {
         let content = odt_content(
             &format!(
                 "{}{}{}",
@@ -5684,7 +6245,8 @@ mod tests {
             ),
             r#"<text:p text:style-name="P1">a</text:p><text:p text:style-name="P2">b</text:p><text:p text:style-name="P3">c</text:p>"#,
         );
-        // 第一步：收斂——P2／P3 失去使用者，但定義仍在。
+        // Step one: converge — P2 and P3 lose their users, but their
+        // definitions remain.
         let converged =
             execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &converge_op(), &control())
                 .unwrap();
@@ -5692,9 +6254,9 @@ mod tests {
         assert_eq!(
             measure_repair_metric(&delete_op(), &after_converge, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
             2,
-            "收斂製造出兩個孤兒"
+            "convergence should have produced two orphaned styles"
         );
-        // 第二步：刪除——孤兒被移除。
+        // Step two: delete — the orphaned styles are removed.
         let deleted =
             execute_repair_operation(&after_converge, &minimal_styles(), &crate::package_update::ExtraParts::default(), &delete_op(), &control())
                 .unwrap();
@@ -5703,18 +6265,18 @@ mod tests {
         assert!(!out.contains(r#"style:name="P2""#) && !out.contains(r#"style:name="P3""#));
         assert!(
             deleted.rewritten[0].1.len() < content.len(),
-            "兩步之後文件才真的變小"
+            "the document should only actually shrink after both steps"
         );
         verify_repair_postconditions(&delete_op(), &after_converge, &minimal_styles(), &crate::package_update::ExtraParts::default(), &deleted, &control())
         .unwrap();
     }
 
     #[test]
-    fn adr0032_gate7_投影對不可見引用是盲的() {
-        // ADR-0032 §4 gate 7 的回歸釘子：證明 §2.4 第 7 款**不是冗餘**。
+    fn gate7_projection_is_blind_to_invisible_references() {
+        // Regression pin for gate 7: proves that clause 7 is not redundant.
         //
-        // 構造：P2 同時被一個可見引用（text:p 的 text:style-name）與一個
-        // **不可見**引用（loext:marker-style-name）指向。
+        // Construction: P2 is targeted by both a visible reference (text:p's
+        // text:style-name) and an **invisible** one (loext:marker-style-name).
         let loext = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0";
         let with_loext = |body: &str| {
             format!(
@@ -5727,18 +6289,20 @@ mod tests {
         let content = with_loext(
             r#"<text:p text:style-name="P1">a</text:p><text:p text:style-name="P2" loext:marker-style-name="P2">b</text:p>"#,
         );
-        // 「只改寫投影可見的引用」的輸出——不可見的那個仍指向 P2。
+        // Output of "only rewrite references the projection can see" — the
+        // invisible one still points at P2.
         let partial = with_loext(
             r#"<text:p text:style-name="P1">a</text:p><text:p text:style-name="P1" loext:marker-style-name="P2">b</text:p>"#,
         );
 
-        // 承重斷言：`Q-1`／`Q-2` 對這個部分收斂**完全放行**——投影讀不到
-        // `loext:marker-style-name`，所以「沒有東西被檢查」。
+        // Load-bearing assertion: `Q-1`/`Q-2` **fully pass** this partial
+        // convergence — the projection cannot read `loext:marker-style-name`,
+        // so there is nothing for them to check.
         let before = projection_of_source(&content, &minimal_styles(), &control()).unwrap();
         let after = projection_of_rewritten(&partial, &minimal_styles(), &control()).unwrap();
         assert_eq!(
             before.stats.unresolved_style_refs, after.stats.unresolved_style_refs,
-            "Q-1 放行"
+            "Q-1 passes"
         );
         let values = |nodes: &[crate::projection::ProjectionNode]| -> Vec<Vec<(String, String)>> {
             nodes
@@ -5751,23 +6315,24 @@ mod tests {
                 })
                 .collect()
         };
-        assert_eq!(values(&before.nodes), values(&after.nodes), "Q-2 放行");
+        assert_eq!(values(&before.nodes), values(&after.nodes), "Q-2 passes");
 
-        // 因此保護必須來自前置條件，而它確實擋下了。
+        // So the protection has to come from the precondition, and it does
+        // block this.
         assert_eq!(
             measure_repair_metric(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
                 .unwrap_err()
                 .diagnostic()
                 .code,
             "REPAIR_REFERENCE_OUTSIDE_PROJECTION",
-            "§2.4 第 7 款是這個範圍內唯一的保護，不得以「Q-2 有把關」為由移除"
+            "clause 7 is the only protection in this scope; it must not be removed on the grounds that Q-2 already gates this"
         );
     }
 
-    // ---- ADR-0033：family 圍欄擴為 paragraph | text ----
+    // ---- The family fence widens to paragraph | text ----
 
     #[test]
-    fn adr0033_text_family的孤兒被刪而被引用者保留() {
+    fn text_family_orphans_are_deleted_while_referenced_styles_are_kept() {
         let content = odt_content(
             &format!(
                 "{}{}{}",
@@ -5777,12 +6342,14 @@ mod tests {
             ),
             r#"<text:p text:style-name="P1"><text:span text:style-name="T1">x</text:span></text:p>"#,
         );
-        // paragraph family 視角：P1 被引用，零可刪——證明 family 確實限縮候選集合。
+        // From the paragraph family's perspective: P1 is referenced, nothing
+        // is deletable — this proves the family fence actually narrows the
+        // candidate set.
         assert_eq!(
             measure_repair_metric(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
             0
         );
-        // text family 視角：TORPHAN 可刪。
+        // From the text family's perspective: TORPHAN is deletable.
         assert_eq!(
             measure_repair_metric(&delete_text_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
             1
@@ -5793,31 +6360,38 @@ mod tests {
         assert_eq!((execution.metric.before, execution.metric.after), (1, 0));
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         assert!(out.contains(r#"style:name="T1""#));
-        assert!(out.contains(r#"style:name="P1""#), "他 family 不得被波及");
+        assert!(out.contains(r#"style:name="P1""#), "the other family must not be affected");
         assert!(!out.contains("TORPHAN"));
         verify_repair_postconditions(&delete_text_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
         .unwrap();
     }
 
     #[test]
-    fn adr0033_度量名稱為family中立() {
+    fn metric_name_is_family_neutral() {
         assert_eq!(delete_op().metric_name(), "unreferencedAutomaticStyles");
         assert_eq!(
             delete_text_op().metric_name(),
             "unreferencedAutomaticStyles"
         );
-        // ADR-0070 §4：帳本擴域使接受面擴張 ⇒ v3。
-        // ADR-0075：family 判準改繫於 `office:body` 直接子節點 ⇒ 接受面收縮 ⇒ v4。
-        // ADR-0082 §2.3：分類表補成 part 對稱使投影閘門放行 ⇒ 接受面擴張 ⇒ v5。
-        // ADR-0083 §2.4：分類表補至 172 列 ⇒ 接受面再擴張 ⇒ v6。
-        // ADR-0089 §2.3：header 分類放寬（deflate level hint）⇒ 接受面擴張 ⇒ v7。
-        // ADR-0090 §2.5：版本路由改依 odfvalidator ⇒ 接受面擴張 ⇒ v8。
-        // ADR-0098 §2.5：受理 table-cell family ⇒ 接受面擴張 ⇒ v9。
+        // v3: widening the ledger's domain expands the acceptance surface.
+        // v4: keying the family test off direct children of `office:body`
+        // narrows the acceptance surface.
+        // v5: completing the classification table symmetrically across
+        // parts lets the projection gate admit more documents, expanding
+        // the acceptance surface.
+        // v6: extending the classification table to 172 rows expands the
+        // acceptance surface again.
+        // v7: relaxing the header classification (deflate level hint)
+        // expands the acceptance surface.
+        // v8: routing version detection through odfvalidator's rules
+        // expands the acceptance surface.
+        // v9: accepting the table-cell family expands the acceptance
+        // surface.
         assert_eq!(delete_op().version(), 9);
     }
 
     #[test]
-    fn adr0033_text_family後置條件攔下誤刪被引用者() {
+    fn text_family_postcondition_blocks_wrongful_deletion_of_referenced_style() {
         let content = odt_content(
             &format!(
                 "{}{}{}",
@@ -5827,7 +6401,7 @@ mod tests {
             ),
             r#"<text:p text:style-name="P1"><text:span text:style-name="T1">x</text:span><text:span text:style-name="T2">y</text:span></text:p>"#,
         );
-        // 偽造：刪掉仍被 text:span 引用的 T2。
+        // Fabricated: deletes T2, which is still referenced by a text:span.
         let sabotaged = odt_content(
             &format!("{}{}", para_style("P1"), text_style("T1")),
             r#"<text:p text:style-name="P1"><text:span text:style-name="T1">x</text:span><text:span text:style-name="T2">y</text:span></text:p>"#,
@@ -5852,18 +6426,19 @@ mod tests {
                     | "REPAIR_POSTCONDITION_COMPUTED_STYLE_CHANGED"
                     | "REPAIR_POSTCONDITION_DELETION_SET_MISMATCH"
             ),
-            "實際碼：{}",
+            "actual code: {}",
             error.diagnostic().code
         );
     }
 
     #[test]
-    fn adr0033_text_family後置條件攔下對保留樣式的竄改() {
+    fn text_family_postcondition_blocks_tampering_with_kept_style() {
         let content = odt_content(
             &format!("{}{}", text_style("T1"), text_style("TORPHAN")),
             r#"<text:p text:style-name="P1"><text:span text:style-name="T1">x</text:span></text:p>"#,
         );
-        // 偽造：刪掉孤兒**且**竄改保留者的屬性 —— P-3 必須攔下。
+        // Fabricated: deletes the orphan **and** tampers with an attribute
+        // of the style that should be kept — P-3 must catch this.
         let sabotaged = odt_content(
             &r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="normal"/></style:style>"#.to_owned(),
             r#"<text:p text:style-name="P1"><text:span text:style-name="T1">x</text:span></text:p>"#,
@@ -5887,14 +6462,15 @@ mod tests {
                 "REPAIR_POSTCONDITION_STYLE_MODIFIED"
                     | "REPAIR_POSTCONDITION_COMPUTED_STYLE_CHANGED"
             ),
-            "實際碼：{}",
+            "actual code: {}",
             error.diagnostic().code
         );
     }
 
     #[test]
-    fn adr0030_保守掃描以token比對涵蓋清單型引用屬性() {
-        // `text:class-names="A P2"` 的整值不等於 `P2`；token 化後必須算成引用。
+    fn conservative_scan_covers_list_valued_reference_attributes_via_token_match() {
+        // The full value of `text:class-names="A P2"` is not equal to `P2`;
+        // tokenizing it must still count as a reference.
         let content = odt_content(
             &format!("{}{}", para_style("P1"), para_style("P2")),
             r#"<text:p text:style-name="P1" text:class-names="A P2">x</text:p>"#,
@@ -5902,12 +6478,12 @@ mod tests {
         assert_eq!(
             measure_repair_metric(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
             0,
-            "P2 被 class-names 引用，不得判為未引用"
+            "P2 is referenced via class-names and must not be judged unreferenced"
         );
     }
 
     #[test]
-    fn adr0030_未引用者被刪而被引用者保留() {
+    fn unreferenced_styles_deleted_while_referenced_styles_are_kept() {
         let content = odt_content(
             &format!(
                 "{}{}{}",
@@ -5929,14 +6505,15 @@ mod tests {
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         assert!(out.contains(r#"style:name="P1""#));
         assert!(!out.contains("ORPHAN1") && !out.contains("ORPHAN2"));
-        // 三道後置條件皆通過
+        // All three postconditions pass
         verify_repair_postconditions(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
         .unwrap();
     }
 
     #[test]
-    fn adr0030_後置條件攔下誤刪被引用的樣式() {
-        // 手工偽造一個「刪掉仍被引用者」的執行結果，後置條件必須攔下。
+    fn postcondition_blocks_wrongful_deletion_of_referenced_style() {
+        // Manually fabricate an execution result that deletes something
+        // still referenced; the postcondition must catch it.
         let content = odt_content(
             &format!("{}{}", para_style("P1"), para_style("P2")),
             r#"<text:p text:style-name="P1">x</text:p><text:p text:style-name="P2">y</text:p>"#,
@@ -5965,18 +6542,19 @@ mod tests {
                     | "REPAIR_POSTCONDITION_COMPUTED_STYLE_CHANGED"
                     | "REPAIR_POSTCONDITION_DELETION_SET_MISMATCH"
             ),
-            "實際碼：{}",
+            "actual code: {}",
             error.diagnostic().code
         );
     }
 
     #[test]
-    fn adr0030_後置條件攔下對保留樣式的竄改() {
+    fn postcondition_blocks_tampering_with_kept_style() {
         let content = odt_content(
             &format!("{}{}", para_style("P1"), para_style("ORPHAN")),
             r#"<text:p text:style-name="P1">x</text:p>"#,
         );
-        // 刪了孤兒，但順手改了 P1 的屬性
+        // Deletes the orphan, but also tampers with P1's attribute along
+        // the way
         let tampered = odt_content(
             r#"<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:margin-top="9cm"/></style:style>"#,
             r#"<text:p text:style-name="P1">x</text:p>"#,
@@ -6000,15 +6578,15 @@ mod tests {
                 "REPAIR_POSTCONDITION_STYLE_MODIFIED"
                     | "REPAIR_POSTCONDITION_COMPUTED_STYLE_CHANGED"
             ),
-            "實際碼：{}",
+            "actual code: {}",
             error.diagnostic().code
         );
     }
 
     #[test]
-    fn adr0030_fail_closed條件各自成立() {
+    fn fail_closed_conditions_each_hold_independently() {
         let styles = minimal_styles();
-        // style:map（條件樣式）
+        // style:map (a conditional style)
         let with_map = odt_content(
             &format!(
                 r#"{}<style:style style:name="C1" style:family="paragraph"><style:map style:condition="x" style:apply-style-name="P1"/></style:style>"#,
@@ -6024,7 +6602,7 @@ mod tests {
             "REPAIR_CONDITIONAL_STYLE_UNSUPPORTED"
         );
 
-        // automatic → automatic 的 parent 鏈
+        // an automatic-to-automatic parent chain
         let chained = odt_content(
             &format!(
                 r#"{}<style:style style:name="P2" style:family="paragraph" style:parent-style-name="P1"/>"#,
@@ -6040,7 +6618,7 @@ mod tests {
             "REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED"
         );
 
-        // 非 text family
+        // not a text family
         let spreadsheet = format!(
             r#"<?xml version="1.0"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}"><office:body><office:spreadsheet/></office:body></office:document-content>"#
         );
@@ -6052,7 +6630,7 @@ mod tests {
             "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED"
         );
 
-        // 缺 style:name
+        // missing style:name
         let nameless = odt_content(
             r#"<style:style style:family="paragraph"/>"#,
             r#"<text:p>x</text:p>"#,
@@ -6067,9 +6645,11 @@ mod tests {
     }
 
     #[test]
-    fn adr0030_指向common_style的parent不觸發fail_closed() {
-        // P7-ODT-AUTOMATIC.odt 實測：6 個 automatic style 有 5 個帶 parent，
-        // 全部指向 common style。按「有 parent 即拒」實作會拒絕幾乎所有真實文件。
+    fn parent_pointing_to_common_style_does_not_trigger_fail_closed() {
+        // Measured on a real fixture: 6 automatic styles, 5 of which have a
+        // parent, all pointing at a common style. An implementation that
+        // rejects whenever there is a parent would reject almost every real
+        // document.
         let content = odt_content(
             r#"<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Standard"/>"#,
             r#"<text:p text:style-name="P1">x</text:p>"#,
@@ -6080,13 +6660,16 @@ mod tests {
         );
     }
 
-    /// ADR-0055 §3.1：`remap_projection_failure()` 對**控制／資源類**核心碼原樣回傳。
+    /// `remap_projection_failure()` passes control/resource-class core codes
+    /// through unchanged.
     ///
-    /// 重映後的碼以 `REPAIR_` 起首，會被協定面的收攏臂變成
-    /// `REPAIR_PRECONDITION_UNSUPPORTED`（`operation`／exit 5）——對取消、逾時
-    /// 與資源邊界皆為假。本測試釘的是「哪些碼**不**進包裝」。
+    /// A remapped code starts with `REPAIR_`, and the protocol layer's
+    /// catch-all arm turns that into `REPAIR_PRECONDITION_UNSUPPORTED`
+    /// (`operation`/exit 5) — which is wrong for cancellation, timeouts, and
+    /// resource limits. This test pins down which codes must **not** be
+    /// wrapped.
     #[test]
-    fn adr0055_控制與資源類投影失敗原樣回傳不套包裝() {
+    fn control_and_resource_projection_failures_pass_through_unwrapped() {
         for code in [
             "CANCELLED",
             "DEADLINE_EXCEEDED",
@@ -6098,21 +6681,24 @@ mod tests {
                 Err(PackageError::code(code)),
                 "REPAIR_POSTCONDITION_PROJECTION_FAILED",
             )
-            .expect_err("必須維持 Err");
+            .expect_err("must remain an Err");
             assert_eq!(
                 error.diagnostic().code.as_str(),
                 code,
-                "{code} 的真碼是 RESOURCE_*，不得被重寫成 REPAIR_*"
+                "{code}'s real code is RESOURCE_*; it must not be rewritten to REPAIR_*"
             );
         }
     }
 
-    /// 同一函式的**另一半**：XML **格式**群與投影碼仍須維持重映。
+    /// The other half of the same function: XML **format** errors and
+    /// projection codes must still be remapped.
     ///
-    /// ADR-0055 §3.2 的分界是**真值**——格式群的現行公開碼與訊息為真，
-    /// 沒有為假之處就沒有改它的授權。這一格使「只放行該放行的」可檢查。
+    /// The dividing line is **correctness** — the format group's current
+    /// public codes and messages are correct, and there is no license to
+    /// change what isn't wrong. This test makes "only pass through what
+    /// should pass through" checkable.
     #[test]
-    fn adr0055_xml格式群與投影碼仍維持重映() {
+    fn xml_format_group_and_projection_codes_still_remapped() {
         for code in [
             "XML_MALFORMED",
             "XML_UNBOUND_PREFIX",
@@ -6123,7 +6709,7 @@ mod tests {
                 Err(PackageError::code(code)),
                 "REPAIR_POSTCONDITION_PROJECTION_FAILED",
             )
-            .expect_err("必須維持 Err");
+            .expect_err("must remain an Err");
             assert_eq!(
                 error.diagnostic().code.as_str(),
                 "REPAIR_POSTCONDITION_PROJECTION_FAILED"
@@ -6131,18 +6717,20 @@ mod tests {
             assert_eq!(
                 error.diagnostic().detail.as_deref(),
                 Some(code),
-                "原碼須經 detail 帶到 β 巢狀訊息表"
+                "the original code must be threaded through detail into the nested message table"
             );
         }
     }
 
-    /// ADR-0055 §5.2 `T2`：後置條件的**專屬預算**（ADR-0030 §2.5.2）逾時後，
-    /// 錯誤以 `DEADLINE_EXCEEDED` **原樣**上浮，而非 `REPAIR_POSTCONDITION_*`。
+    /// `T2`: once the postcondition's **dedicated budget** is exceeded, the
+    /// error surfaces **unchanged** as `DEADLINE_EXCEEDED`, not as some
+    /// `REPAIR_POSTCONDITION_*` code.
     ///
-    /// 這一格走的是真實路徑（`verify_repair_postconditions` → `projections_of`
-    /// → `preflight_xml` 的逐輪 `control.check()`），不是直餵。
+    /// This test exercises the real path (`verify_repair_postconditions` →
+    /// `projections_of` → `preflight_xml`'s per-iteration `control.check()`),
+    /// not a direct call.
     #[test]
-    fn adr0055_後置條件逾時以deadline原樣上浮() {
+    fn postcondition_timeout_surfaces_as_deadline_unchanged() {
         let (content, styles) = fixture_parts("P7-ODT-AUTOMATIC.odt");
         let expired = ExecutionControl::new(std::time::Duration::ZERO);
         let execution = RepairExecution {
@@ -6158,13 +6746,14 @@ mod tests {
         };
         let error = verify_repair_postconditions(&RepairOperation::ConvergeDuplicateAutomaticStyles {
                 style_family: StyleFamily::Paragraph, }, &content, &styles, &crate::package_update::ExtraParts::default(), &execution, &expired)
-        .expect_err("零預算必然逾時");
+        .expect_err("a zero budget must always time out");
         assert_eq!(error.diagnostic().code.as_str(), "DEADLINE_EXCEEDED");
     }
 
-    // ---- ADR-0064：規範化序列化單射且涵蓋全部子節點 ----
+    // ---- Canonicalized serialization is injective and covers every child node ----
 
-    /// 可調整內部與額外屬性的 paragraph automatic style。
+    /// A paragraph automatic style with adjustable inner content and extra
+    /// attributes.
     fn adr0064_style(name: &str, extra_attributes: &str, inner: &str) -> String {
         format!(
             r#"<style:style style:name="{name}" style:family="paragraph"{extra_attributes}>{inner}</style:style>"#
@@ -6178,13 +6767,16 @@ mod tests {
             styles,
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
         );
-        let (xot, document) = parse(&content, &control()).expect("fixture 必須可剖析");
+        let (xot, document) = parse(&content, &control()).expect("fixture must parse");
         duplicate_groups(&xot, document, StyleFamily::Paragraph).len()
     }
 
-    /// 每一格自帶**正控制**：拿掉差異之後必須成群。沒有它，「不成群」與
-    /// 「分群整個壞掉」在斷言上不可區分（反平凡護欄）。
-    fn adr0064_差異使兩者不成群(
+    /// Each case carries its own **positive control**: once the difference
+    /// is removed, the two must end up in the same group. Without this,
+    /// "not grouped" and "grouping is entirely broken" would be
+    /// indistinguishable from the assertions alone (an anti-trivial-pass
+    /// guard).
+    fn assert_difference_prevents_grouping(
         label: &str,
         a_extra: &str,
         a_inner: &str,
@@ -6199,7 +6791,7 @@ mod tests {
         assert_eq!(
             adr0064_group_count(&differing),
             0,
-            "{label}：有差異者不得成群"
+            "{label}: a differing pair must not group"
         );
         let identical = format!(
             "{}{}",
@@ -6209,15 +6801,15 @@ mod tests {
         assert_eq!(
             adr0064_group_count(&identical),
             1,
-            "{label} 的正控制：拿掉差異之後必須成群"
+            "{label} positive control: once the difference is removed, they must group"
         );
     }
 
-    /// `T1`：僅差在內嵌註解。
+    /// T1: differs only by an embedded comment.
     #[test]
-    fn adr0064_t1註解使兩者不成群() {
-        adr0064_差異使兩者不成群(
-            "T1 註解",
+    fn t1_comment_prevents_grouping() {
+        assert_difference_prevents_grouping(
+            "T1 comment",
             "",
             &format!("<!--x-->{ADR0064_PROPS}"),
             "",
@@ -6225,12 +6817,11 @@ mod tests {
         );
     }
 
-    /// `T2`：僅差在內嵌非空白文字。以 `#xA` 之後的形態設計（ADR-0064 §3.3
-    /// 殘差清單：行尾正規化屬觀察面）。
+    /// T2: differs only by embedded non-whitespace text.
     #[test]
-    fn adr0064_t2文字使兩者不成群() {
-        adr0064_差異使兩者不成群(
-            "T2 非空白文字",
+    fn t2_text_prevents_grouping() {
+        assert_difference_prevents_grouping(
+            "T2 non-whitespace text",
             "",
             &format!("x{ADR0064_PROPS}"),
             "",
@@ -6238,11 +6829,11 @@ mod tests {
         );
     }
 
-    /// `T2b`：僅差在內嵌空白文字（pretty-print 情形）。
+    /// T2b: differs only by embedded whitespace text (the pretty-printed case).
     #[test]
-    fn adr0064_t2b空白文字使兩者不成群() {
-        adr0064_差異使兩者不成群(
-            "T2b 空白文字",
+    fn t2b_whitespace_text_prevents_grouping() {
+        assert_difference_prevents_grouping(
+            "T2b whitespace text",
             "",
             &format!("\n  {ADR0064_PROPS}"),
             "",
@@ -6250,10 +6841,10 @@ mod tests {
         );
     }
 
-    /// `T3`：僅差在 PI。
+    /// T3: differs only by a processing instruction.
     #[test]
-    fn adr0064_t3處理指令使兩者不成群() {
-        adr0064_差異使兩者不成群(
+    fn t3_processing_instruction_prevents_grouping() {
+        assert_difference_prevents_grouping(
             "T3 PI",
             "",
             &format!("<?keep d?>{ADR0064_PROPS}"),
@@ -6262,11 +6853,12 @@ mod tests {
         );
     }
 
-    /// `T3b`：僅差在**子節點順序**。舊編碼跳過非元素子節點，故兩者同碼。
+    /// T3b: differs only by **child node order**. An earlier encoding
+    /// skipped non-element children, so both sides hashed the same.
     #[test]
-    fn adr0064_t3b子節點順序使兩者不成群() {
-        adr0064_差異使兩者不成群(
-            "T3b 子節點順序",
+    fn t3b_child_node_order_prevents_grouping() {
+        assert_difference_prevents_grouping(
+            "T3b child node order",
             "",
             &format!("<!--a-->{ADR0064_PROPS}"),
             "",
@@ -6274,12 +6866,13 @@ mod tests {
         );
     }
 
-    /// `T4`：僅差在**局部 `xmlns` 宣告**。舊編碼只讀 `attributes()`，
-    /// 而 xot 把宣告放在相斥的 `namespaces()` 面上（ADR-0064 §2.4.1 前提 1）。
+    /// T4: differs only by a **local `xmlns` declaration**. An earlier
+    /// encoding only read `attributes()`, while xot puts declarations on a
+    /// separate `namespaces()` facet.
     #[test]
-    fn adr0064_t4局部命名空間宣告使兩者不成群() {
-        adr0064_差異使兩者不成群(
-            "T4 局部 xmlns",
+    fn t4_local_namespace_declaration_prevents_grouping() {
+        assert_difference_prevents_grouping(
+            "T4 local xmlns",
             r#" xmlns:zz="urn:zz""#,
             ADR0064_PROPS,
             "",
@@ -6287,13 +6880,15 @@ mod tests {
         );
     }
 
-    /// `T6b`：型別標籤。**內容相同**的文字節點與註解節點不得同碼——
-    /// 長度前綴讓兩者的酬載都是 `<len>:<內容>`，**只有型別標籤能分辨它們**
-    /// （這正是拿掉型別標籤時唯一會壞的那一對，見 ADR-0064 §5.2 `S6d`）。
+    /// T6b: the type tag. A text node and a comment node with **identical
+    /// content** must not hash the same -- the length-prefix encoding gives
+    /// both the same payload shape (`<len>:<content>`), so **only the type
+    /// tag distinguishes them** (this is the exact pair that would break if
+    /// the type tag were removed).
     #[test]
-    fn adr0064_t6b型別標籤區分文字與註解() {
-        adr0064_差異使兩者不成群(
-            "T6b 型別標籤",
+    fn t6b_type_tag_distinguishes_text_from_comment() {
+        assert_difference_prevents_grouping(
+            "T6b type tag",
             "",
             &format!("keep{ADR0064_PROPS}"),
             "",
@@ -6301,12 +6896,15 @@ mod tests {
         );
     }
 
-    /// `T5`（**接受性**）：完全相同的兩個定義必須成群。
+    /// T5 (**acceptance**): two fully identical definitions must still
+    /// group.
     ///
-    /// 這一鍵**單獨不足以**構成接受證據——`N1`（指紋恆為常數）下它仍綠。
-    /// 它的作用是：本 ADR 的收緊**不得**把真正的重複也拆散。
+    /// This case alone is **not sufficient** as acceptance evidence -- it
+    /// would still pass even under a broken fingerprint that always returns
+    /// the same constant. Its purpose is to guard against a tightened check
+    /// breaking genuine duplicates apart.
     #[test]
-    fn adr0064_t5完全相同者仍成群() {
+    fn t5_identical_nodes_still_group() {
         let styles = format!(
             "{}{}",
             adr0064_style("A", "", ADR0064_PROPS),
@@ -6315,11 +6913,13 @@ mod tests {
         assert_eq!(adr0064_group_count(&styles), 1);
     }
 
-    /// `T6`：**ADR-0064 §1.1 的固定 fixture**。兩個 `style:style` 的展開屬性
-    /// 不同（`{urn:n}a="foo:b=bar"` vs `{urn:n:a=foo}b="bar"`），舊編碼
-    /// **完全相同**（已以 xot 實跑複驗）。合法 XML，不需任何非法字元。
+    /// T6: a fixed fixture. Two `style:style` elements have different
+    /// expanded attributes (`{urn:n}a="foo:b=bar"` vs
+    /// `{urn:n:a=foo}b="bar"`), yet an earlier encoding produced **exactly
+    /// the same** hash for both (confirmed by running it against xot). This
+    /// is legal XML -- no illegal characters needed.
     #[test]
-    fn adr0064_t6合法碰撞不再使兩者成群() {
+    fn t6_legitimate_collision_no_longer_causes_grouping() {
         let doc = |second: &str| {
             format!(
                 r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}" xmlns:x="urn:n" xmlns:y="urn:n:a=foo"><office:automatic-styles><style:style style:name="A" style:family="paragraph" x:a="foo:b=bar"/>{second}</office:automatic-styles><office:body><office:text><text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p></office:text></office:body></office:document-content>"#
@@ -6327,7 +6927,7 @@ mod tests {
             .into_bytes()
         };
         let count = |bytes: &[u8]| {
-            let (xot, document) = parse(bytes, &control()).expect("fixture 必須可剖析");
+            let (xot, document) = parse(bytes, &control()).expect("fixture must parse");
             duplicate_groups(&xot, document, StyleFamily::Paragraph).len()
         };
         assert_eq!(
@@ -6335,36 +6935,39 @@ mod tests {
                 r#"<style:style style:name="B" style:family="paragraph" y:b="bar"/>"#
             )),
             0,
-            "碰撞對不得成群——它們的展開屬性不同"
+            "a colliding pair must not group -- their expanded attributes differ"
         );
-        // 正控制：真的相同時必須成群。
+        // Positive control: when they are genuinely identical, they must group.
         assert_eq!(
             count(&doc(
                 r#"<style:style style:name="B" style:family="paragraph" x:a="foo:b=bar"/>"#
             )),
             1,
-            "正控制：展開屬性相同者必須成群"
+            "positive control: identical expanded attributes must group"
         );
     }
 
-    /// `T7`：ADR-0064 §2.4.1 前提 2 的常駐化——**xot 升版回歸哨兵**。
-    /// 這不是「本 ADR 正確」的證據（四例撐不起全稱），而是釘住
-    /// 「xot 不會在升版後開始改寫局部 xmlns 宣告」這個外部相依。
+    /// T7: a permanent **regression sentinel for xot upgrades**.
+    ///
+    /// This is not evidence that the surrounding logic is correct (four
+    /// examples cannot support a universal claim) -- it exists to pin down
+    /// the external dependency that xot will not start rewriting local
+    /// `xmlns` declarations after a version upgrade.
     #[test]
-    fn adr0064_t7_xot保留局部命名空間宣告() {
+    fn t7_xot_preserves_local_namespace_declaration() {
         let cases = [
             r#"<r xmlns:a="urn:a"><c xmlns:b="urn:b" b:x="1"/></r>"#,
-            r#"<r xmlns:a="urn:a"><c xmlns:b="urn:b"/></r>"#, // 宣告但未使用
-            r#"<r xmlns:a="urn:a"><c xmlns:a="urn:a2" a:x="1"/></r>"#, // 同 prefix 遮蔽
-            r#"<r xmlns="urn:d"><c xmlns="urn:e"/></r>"#,     // 預設命名空間切換
+            r#"<r xmlns:a="urn:a"><c xmlns:b="urn:b"/></r>"#, // declared but unused
+            r#"<r xmlns:a="urn:a"><c xmlns:a="urn:a2" a:x="1"/></r>"#, // same prefix, shadowed
+            r#"<r xmlns="urn:d"><c xmlns="urn:e"/></r>"#,     // default namespace switch
         ];
         for case in cases {
             let mut xot = Xot::new();
-            let document = xot.parse(case).expect("case 必須可剖析");
-            let rendered = xot.to_string(document).expect("必須可序列化");
-            assert_eq!(rendered, case, "round-trip 必須逐 byte 相同：{case}");
+            let document = xot.parse(case).expect("case must parse");
+            let rendered = xot.to_string(document).expect("must be serializable");
+            assert_eq!(rendered, case, "round-trip must be byte-for-byte identical: {case}");
             let mut again = Xot::new();
-            let reparsed = again.parse(&rendered).expect("必須可重新剖析");
+            let reparsed = again.parse(&rendered).expect("must be re-parseable");
             let view = |x: &Xot, root: Node| -> Vec<Vec<(String, String)>> {
                 x.descendants(root)
                     .filter(|node| x.element(*node).is_some())
@@ -6379,37 +6982,42 @@ mod tests {
             assert_eq!(
                 view(&xot, document),
                 view(&again, reparsed),
-                "命名空間宣告必須逐節點相同：{case}"
+                "namespace declarations must match node-for-node: {case}"
             );
         }
     }
 
-    /// ADR-0064 §3.2 的單射宣稱以**樹的子節點**為域——`children()` 永不產生
-    /// attribute／namespace 節點。這一條被 `encode_node()` 的 `'A'`／`'N'`
-    /// 分支直接依賴。
+    /// The injectivity claim for canonical encoding is scoped to **the
+    /// tree's child nodes** -- `children()` never yields attribute or
+    /// namespace nodes. `encode_node()`'s `'A'`/`'N'` branches rely on this
+    /// directly.
     #[test]
-    fn adr0064_子節點永不為屬性或命名空間節點() {
+    fn child_node_is_never_an_attribute_or_namespace_node() {
         let content = odt_content(
             &format!("{}{}", para_style("P1"), text_style("T1")),
             r#"<text:p text:style-name="P1"><text:span text:style-name="T1">a</text:span></text:p>"#,
         );
-        let (xot, document) = parse(&content, &control()).expect("fixture 必須可剖析");
+        let (xot, document) = parse(&content, &control()).expect("fixture must parse");
         for node in xot.descendants(document) {
             for child in xot.children(node) {
                 assert!(
                     !matches!(xot.value(child), Value::Attribute(_) | Value::Namespace(_)),
-                    "ADR-0064 §3.2 的單射宣稱以樹的子節點為域"
+                    "the injectivity claim is scoped to the tree's child nodes"
                 );
             }
         }
     }
 
-    // ---- ADR-0065：實際變更的選取健全性覆核 ----
+    // ---- Soundness checks for the selection used on an actual change ----
 
-    /// 注入用的 selector：只挑指定名稱的 automatic style。
+    /// A selector used for injection: picks only the automatic styles with
+    /// the given names.
     ///
-    /// ADR-0065 §5.2.1：注入**共用**的選取結果——`P-3` 的 expected 與 `P-4` 的重建
-    /// 都用它，故那兩道**依構造放行**，只有 `P-5` 會攔。只污染 executor 測不到新 gate。
+    /// The injected selection result is **shared** -- both `P-3`'s expected
+    /// set and `P-4`'s rebuild use it, so those two checks pass **by
+    /// construction** and only `P-5` can catch a problem here. Corrupting
+    /// only the executor's output, without touching the selection itself,
+    /// would not exercise this check.
     fn adr0065_select_named(
         names: &'static [&'static str],
     ) -> impl Fn(&Xot, Node, StyleFamily) -> Vec<Node> {
@@ -6422,7 +7030,8 @@ mod tests {
         }
     }
 
-    /// `TARGET`（paragraph）只被 `body_reference` 引用；`P1` 被一個 `text:p` 引用。
+    /// `TARGET` (paragraph) is referenced only by `body_reference`; `P1` is
+    /// referenced by a `text:p`.
     fn adr0065_delete_doc(extra_styles: &str, body_reference: &str, with_target: bool) -> Vec<u8> {
         let target = if with_target {
             r#"<style:style style:name="TARGET" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#
@@ -6446,16 +7055,18 @@ mod tests {
             &control(),
             adr0065_select_named(&["TARGET"]),
         )
-        .expect_err("P-5 必須攔下：被刪的樣式在輸出中仍被 schema 分類的位址引用")
+        .expect_err("P-5 must catch this: the deleted style is still referenced in the output at a schema-classified location")
     }
 
-    /// `T1`：`text:a@text:style-name`（`KnownUnread`）。
+    /// T1: `text:a@text:style-name` (a reference the projection knows about
+    /// but does not resolve).
     ///
-    /// 這正是 ADR-0062 §3.3 登錄的可達反例：該引用不計入
-    /// `unresolved_style_refs`、不產生 `ProjectionNode`，故 `P-1`／`P-2` 是盲的；
-    /// `P-3`／`P-4` 與注入的選取同源。**只有 `P-5` 攔得住。**
+    /// This is a reachable counter-example: this reference is not counted
+    /// in `unresolved_style_refs` and produces no `ProjectionNode`, so
+    /// `P-1`/`P-2` are blind to it; `P-3`/`P-4` share the same source as the
+    /// injected selection. **Only `P-5` catches it.**
     #[test]
-    fn adr0065_t1被text_a引用者被誤刪時p5攔下() {
+    fn t1_p5_blocks_wrongful_deletion_of_style_referenced_by_text_a() {
         let error = adr0065_delete_error(
             "",
             r#"<text:p><text:a text:style-name="TARGET">x</text:a></text:p>"#,
@@ -6468,14 +7079,15 @@ mod tests {
             .diagnostic()
             .detail
             .clone()
-            .expect("detail 必須帶具體邊界");
+            .expect("detail must carry a concrete locator");
         assert!(detail.starts_with("TARGET@"), "detail={detail}");
-        assert!(detail.contains(":a@"), "detail 要指出載體元素：{detail}");
+        assert!(detail.contains(":a@"), "detail must name the carrier element: {detail}");
     }
 
-    /// `T2`：`text:class-names`（`KnownUnread`，**list 型**——行使空白切分）。
+    /// `T2`: `text:class-names` (`KnownUnread`, **list-typed** -- exercises
+    /// whitespace splitting).
     #[test]
-    fn adr0065_t2被class_names引用者被誤刪時p5攔下() {
+    fn t2_p5_blocks_wrongful_deletion_of_style_referenced_by_class_names() {
         let error = adr0065_delete_error(
             "",
             r#"<text:p text:style-name="P1" text:class-names="P1 TARGET">x</text:p>"#,
@@ -6490,25 +7102,31 @@ mod tests {
                 .detail
                 .as_deref()
                 .is_some_and(|detail| detail.contains("class-names")),
-            "detail 要指出是 class-names"
+            "detail must name class-names"
         );
     }
 
-    /// `C2`（**分工對照，不是本 ADR 的功勞**）：`style:parent-style-name`（`Chain`）。
+    /// `C2` (**a division-of-labor comparison, not credit for this test**):
+    /// `style:parent-style-name` (a `Chain` reference).
     ///
-    /// 原本登錄為 `T3`（「只有 `P-5` 攔得住」），**變異測試證明那是空真**：
-    /// 刪掉親鏈目標會使投影的 `unresolved_style_refs` 增加，**`P-1` 先攔**，
-    /// 且 `P-1` 用的是**同一個碼**（`REPAIR_POSTCONDITION_DANGLING_REFERENCE`）。
-    /// `S6a`（`P-5` 只掃 `NodeRef`）下原測試**仍綠**——它從來沒行使到 `P-5`。
+    /// This was originally recorded as `T3` (claiming "only `P-5` catches
+    /// this"), but a mutation test proved that claim vacuous: deleting the
+    /// parent-chain target increases the projection's
+    /// `unresolved_style_refs`, so **`P-1` catches it first**, using the
+    /// **same code** (`REPAIR_POSTCONDITION_DANGLING_REFERENCE`). Under a
+    /// mutant where `P-5` only scans `NodeRef` carriers, the original test
+    /// **still passed** — it never actually exercised `P-5`.
     ///
-    /// 兩者以 `detail` 區分：`P-1` **不帶** detail，`P-5` 帶
-    /// `<名>@<元素>@<屬性>`。本測試據此釘住「是 `P-1` 先攔」這個事實。
+    /// The two are told apart by `detail`: `P-1` carries **no** detail,
+    /// `P-5` carries `<name>@<element>@<attribute>`. This test pins down
+    /// the fact that it is `P-1` that catches it first.
     ///
-    /// **`P-5` 對 `Chain` 類載體的涵蓋因此沒有隔離性的行為測試**
-    /// ——只由 `adr0065_引用載體集合恰為content側三類` 從結構上釘住。
-    /// 已登錄於 ADR-0065 §6。
+    /// **`P-5`'s coverage of `Chain`-class carriers therefore has no
+    /// isolated behavioral test** — it is pinned only structurally, by the
+    /// test that checks the reference-carrier set is exactly the three
+    /// content-side classes.
     #[test]
-    fn adr0065_c2親鏈引用由p1先攔() {
+    fn c2_parent_chain_reference_blocked_by_p1_first() {
         let error = adr0065_delete_error(
             r#"<style:style style:name="CHILD" style:family="paragraph" style:parent-style-name="TARGET"><style:paragraph-properties fo:margin-top="2cm"/></style:style>"#,
             r#"<text:p text:style-name="CHILD">x</text:p>"#,
@@ -6519,17 +7137,19 @@ mod tests {
         );
         assert!(
             error.diagnostic().detail.is_none(),
-            "無 detail ⇒ 是 `P-1` 發的；若哪天變成 `P-5` 先攔，本測試會紅並提醒重新登錄"
+            "no detail => this was raised by P-1; if P-5 ever starts catching this first, this test will fail and flag the need to update this comment"
         );
     }
 
-    /// `T6`（**接受性**）：`NotAReference` 三元組上的同名值**不得**使 `P-5` 觸發。
+    /// `T6` (**acceptance**): a same-named value on a `NotAReference` triple
+    /// must **not** trigger `P-5`.
     ///
-    /// **非注入版本是空真**——`referenced_tokens()` 會把 `table:table@table:name`
-    /// 的同名值算成引用，該樣式根本不會進 `doomed`（獨立覆核 M8 查出草稿此處
-    /// 為平凡通過）。故本鍵也以注入行使。
+    /// **The non-injected version of this test is vacuous** —
+    /// `referenced_tokens()` treats the same-named value on
+    /// `table:table@table:name` as a reference, so the style would never
+    /// even reach `doomed`. So this case is also exercised via injection.
     #[test]
-    fn adr0065_t6_not_a_reference位址不使p5觸發() {
+    fn t6_not_a_reference_address_does_not_trigger_p5() {
         let table = r#"<table:table xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" table:name="TARGET"/>"#;
         let input = adr0065_delete_doc("", table, true);
         let output = adr0065_delete_doc("", table, false);
@@ -6541,16 +7161,16 @@ mod tests {
             &control(),
             adr0065_select_named(&["TARGET"]),
         )
-        .expect("table:name 屬 NotAReference，P-5 不得觸發");
+        .expect("table:name is NotAReference; P-5 must not trigger");
     }
 
-    /// `T8`（**接受性**）：跨 family 同名。
+    /// `T8` (**acceptance**): the same name reused across families.
     ///
-    /// 釘住 §2.4.1 第 1 步——`referenced_tokens()` **family-blind**，
-    /// 故 text 的 `SHARED` 被引用時，paragraph 的 `SHARED` **根本不會被刪**。
-    /// 這是 ADR-0060／ADR-0063 修過的形狀。
+    /// Pins down that `referenced_tokens()` is **family-blind** — so when
+    /// text's `SHARED` is referenced, paragraph's `SHARED` is **not deleted
+    /// at all**. This is a shape that was previously fixed as a bug.
     #[test]
-    fn adr0065_t8跨family同名不使p5觸發() {
+    fn t8_cross_family_same_name_does_not_trigger_p5() {
         let content = odt_content(
             &format!(
                 r#"{}<style:style style:name="SHARED" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>{}"#,
@@ -6559,41 +7179,54 @@ mod tests {
             ),
             r#"<text:p text:style-name="P1"><text:span text:style-name="SHARED">a</text:span></text:p>"#,
         );
-        let (xot, document) = parse(&content, &control()).expect("fixture 必須可剖析");
+        let (xot, document) = parse(&content, &control()).expect("fixture must parse");
         let doomed = unreferenced_automatic_styles(&xot, document, StyleFamily::Paragraph);
         assert!(
             doomed.is_empty(),
-            "family-blind 掃描必須使 paragraph 的 SHARED 也被保留"
+            "the family-blind scan must also keep paragraph's SHARED"
         );
-        // 度量因此為 0——沒有東西可刪，`P-5` 也就無從觸發。
+        // So the metric is 0 — there is nothing to delete, and P-5 has
+        // nothing to trigger on.
         assert_eq!(
             measure_repair_metric(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
             0
         );
     }
 
-    /// `T9`：§2.4.2 **聯合覆蓋定理的前提釘樁**。
+    /// `T9`: pins down the precondition for the union-coverage theorem.
     ///
-    /// 被刪名稱若出現在**未分類**的三元組上，投影層即拒絕，`P-5` **不可達**。
-    /// 若日後把 `projections_of()` 移到 `P-5` 之後，本測試會紅。
+    /// If the name being deleted appears on an **unclassified** triple, the
+    /// projection layer rejects it outright, so `P-5` is **unreachable**.
+    /// If `projections_of()` is ever moved to run after `P-5`, this test
+    /// will fail.
     ///
-    /// **載體是外來命名空間的合成屬性。** 本測試原用 `draw:rect@draw:style-name`，
-    /// 而 ADR-0083 §2.1 把它收進分類表，於是投影通過、`P-5` 反而觸發
-    /// （`REPAIR_POSTCONDITION_DANGLING_REFERENCE`）——本測試的前提死掉了。
-    /// 分類表按定義會長到任何「值可能是樣式名」的真實三元組上，故沒有真實三元組
-    /// 能長期擔任「恆未分類」；同一處置見
-    /// `tools/build_projection_fixtures.py` 的 `unclassified_reference()`。
+    /// **The carrier is a synthetic attribute in a foreign namespace.**
+    /// This test originally used `draw:rect@draw:style-name`, but once that
+    /// triple was added to the classification table, the projection
+    /// started passing and `P-5` triggered instead
+    /// (`REPAIR_POSTCONDITION_DANGLING_REFERENCE`) — this test's premise
+    /// had quietly died. By definition, the classification table will
+    /// eventually grow to cover any real triple whose value could
+    /// plausibly be a style name, so no real triple can serve as
+    /// "permanently unclassified" indefinitely; the same workaround is
+    /// used by `unclassified_reference()` in
+    /// `tools/build_projection_fixtures.py`.
     #[test]
-    fn adr0065_t9未分類載體在投影層即被拒() {
-        // 外來命名空間的屬性不在任何 ODF 規範內，故不會被後續 ADR 收進分類表。
+    fn t9_unclassified_carrier_rejected_at_projection_layer() {
+        // An attribute in a foreign namespace is not part of any ODF spec,
+        // so it will never get added to the classification table.
         let unclassified = r#"<draw:rect xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:probe="urn:x-odf-rs:test:unclassified:1.0" probe:style-ref="TARGET"/>"#;
         let input = adr0065_delete_doc("", unclassified, true);
         let output = adr0065_delete_doc("", unclassified, false);
-        // **見證未分類**（`ADR-0083` §4 判準 5 第 2 件）：本測試的全部說服力繫於
-        // 「該三元組確實不在分類表內」。沒有這行斷言時，日後任何一次補列都會讓本測試
-        // 自「證明閘門會擋」靜默退化成「證明閘門讓它過」——而兩者在測試名稱上不可分。
-        // ADR-0083 的補列即實際發生過一次（原見證 `draw:rect@draw:style-name` 被分類，
-        // 本測試讀出 `REPAIR_POSTCONDITION_DANGLING_REFERENCE`）。
+        // **Witness that this is unclassified**: this test's entire
+        // persuasive force rests on the fact that this triple really is
+        // absent from the classification table. Without this assertion,
+        // any future addition to that table would silently degrade this
+        // test from "proves the gate blocks this" to "proves the gate lets
+        // it through" — and the two are indistinguishable by the test's
+        // name alone. This has actually happened once before (the original
+        // witness, `draw:rect@draw:style-name`, got classified, and this
+        // test started reading `REPAIR_POSTCONDITION_DANGLING_REFERENCE`).
         assert!(
             crate::projection::classify_reference(
                 "content.xml",
@@ -6604,7 +7237,7 @@ mod tests {
                 ("urn:x-odf-rs:test:unclassified:1.0", "style-ref"),
             )
             .is_none(),
-            "本測試假設該三元組未分類；若日後將其分類，須改用另一個未分類者"
+            "this test assumes this triple is unclassified; if it is ever classified, switch to a different unclassified triple"
         );
         let error = verify_delete_postconditions_with_selection(
             &input,
@@ -6614,20 +7247,23 @@ mod tests {
             &control(),
             adr0065_select_named(&["TARGET"]),
         )
-        .expect_err("未分類載體必須在投影層即被拒");
+        .expect_err("an unclassified carrier must be rejected outright at the projection layer");
         assert_eq!(
             error.diagnostic().code,
             "REPAIR_POSTCONDITION_PROJECTION_FAILED",
-            "必須止於投影層，而不是走到 P-5"
+            "must stop at the projection layer, not fall through to P-5"
         );
     }
 
-    /// ADR-0065 §3.1／§2.4.2：`P-5` 用的載體集合**恰為** content 側三類，
-    /// 且三列 `NotAReference` 明確不在其中（獨立覆核 S3）。
+    /// The carrier set `P-5` uses is **exactly** the three content-side
+    /// classes, and rows classified `NotAReference` are explicitly
+    /// excluded.
     ///
-    /// 分類表日後變動時，本測試使實作與聯合覆蓋定理**不得靜默分叉**。
+    /// When the classification table changes in the future, this test
+    /// keeps the implementation from **silently drifting apart** from the
+    /// union-coverage theorem.
     #[test]
-    fn adr0065_引用載體集合恰為content側三類() {
+    fn reference_carrier_set_is_exactly_the_three_content_side_kinds() {
         use crate::projection::{RefClass, STYLE_REFERENCE_SOURCES};
         let carriers = crate::projection::content_reference_carriers();
         let mut expected = 0usize;
@@ -6641,20 +7277,20 @@ mod tests {
             let content_side = source.part == "content.xml";
             match source.class {
                 RefClass::NodeRef | RefClass::Chain | RefClass::KnownUnread if content_side => {
-                    assert!(carriers.contains(&key), "content 側三類必須全在：{key:?}");
+                    assert!(carriers.contains(&key), "all three content-side classes must be present: {key:?}");
                     expected += 1;
                 }
                 RefClass::NotAReference => {
-                    assert!(!carriers.contains(&key), "NotAReference 不得在內：{key:?}");
+                    assert!(!carriers.contains(&key), "NotAReference must not be included: {key:?}");
                 }
                 _ => {}
             }
         }
-        assert_eq!(carriers.len(), expected, "不得多出表外的三元組");
-        assert!(expected > 0, "反平凡：集合不得為空");
+        assert_eq!(carriers.len(), expected, "must not include any triple outside the table");
+        assert!(expected > 0, "anti-trivial: the set must not be empty");
     }
 
-    /// 注入用的 converge selector：回一個手造的群。
+    /// A converge selector used for injection: returns a hand-built group.
     fn adr0065_select_group(
         canonical: &'static str,
         non_canonical: &'static [&'static str],
@@ -6671,7 +7307,8 @@ mod tests {
         }
     }
 
-    /// `A` 與 `B` 各被一個 `text:p` 使用；`converged` 為真時 `B` 的使用者改指 `A`。
+    /// `A` and `B` are each used by one `text:p`; when `converged` is true,
+    /// B's user is repointed to A.
     fn adr0065_converge_doc(a_definition: &str, b_definition: &str, converged: bool) -> Vec<u8> {
         let second = if converged { "A" } else { "B" };
         odt_content(
@@ -6693,19 +7330,22 @@ mod tests {
         )
     }
 
-    /// 造一個 paragraph automatic style；`inner` 是 `style:style` 的內容。
+    /// Builds a paragraph automatic style; `inner` is the content of the
+    /// `style:style` element.
     fn adr0065_style(name: &str, inner: &str) -> String {
         format!(
             r#"<style:style style:name="{name}" style:family="paragraph">{inner}</style:style>"#
         )
     }
 
-    /// `T4`：canonical 換成一個**只差在投影未對映屬性**的樣式。
+    /// `T4`: canonical is swapped for a style that differs only in a
+    /// property the projection does not map.
     ///
-    /// `Q-1`–`Q-6` 全部放行——ADR-0065 §1.3 第 2 點：`converge` 的語意層**不比**
-    /// `skippedUnmappedProperties`（真實 corpus 上該值合計 3,204、非零 9/10）。
+    /// `Q-1`-`Q-6` all pass — `converge`'s semantic layer does **not**
+    /// compare `skippedUnmappedProperties` (on a real-world corpus this
+    /// value totals 3,204, and is nonzero in 9 out of 10 documents).
     #[test]
-    fn adr0065_t4未對映屬性的差異由q7攔下() {
+    fn t4_q7_blocks_difference_in_unmapped_attribute() {
         let props = |value: &str| {
             format!(
                 r#"<style:paragraph-properties xmlns:zz="urn:zz" fo:margin-top="1cm" zz:custom="{value}"/>"#
@@ -6715,7 +7355,7 @@ mod tests {
             &adr0065_style("A", &props("one")),
             &adr0065_style("B", &props("two")),
         )
-        .expect_err("Q-7 必須攔下：新舊定義不等價");
+        .expect_err("Q-7 must block this: the old and new definitions are not equivalent");
         assert_eq!(
             error.diagnostic().code,
             "REPAIR_POSTCONDITION_CONVERGENCE_TARGET_NOT_EQUIVALENT"
@@ -6723,9 +7363,9 @@ mod tests {
         assert_eq!(error.diagnostic().detail.as_deref(), Some("B->A"));
     }
 
-    /// `T5`：只差在**內嵌註解**。
+    /// `T5`: differs only in an **embedded comment**.
     #[test]
-    fn adr0065_t5註解的差異由q7攔下() {
+    fn t5_q7_blocks_difference_in_comment() {
         let error = adr0065_converge_result(
             &adr0065_style(
                 "A",
@@ -6733,38 +7373,42 @@ mod tests {
             ),
             &adr0065_style("B", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
         )
-        .expect_err("Q-7 必須攔下");
+        .expect_err("Q-7 must block this");
         assert_eq!(
             error.diagnostic().code,
             "REPAIR_POSTCONDITION_CONVERGENCE_TARGET_NOT_EQUIVALENT"
         );
     }
 
-    /// `T5c`：只差在**局部 `xmlns` 宣告**（投影不讀命名空間宣告）。
+    /// `T5c`: differs only in a **local `xmlns` declaration** (the
+    /// projection does not read namespace declarations).
     #[test]
-    fn adr0065_t5c命名空間宣告的差異由q7攔下() {
+    fn t5c_q7_blocks_difference_in_namespace_declaration() {
         let error = adr0065_converge_result(
             &format!(
                 r#"<style:style xmlns:zz="urn:zz" style:name="A" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#
             ),
             &adr0065_style("B", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
         )
-        .expect_err("Q-7 必須攔下");
+        .expect_err("Q-7 must block this");
         assert_eq!(
             error.diagnostic().code,
             "REPAIR_POSTCONDITION_CONVERGENCE_TARGET_NOT_EQUIVALENT"
         );
     }
 
-    /// `T10`：同 family 同名**兩個內容不同**的定義參與改寫
-    /// ⇒ `Q-7` 的 **exactly-one 臂**（ADR-0065 §3.2.1）。
+    /// `T10`: two definitions with the same family and name but **different
+    /// content** both participate in the rewrite ⇒ `Q-7`'s **exactly-one
+    /// arm**.
     ///
-    /// 兩個定義的差異取**投影看不見**者——差在已對映屬性時 `Q-2` 會先攔
-    /// （見 `adr0065_c1已對映屬性的差異由q2先攔`），就測不到本臂。
+    /// The difference between the two definitions must be one **the
+    /// projection cannot see** -- if it differed in a mapped attribute,
+    /// `Q-2` would block it first and this arm would go untested.
     #[test]
-    fn adr0065_t10同名重複定義由exactly_one臂攔下() {
-        // 兩個 `B` 的差異必須是**投影看不見的**（此處為內嵌註解），
-        // 否則 `Q-2` 會先攔，測不到 exactly-one 臂。
+    fn t10_exactly_one_arm_blocks_duplicate_definitions_with_same_name() {
+        // The difference between the two `B`s must be **invisible to the
+        // projection** (an embedded comment here), otherwise `Q-2` blocks it
+        // first and the exactly-one arm goes untested.
         let duplicated = format!(
             "{}{}",
             adr0065_style("B", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
@@ -6777,7 +7421,7 @@ mod tests {
             &adr0065_style("A", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
             &duplicated,
         )
-        .expect_err("Q-7 的 exactly-one 臂必須攔下");
+        .expect_err("Q-7's exactly-one arm must block this");
         assert_eq!(
             error.diagnostic().code,
             "REPAIR_POSTCONDITION_CONVERGENCE_TARGET_NOT_EQUIVALENT"
@@ -6788,37 +7432,40 @@ mod tests {
         );
     }
 
-    /// `C1`（**分工對照，不是本 ADR 的功勞**）：差異在**投影已對映**的屬性
-    /// ⇒ **`Q-2` 先攔**，`Q-7` 走不到。
+    /// `C1` (shown for contrast in the division of labor, not a property
+    /// this check adds): the difference is in an attribute **the projection
+    /// does map** ⇒ **`Q-2` catches it first**, `Q-7` is never reached.
     ///
-    /// 記錄以免把 `Q-7` 讀成「取代 `Q-2`」：它補的是投影看不見的那一塊。
+    /// Recorded so that `Q-7` is not misread as "replacing `Q-2`": it only
+    /// covers the part the projection cannot see.
     #[test]
-    fn adr0065_c1已對映屬性的差異由q2先攔() {
+    fn c1_q2_blocks_difference_in_mapped_attribute_first() {
         let error = adr0065_converge_result(
             &adr0065_style("A", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
             &adr0065_style("B", r#"<style:paragraph-properties fo:margin-top="9cm"/>"#),
         )
-        .expect_err("Q-2 必須先攔");
+        .expect_err("Q-2 must block this first");
         assert_eq!(
             error.diagnostic().code,
             "REPAIR_POSTCONDITION_COMPUTED_STYLE_CHANGED"
         );
     }
 
-    /// **接受性**：真正的重複群仍然通過全部七道（含 `Q-7`）。
+    /// **Acceptance**: a genuine duplicate group still passes all seven
+    /// gates, `Q-7` included.
     #[test]
-    fn adr0065_真正的重複群仍然通過q7() {
+    fn genuine_duplicate_group_still_passes_q7() {
         let definition = r#"<style:paragraph-properties fo:margin-top="1cm"/>"#;
         adr0065_converge_result(
             &adr0065_style("A", definition),
             &adr0065_style("B", definition),
         )
-        .expect("完全相同的定義必須通過");
+        .expect("identical definitions must pass");
     }
 
-    // ================= ADR-0074：`delete_unused_converted_named_styles` =================
+    // ================= `delete_unused_converted_named_styles` =================
 
-    /// `office:styles` 內含三個指紋樣式的 `styles.xml`。
+    /// A `styles.xml` whose `office:styles` holds three converter-fingerprint named styles.
     fn converted_styles(extra_attr: &str) -> Vec<u8> {
         format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}"><office:styles><style:style style:name="WW8Num1" style:family="paragraph"{extra_attr}/><style:style style:name="WW_TextBody" style:family="paragraph"/><text:list-style style:name="WW8Num2"/><style:style style:name="MyOwnStyle" style:family="paragraph"/></office:styles></office:document-styles>"#
@@ -6838,28 +7485,30 @@ mod tests {
     }
 
     #[test]
-    fn adr0074_零引用的指紋具名樣式被刪而使用者自己的樣式不動() {
+    fn zero_reference_fingerprinted_named_style_deleted_while_users_own_style_untouched() {
         let styles = converted_styles("");
         let content = body(r#"<text:p text:style-name="MyOwnStyle">x</text:p>"#);
         let execution =
             execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
 
-        // 度量是**候選數**（＝側邊欄條目）：三個指紋樣式全數零引用 ⇒ 全刪，3 → 0。
+        // The metric is the **candidate count** (i.e. sidebar entries):
+        // all three fingerprinted styles have zero references, so all get
+        // deleted, 3 -> 0.
         assert_eq!(execution.metric.before, 3);
         assert_eq!(execution.metric.after, 0);
 
         let rewritten = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
-        assert!(!rewritten.contains("WW8Num1"), "指紋樣式應被刪");
-        assert!(!rewritten.contains("WW_TextBody"), "指紋樣式應被刪");
-        assert!(!rewritten.contains("WW8Num2"), "text:list-style 也在元素域內");
+        assert!(!rewritten.contains("WW8Num1"), "a fingerprinted style should have been deleted");
+        assert!(!rewritten.contains("WW_TextBody"), "a fingerprinted style should have been deleted");
+        assert!(!rewritten.contains("WW8Num2"), "text:list-style is also within the element scope");
         assert!(
             rewritten.contains("MyOwnStyle"),
-            "使用者自己的樣式不在圍欄內，一個字都不得動"
+            "the user's own style is outside the fence; not a single character may change"
         );
     }
 
     #[test]
-    fn adr0074_只宣告並只重寫styles_xml() {
+    fn declares_and_rewrites_only_styles_xml() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
         let execution =
@@ -6870,49 +7519,54 @@ mod tests {
     }
 
     #[test]
-    fn adr0074_被引用者不刪() {
+    fn referenced_style_is_not_deleted() {
         let styles = converted_styles("");
         let content = body(r#"<text:p text:style-name="WW8Num1">x</text:p>"#);
         let execution =
             execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
-        assert_eq!(execution.metric.before, 3, "候選數不受引用與否影響");
-        assert_eq!(execution.metric.after, 1, "被引用的那一個必須存活");
+        assert_eq!(execution.metric.before, 3, "the candidate count is unaffected by whether something is referenced");
+        assert_eq!(execution.metric.after, 1, "the referenced one must survive");
         let rewritten = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
-        assert!(rewritten.contains("WW8Num1"), "在用的樣式不得被刪");
+        assert!(rewritten.contains("WW8Num1"), "a style in use must not be deleted");
     }
 
-    /// **釘住 ADR-0074 §2.3 的規則選擇。**
+    /// **Pins down the choice of rule for scanning references.**
     ///
-    /// `draw:name` 的 local name 不以 `style-name` 結尾、也不是 `class-names`，
-    /// 故**較窄的 local-name 規則看不見它**，會把 `WW8Num1` 判為零引用而刪掉。
-    /// 保守 token 掃描看得見 ⇒ 不刪。此測試在改回 local-name 規則時變紅。
+    /// `draw:name`'s local name neither ends in `style-name` nor is
+    /// `class-names`, so **a narrower local-name-based rule would be blind
+    /// to it** and would judge `WW8Num1` as having zero references and
+    /// delete it. The conservative token scan can see it, so it is not
+    /// deleted. This test fails red if the rule is ever narrowed back to
+    /// local-name matching.
     #[test]
-    fn adr0074_保守規則看得見非style_name屬性的引用() {
+    fn conservative_rule_sees_reference_in_non_style_name_attribute() {
         let styles = converted_styles("");
         let content = body(r#"<text:p><draw:frame xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" draw:name="WW8Num1"/></text:p>"#);
         let execution =
             execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
         assert_eq!(
             execution.metric.after, 1,
-            "任意屬性的 token 相等即算引用——local-name 規則在此會漏算而誤刪"
+            "a token match on any attribute counts as a reference -- a local-name-based rule would miss this and delete it by mistake"
         );
         let rewritten = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         assert!(rewritten.contains("WW8Num1"));
     }
 
-    /// **釘住 ADR-0074 §2.3 的掃描域。**
+    /// **Pins down the scope of the reference scan.**
     ///
-    /// 引用只出現在 `content.xml`／`styles.xml` **之外**的 part。域若縮回兩個
-    /// part，此測試變紅——那正是研究紀錄 §6.1 登錄的缺口。
+    /// The reference appears only in a part **other than** `content.xml`
+    /// or `styles.xml`. If the scan were narrowed back to just those two
+    /// parts, this test would fail red — that is exactly the gap this
+    /// guards against.
     #[test]
-    fn adr0074_引用可以只出現在其他part內() {
+    fn reference_may_appear_only_in_another_part() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
         let settings = br#"<?xml version="1.0" encoding="UTF-8"?><root><item name="WW8Num1"/></root>"#.to_vec();
 
         let without =
             execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
-        assert_eq!(without.metric.after, 0, "不看其他 part 時，三個都算零引用而全刪");
+        assert_eq!(without.metric.after, 0, "without looking at other parts, all three count as unreferenced and get deleted");
 
         let with = execute_repair_operation(
             &content,
@@ -6922,47 +7576,53 @@ mod tests {
             &control(),
         )
         .unwrap();
-        assert_eq!(with.metric.after, 1, "其他 part 內的引用必須算數 ⇒ 該樣式存活");
+        assert_eq!(with.metric.after, 1, "a reference in another part must count, so that style survives");
         let rewritten = String::from_utf8(with.rewritten[0].1.clone()).unwrap();
         assert!(rewritten.contains("WW8Num1"));
     }
 
-    /// 候選自身的 `style:name` 宣告不是對自己的引用——否則零個可刪。
+    /// A candidate's own `style:name` declaration does not count as a
+    /// reference to itself — otherwise nothing would ever be deletable.
     ///
-    /// 這條看似顯然，但它正是本操作量測第一版**靜默失效**之處：排除集合的
-    /// 型別與比較對象不同（`bytes` vs `str`），`in` 恆為 false，於是每個樣式
-    /// 都被自己的宣告「引用」，可刪數變成 0。
+    /// This looks obvious, but it is exactly where the first version of
+    /// this operation's metric **silently failed**: the exclusion set
+    /// compared different types (`bytes` vs `str`), so the `in` check was
+    /// always false, every style ended up "referenced" by its own
+    /// declaration, and the deletable count became 0.
     #[test]
-    fn adr0074_自身宣告不算引用() {
+    fn own_declaration_does_not_count_as_a_reference() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
         let execution =
             execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
-        assert_eq!(execution.metric.after, 0, "自身宣告若被算成引用，一個都刪不掉");
+        assert_eq!(execution.metric.after, 0, "if a style's own declaration counted as a reference, nothing would be deletable");
     }
 
-    /// **`A2` 的紅路徑**（2026-08-26 覆核者的構造）。
+    /// **`A2`'s red path.**
     ///
-    /// 舊 checker 以**空的** extra corpus 重算、只要求 `removed ⊆ expected_doomed`。
-    /// 只在其他 part 被引用的名字仍落在該上界內 ⇒ **誤刪照樣通過**。
-    /// 現在後置條件收到與 selector 相同的語料並要求**相等**，故必須擋下。
+    /// The old checker recomputed against an **empty** extra corpus and
+    /// only required `removed ⊆ expected_doomed`. A name referenced only
+    /// in another part would still fall within that upper bound, so **the
+    /// wrongful deletion would still pass**. The postcondition now
+    /// receives the same corpus as the selector and requires
+    /// **equality**, so this must be blocked.
     #[test]
-    fn adr0074_a2_只在其他part被引用者遭刪必須被擋() {
+    fn a2_deletion_of_style_referenced_only_in_another_part_must_be_blocked() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
         let settings = br#"<?xml version="1.0"?><root><item name="WW8Num1"/></root>"#.to_vec();
         let corpus = extra_with(vec![settings]);
 
-        // 正常路徑：`WW8Num1` 因 settings 內的引用而存活。
+        // Normal path: `WW8Num1` survives because of the reference in settings.
         let honest =
             execute_repair_operation(&content, &styles, &corpus, &converted_op(), &control())
                 .unwrap();
-        assert_eq!(honest.metric.after, 1, "其他 part 的引用必須保住它");
+        assert_eq!(honest.metric.after, 1, "a reference in another part must keep it alive");
 
-        // 偽造：執行路徑「像沒有 extra corpus 一樣」，把它也刪掉。
+        // Fabricated: run the path "as if there were no extra corpus", deleting it too.
         let rogue =
             execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
-        assert_eq!(rogue.metric.after, 0, "偽造路徑確實多刪了一個");
+        assert_eq!(rogue.metric.after, 0, "the fabricated path really did delete one extra");
 
         let verdict = verify_repair_postconditions(
             &converted_op(),
@@ -6974,21 +7634,23 @@ mod tests {
         );
         assert!(
             verdict.is_err(),
-            "後置條件收到完整語料後，必須擋下這次誤刪：{verdict:?}"
+            "once the postcondition receives the full corpus, it must block this wrongful deletion: {verdict:?}"
         );
     }
 
-    /// 反向：少刪也必須被擋（`removed == expected_doomed` 的另一半）。
+    /// The converse: deleting too little must also be blocked (the other
+    /// half of `removed == expected_doomed`).
     ///
-    /// 只寫「多刪要擋」的話，`removed ⊂ expected_doomed` 會靜默通過——
-    /// 那正是舊 checker 的形狀。
+    /// Blocking only over-deletion is not enough — `removed ⊂
+    /// expected_doomed` would silently pass, which is exactly the shape of
+    /// the old checker.
     #[test]
-    fn adr0074_a2_少刪也必須被擋() {
+    fn a2_under_deletion_must_also_be_blocked() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
         let full =
             execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
-        // 偽造一個「只刪了一部分」的輸出：把原始 styles.xml 當成結果。
+        // Fabricate an output that "only deleted part of it": use the original styles.xml as the result.
         let mut lazy = full.clone();
         lazy.rewritten = vec![("styles.xml".to_owned(), styles.clone())];
         let verdict = verify_repair_postconditions(
@@ -6999,21 +7661,24 @@ mod tests {
             &lazy,
             &control(),
         );
-        assert!(verdict.is_err(), "一個都沒刪卻宣稱刪了，必須被擋：{verdict:?}");
+        assert!(verdict.is_err(), "claiming a deletion happened when nothing was deleted must be blocked: {verdict:?}");
     }
 
-    /// **`A3` 的紅路徑**（2026-08-26 覆核者的構造）。
+    /// **`A3`'s red path.**
     ///
-    /// 候選數確實由 3 降為 0，但輸出中的**非候選**樣式 `MyOwnStyle` 被改名。
-    /// 舊 checker 只比候選名集合 ⇒ 回 `Ok(())`。整樹重建相等必須擋下。
+    /// The candidate count really does drop from 3 to 0, but the
+    /// **non-candidate** style `MyOwnStyle` in the output gets renamed.
+    /// The old checker only compared the set of candidate names, so it
+    /// returned `Ok(())`. Full-tree reconstruction equality must block
+    /// this.
     #[test]
-    fn adr0074_a3_非候選樣式被改動必須被擋() {
+    fn a3_change_to_non_candidate_style_must_be_blocked() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
         let mut execution =
             execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
         assert_eq!(execution.metric.before, 3);
-        assert_eq!(execution.metric.after, 0, "候選數確實下降——這正是掩護");
+        assert_eq!(execution.metric.after, 0, "the candidate count really did drop -- that is exactly the cover");
 
         let tampered = String::from_utf8(execution.rewritten[0].1.clone())
             .unwrap()
@@ -7030,13 +7695,14 @@ mod tests {
         );
         assert!(
             verdict.is_err(),
-            "候選數雖下降，非候選樣式的改名仍必須被擋住：{verdict:?}"
+            "even though the candidate count dropped, renaming a non-candidate style must still be blocked: {verdict:?}"
         );
     }
 
-    /// **`A5` 的紅路徑**：條件 3（不得新增候選）先前無任何測試覆蓋。
+    /// **`A5`'s red path**: condition 3 (no new candidates may be added)
+    /// previously had no test coverage.
     #[test]
-    fn adr0074_a5_輸出新增候選必須被擋() {
+    fn a5_output_adding_a_candidate_must_be_blocked() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
         let mut execution =
@@ -7056,15 +7722,17 @@ mod tests {
             &execution,
             &control(),
         );
-        assert!(verdict.is_err(), "輸出不得含輸入沒有的候選：{verdict:?}");
+        assert!(verdict.is_err(), "the output must not contain a candidate absent from the input: {verdict:?}");
     }
 
-    /// **`A4` 的紅路徑**：來源是 spreadsheet 時必須拒絕，即使 request 宣告 text。
+    /// **`A4`'s red path**: a spreadsheet source must be rejected even when
+    /// the request declares text.
     ///
-    /// 覆核者以 production request 對一份 spreadsheet 取得
-    /// `exit_code=0`／`status=success`，且輸出 media type 仍寫成 text。
+    /// A production request against a spreadsheet used to return
+    /// `exit_code=0`/`status=success`, with the output media type still
+    /// written as text.
     #[test]
-    fn adr0074_a4_spreadsheet來源必須被拒() {
+    fn a4_spreadsheet_source_must_be_rejected() {
         let styles = converted_styles("");
         let spreadsheet = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}"><office:automatic-styles/><office:body><office:spreadsheet/></office:body></office:document-content>"#
@@ -7077,22 +7745,26 @@ mod tests {
             &converted_op(),
             &control(),
         );
-        assert!(verdict.is_err(), "request 宣告 text 不等於來源是 text：{verdict:?}");
+        assert!(verdict.is_err(), "the request declaring text does not make the source text: {verdict:?}");
         assert_eq!(
             verdict.unwrap_err().diagnostic().code.as_str(),
             "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED"
         );
     }
 
-    /// **`A1`（第二輪）的紅路徑，於 ADR-0076 更新**：讀不到的 XML part 必須使修復拒絕。
+    /// **`A1`'s red path**: an XML part that cannot be read must cause the
+    /// repair to be rejected.
     ///
-    /// 第二輪覆核者以 UTF-16 的 well-formed XML 打穿當時的 sniff。ADR-0076 把處置由
-    /// 「fail-closed 的**副作用**」改為**具名的拒絕**——碼自
-    /// `REPAIR_PRECONDITION_UNSUPPORTED`（收攏碼）改為
-    /// `REPAIR_XML_ENCODING_UNSUPPORTED`，呼叫端因此分得出
-    /// 「這份文件用了我不支援的編碼」與「這個操作壞了」。
+    /// A well-formed UTF-16 XML document defeats the byte-sniffing
+    /// heuristic this used to rely on. Handling this case was changed from
+    /// an incidental **side effect** of fail-closed behavior into a
+    /// **named rejection** — the code moved from the catch-all
+    /// `REPAIR_PRECONDITION_UNSUPPORTED` to the specific
+    /// `REPAIR_XML_ENCODING_UNSUPPORTED`, so a caller can tell "this
+    /// document uses an encoding I don't support" apart from "this
+    /// operation is broken."
     #[test]
-    fn adr0074_a1r2_讀不到的xml_part必須使修復拒絕() {
+    fn a1r2_unreadable_xml_part_must_reject_repair() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
         let mut utf16: Vec<u8> = vec![0xFF, 0xFE];
@@ -7103,45 +7775,52 @@ mod tests {
             execute_repair_operation(&content, &styles, &extra_with(vec![utf16]), &converted_op(), &control());
         assert!(
             verdict.is_err(),
-            "引用集合不完整就不能支撐任何刪除，必須拒絕整個修復：{verdict:?}"
+            "an incomplete reference set cannot support any deletion; the whole repair must be rejected: {verdict:?}"
         );
         let error = verdict.unwrap_err();
         assert_eq!(
             error.diagnostic().code.as_str(),
             "REPAIR_XML_PART_UNREADABLE",
-            "裁決 `D-3`：具名拒絕，不是收攏碼"
+            "named rejection (rule D-3), not the catch-all code"
         );
         assert!(
             error.diagnostic().detail.as_deref().is_some_and(|d| d.contains("extra0.xml")),
-            "診斷須指名**哪一個 part**——那是呼叫端唯一能據以行動的訊號：{:?}",
+            "the diagnostic must name **which part** -- that is the only signal a caller can act on: {:?}",
             error.diagnostic().detail
         );
     }
 
-    /// **條件 2「相等」的鑑別性紅路徑**（第二輪 `A3`）。
+    /// **The discriminating red path for condition 2 ("equality") (case
+    /// `A3`).**
     ///
-    /// 先前那兩個 `a2` 測試在 `subset` 變異下**仍然綠**——不是因為守衛還在，
-    /// 而是因為**重建臂替它開火**，而測試不區分是誰報的錯。
+    /// The two earlier `a2` tests **still passed** under a `subset`
+    /// mutation — not because the guard was still there, but because
+    /// **the reconstruction arm fired instead**, and the test could not
+    /// tell which one reported the error.
     ///
-    /// 本測試構造一個 `subset` 與重建**都放行**、只有「相等」抓得到的情形：
-    /// 執行路徑只刪掉應刪集合的**真子集**，且輸出是正規序列化的（故重建相等成立）。
+    /// This test constructs a case where both `subset` and reconstruction
+    /// **pass**, and only "equality" catches it: the execution path
+    /// deletes only a **strict subset** of what should be deleted, and the
+    /// output is canonically serialized (so reconstruction equality
+    /// holds).
     #[test]
-    fn adr0074_a3r2_少刪且輸出正規時只有相等抓得到() {
+    fn a3r2_under_deletion_with_well_formed_output_only_caught_by_equality() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
 
-        // 誠實執行：三個候選全刪。
+        // Honest execution: all three candidates deleted.
         let honest =
             execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
         assert_eq!(honest.metric.after, 0);
 
-        // 偷懶執行：只刪一個，且輸出走同一條 serialize ⇒ 重建相等會成立。
+        // Lazy execution: only one deleted, and the output goes through the
+        // same serialize path, so reconstruction equality still holds.
         let (mut xot, document) = parse(&styles, &control()).unwrap();
         let victim = converted_named_style_candidates(&xot, document)
             .into_iter()
             .find(|(_, name)| name == "WW8Num1")
             .map(|(node, _)| node)
-            .expect("WW8Num1 必在候選內");
+            .expect("WW8Num1 must be among the candidates");
         xot.remove(victim).unwrap();
         let partial = serialize(&xot, document, &control()).unwrap();
 
@@ -7158,35 +7837,45 @@ mod tests {
         );
         assert!(
             verdict.is_err(),
-            "刪除集合是應刪集合的真子集——`subset` 與重建都放行，只有相等抓得到：{verdict:?}"
+            "the deleted set is a strict subset of what should be deleted -- both subset and reconstruction pass; only equality catches this: {verdict:?}"
         );
         let detail = verdict.unwrap_err().diagnostic().detail.clone().unwrap_or_default();
         assert!(
             detail.contains("missing="),
-            "錯誤必須指出**少刪了什麼**，而不是泛稱：{detail}"
+            "the error must name **what was left undeleted**, not just a generic message: {detail}"
         );
     }
 
-    /// **裁決 `E-7`**：`D-3` 的二分只在**語料被諮詢時**成立。
+    /// Rule `E-7`: the `D-3` dichotomy only holds **when the corpus is
+    /// actually consulted**.
     ///
-    /// 候選為空時本函式提前返回，永遠到不了 `D-3` 的拒絕迴圈——於是一份
-    /// 「零候選＋帶不可讀 part」的文件走 `REPAIR_METRIC_NOT_IMPROVED`
-    /// （無病灶，終止訊號），**不是** `REPAIR_XML_PART_UNREADABLE`（引擎違約）。
+    /// When there are zero candidates, this function returns early and
+    /// never reaches `D-3`'s rejection loop — so a document with "zero
+    /// candidates plus an unreadable part" takes the
+    /// `REPAIR_METRIC_NOT_IMPROVED` path (no issue found, a termination
+    /// signal), **not** `REPAIR_XML_PART_UNREADABLE` (an engine contract
+    /// violation).
     ///
-    /// **裁決以文從實**：方向上實作是對的——對一份不可能發生刪除的文件發拒絕，
-    /// 是零安全收益的純成本。ADR-0076 的 `D-3` 條文因此加上域限定。
-    /// 本測試釘住該行為，使日後的「修正」不會把它改成無條件拒絕。
+    /// This is intentional: rejecting a document where deletion could
+    /// never have happened anyway would be a pure cost with zero safety
+    /// benefit, so rule `D-3` is scoped accordingly. This test pins down
+    /// that behavior so a future "fix" doesn't turn it into an
+    /// unconditional rejection.
     ///
-    /// 實測後果：操作層的**實際**拒絕面是 9／3,211，不是 10——0.31% 是分類域的上界。
+    /// Measured effect: the operation layer's **actual** rejection rate is
+    /// 9/3,211, not 10 — 0.31% is the upper bound set by the
+    /// classification domain.
     #[test]
-    fn adr0076_e7_零候選時不可讀part不使文件被拒() {
+    fn e7_unreadable_part_with_zero_candidates_does_not_reject_document() {
         use crate::package_update::ExtraParts;
-        // `office:styles` 內**沒有**任何指紋樣式 ⇒ 候選為空。
+        // office:styles has no fingerprinted styles at all, so the
+        // candidate set is empty.
         let styles = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}"><office:styles><style:style style:name="MyOwnStyle" style:family="paragraph"/></office:styles></office:document-styles>"#
         ).into_bytes();
         let content = body("<text:p>x</text:p>");
-        // 一個宣告為 XML 卻讀不通的 part——若二分無條件成立，它會使整份被拒。
+        // A part declared as XML that cannot be read — if the binary split
+        // applied unconditionally, it would reject the whole document.
         let unreadable = ExtraParts {
             declared_xml: vec![("Basic/script-lb.xml".to_owned(),
                                 Ok(b"<!DOCTYPE library:library><library:library/>".to_vec()))],
@@ -7194,65 +7883,70 @@ mod tests {
         };
         let execution =
             execute_repair_operation(&content, &styles, &unreadable, &converted_op(), &control())
-                .expect("零候選時不得因不可讀 part 而拒絕整份文件");
-        assert_eq!(execution.metric.before, 0, "沒有候選");
+                .expect("with zero candidates, an unreadable part must not reject the whole document");
+        assert_eq!(execution.metric.before, 0, "no candidates");
         assert_eq!(
             execution.metric.after, 0,
-            "度量未改善 ⇒ 由 `G-2` 回 METRIC_NOT_IMPROVED，而非 UNREADABLE"
+            "the metric did not improve, so `G-2` reports METRIC_NOT_IMPROVED rather than UNREADABLE"
         );
     }
 
-    /// 反向控制：**有候選**時，同一個不可讀 part **必須**使整份拒絕。
+    /// Negative control: **when there are candidates**, the same unreadable
+    /// part **must** reject the whole document.
     ///
-    /// 沒有這一條，上面那條會被誤讀成「不可讀 part 一律無害」。
+    /// Without this, the previous test could be misread as "an unreadable
+    /// part is always harmless".
     ///
-    /// **fixture 路徑的現實性註記**（確認輪覆核者 a 的 `A3` 附帶查獲）：
-    /// 這兩條測試的 part 名寫成 `Basic/script-lb.xml`——那是 LibreOffice 的真實檔名，
-    /// 但**以該前綴命名的 entry 在 production 走不到這裡**：`inspect_package` 的
-    /// `validate_forbidden_part()` 對 `basic/`／`scripts/` 起首者回
-    /// `UNSUPPORTED_SCRIPT_PACKAGE`，遠早於 `D-3`。本測試直餵 `ExtraParts`，
-    /// 故不受該 gate 影響，**測的行為仍然是對的**；但讀者不應據此以為該路徑
-    /// 在端到端上可達。母體實測的 1 份真的走到 `D-3` 者，其巨集在
-    /// `Object N/Basic/` 底下——巢狀，未命中那個前綴判斷（`EXP-P7-034`／`-035`）。
+    /// **A note on the realism of the fixture path**: these two tests name
+    /// the part `Basic/script-lb.xml`, which is a real LibreOffice file
+    /// name, but **an entry with that prefix never reaches this code in
+    /// production**: `inspect_package`'s `validate_forbidden_part()` returns
+    /// `UNSUPPORTED_SCRIPT_PACKAGE` for anything under `basic/` or
+    /// `scripts/`, long before `D-3` runs. These tests feed `ExtraParts`
+    /// directly, so that gate does not apply and **the behaviour being
+    /// tested is still correct** — but the reader should not conclude the
+    /// path is reachable end to end. In real documents, macros that do reach
+    /// `D-3` live under nested paths such as `Object N/Basic/`, which the
+    /// prefix check does not match.
     #[test]
-    fn adr0076_e7_有候選時同一個part必須使文件被拒() {
+    fn e7_same_unreadable_part_with_candidates_must_reject_document() {
         use crate::package_update::ExtraParts;
-        let styles = converted_styles("");   // 三個指紋候選
+        let styles = converted_styles("");   // three fingerprinted candidates
         let content = body("<text:p>x</text:p>");
         let unreadable = ExtraParts {
             declared_xml: vec![("Basic/script-lb.xml".to_owned(),
                                 Ok(b"<!DOCTYPE library:library><library:library/>".to_vec()))],
             undeclared: Vec::new(),
         };
-        // **入口很重要**：`measure_repair_metric` 的度量是「候選數」，只讀
-        // `styles.xml`，**從不諮詢語料**——故它永不拒絕（實測回 `Ok(3)`）。
-        // 諮詢語料的是 `execute` 與後置條件。這使 `E-7` 的域限定比裁決所述更窄：
-        // 二分成立的路徑不只要「操作需要語料」，還要「**這一次呼叫**會用到它」。
+        // **The entry point matters**: `measure_repair_metric`'s metric is
+        // the candidate count, which only reads `styles.xml` and **never
+        // consults the corpus** — so it never rejects (it returns `Ok(3)`
+        // here). The corpus is consulted by `execute` and by the
+        // postcondition. That makes the domain of this rule narrower still:
+        // the binary split applies not merely when the operation needs the
+        // corpus, but when **this particular call** actually uses it.
         assert!(
             measure_repair_metric(&converted_op(), &content, &styles, &unreadable, &control())
                 .is_ok(),
-            "度量路徑不諮詢語料，故不受不可讀 part 影響——此斷言記錄該事實"
+            "the metric path does not consult the corpus, so an unreadable part does not affect it — this assertion records that fact"
         );
         let verdict =
             execute_repair_operation(&content, &styles, &unreadable, &converted_op(), &control());
-        let error = verdict.expect_err("有候選時，execute 必須因不可讀 part 而拒絕");
+        let error = verdict.expect_err("with candidates present, execute must reject because of the unreadable part");
         assert_eq!(error.diagnostic().code.as_str(), "REPAIR_XML_PART_UNREADABLE");
     }
 
-    /// **ADR-0075 的紅路徑，對三個操作各一。**
+    /// Failing paths for the document-family criterion: position,
+    /// cardinality, and the family list, each pinned separately.
     ///
-    /// 覆核者的 decoy 構造：spreadsheet 主體內巢狀一個 `office:text`。
-    /// 舊判準（descendants 內任何位置）全部放行；新判準（`office:body` 直接子節點）
-    /// 必須三個都拒。
-    /// **第三輪 `A1` 的紅路徑**：位置、基數、family 三條各自釘住。
-    ///
-    /// 入帳方逐形狀複驗的結果一併釘成測試——包含**兩個舊版其實已經拒**的形狀，
-    /// 因為覆核者宣稱它們放行；把它們釘住可防止未來的「修正」把它們放寬。
-    /// **ADR-0076 §4 第 2 條**：第四輪的四個構造，全部轉為拒絕。
-    ///
-    /// 兩位覆核者並行各自查得，入帳方逐形狀複驗成立。舊版對這四個**全部放行**。
+    /// An earlier version located the body with `descendants`, so a decoy
+    /// `office:text` nested inside a spreadsheet body — or under a foreign
+    /// wrapper — was accepted; the current criterion (direct children of
+    /// `office:body`) must reject every one of these. Two of the shapes
+    /// below were already rejected by the earlier version; they are pinned
+    /// anyway so that a future "fix" cannot loosen them.
     #[test]
-    fn adr0076_第四輪的四個構造皆拒() {
+    fn four_constructions_all_rejected() {
         fn wrap(root_open: &str, inner: &str, root_close: &str) -> Vec<u8> {
             format!(
                 r#"<?xml version="1.0" encoding="UTF-8"?>{root_open}{inner}{root_close}"#
@@ -7262,21 +7956,21 @@ mod tests {
             r#" xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}""#
         );
         let cases: Vec<(&str, Vec<u8>)> = vec![
-            ("外來 root wrapper",
+            ("foreign root wrapper",
              wrap(&format!("<wrapper{ns}>"), "<office:body><office:text/></office:body>", "</wrapper>")),
-            ("body 巢狀於外來包裝層",
+            ("body nested inside a foreign wrapper",
              wrap(&format!("<office:document-content{ns}>"),
                   "<wrapper><office:body><office:text/></office:body></wrapper>",
                   "</office:document-content>")),
-            ("chart + text 兩個 family 子節點",
+            ("chart + text: two family children",
              wrap(&format!("<office:document-content{ns}>"),
                   "<office:body><office:chart/><office:text/></office:body>",
                   "</office:document-content>")),
-            ("image family（前一版清單漏列）",
+            ("image family (missing from the earlier list)",
              wrap(&format!("<office:document-content{ns}>"),
                   "<office:body><office:image/></office:body>",
                   "</office:document-content>")),
-            ("database family（同上）",
+            ("database family (likewise)",
              wrap(&format!("<office:document-content{ns}>"),
                   "<office:body><office:database/></office:body>",
                   "</office:document-content>")),
@@ -7284,117 +7978,130 @@ mod tests {
         for (label, xml) in &cases {
             let (xot, document) = parse(xml, &control()).unwrap();
             let verdict = check_text_body(&xot, document);
-            assert!(verdict.is_err(), "{label}：必須拒絕");
+            assert!(verdict.is_err(), "{label}: must be rejected");
         }
-        // 反向控制：合法文件仍受理。
+        // Negative control: a legitimate document is still accepted.
         let ok = wrap(&format!("<office:document-content{ns}>"),
                       "<office:body><office:text/></office:body>",
                       "</office:document-content>");
         let (xot, document) = parse(&ok, &control()).unwrap();
-        assert!(check_text_body(&xot, document).is_ok(), "合法 text 文件不得被拒");
+        assert!(check_text_body(&xot, document).is_ok(), "a legitimate text document must not be rejected");
     }
 
-    /// **裁決 `G-2`／`G-4.3`：後置條件路徑上，語料短少一份的後果鏈。**
+    /// The consequence chain of a corpus that is one entry short, on the
+    /// postcondition path.
     ///
-    /// 這條測試是**分路徑遮蔽分析的紅證據**。確認輪覆核者 `B3` 描述的後果鏈
-    /// 一度被起草方以「被下游遮蔽、不可達」撤回；第九輪覆核者以**零行程式碼
-    /// 修改**重現了它，裁決 `G-2` 判**撤回應予撤回**。
-    ///
-    /// 機制：後置條件**自己再跑一次 selector**，而該路徑上
-    /// (i) control 是 `postcondition_control()` 產生的**全新**時鐘與旗標
-    ///     （外部取消在此構造上不可達，唯一可達的控制條件是它自己的 deadline）；
-    /// (ii) **集合比較先於重建臂的 `serialize`**，其間沒有任何 `control.check()`。
-    /// ⇒ 執行路徑有下游遮蔽，**後置條件路徑沒有**。
+    /// This is the failing-case evidence for the per-path masking analysis.
+    /// It was once argued that this chain is unreachable because a
+    /// downstream check masks it; that turned out to be true only on the
+    /// execution path. The postcondition **runs the selector again
+    /// itself**, and on that path (i) the control is a **fresh** clock and
+    /// flag created by `postcondition_control()` (an external cancellation
+    /// cannot reach this construction; the only reachable control condition
+    /// is its own deadline), and (ii) **the set comparison happens before
+    /// the rebuild arm's `serialize`**, with no `control.check()` in
+    /// between. So the execution path has downstream masking; **the
+    /// postcondition path does not**.
     #[test]
-    fn adr0076_g2_後置條件語料短少一份即具名失敗() {
+    fn g2_postcondition_names_failure_when_corpus_is_short_one_document() {
         use crate::package_update::ExtraParts;
         let styles = converted_styles("");
         let content = body(r#"<text:p text:style-name="WW8Num1">x</text:p>"#);
-        // `WW_TextBody` 的唯一引用在一個 undeclared extra part 裡。
+        // `WW_TextBody`'s only reference lives in an undeclared extra part.
         let full = ExtraParts {
             declared_xml: Vec::new(),
             undeclared: vec![br#"<?xml version="1.0"?><r n="WW_TextBody"/>"#.to_vec()],
         };
         let execution =
             execute_repair_operation(&content, &styles, &full, &converted_op(), &control())
-                .expect("完整語料下操作應成功");
-        // 以**同一份完整語料**驗後置條件：通過。
+                .expect("the operation should succeed with the full corpus");
+        // Verify the postcondition with **the same full corpus**: passes.
         verify_repair_postconditions(
             &converted_op(), &content, &styles, &full, &execution, &control(),
         )
-        .expect("同一份語料重算 ⇒ 相等 ⇒ 通過");
+        .expect("recomputing with the same corpus yields an equal set, so it passes");
 
-        // 以**短少那一份**的語料驗同一個輸出：具名失敗，且指出少刪了什麼。
+        // Verify the same output with a corpus **missing that one entry**:
+        // a named failure that says what was under-deleted.
         let short = ExtraParts::default();
         let error = verify_repair_postconditions(
             &converted_op(), &content, &styles, &short, &execution, &control(),
         )
-        .expect_err("語料短少一份 ⇒ 重算的應刪集合變大 ⇒ 相等破裂");
+        .expect_err("a corpus short by one entry enlarges the recomputed doomed set, so equality breaks");
         assert_eq!(error.diagnostic().code.as_str(), "REPAIR_POSTCONDITION_FAILED");
         let detail = error.diagnostic().detail.clone().unwrap_or_default();
         assert!(
             detail.contains("missing=") && detail.contains("WW_TextBody"),
-            "必須指出**少刪了什麼**，而不是泛稱：{detail}"
+            "must say **what was under-deleted**, not just that something was: {detail}"
         );
     }
 
-    /// **裁決 `G-4.2`：`X3` —— 被引為遮蔽事實者，必須自己有測試。**
+    /// **Anything cited as a masking fact must have its own test.**
     ///
-    /// 四個等價登錄的整套論證掛在「selector 回傳後的 `serialize(…, control)?`
-    /// 吃同一個 control」。第九輪覆核者實測：把那個 control 換成全新的，
-    /// **全部測試零轉紅**——起草方拿一個沒有任何機械守著的守衛，
-    /// 去論證另外四條臂不需要機械守著。
+    /// Several "this check is redundant" arguments hung on the claim that
+    /// the `serialize(…, control)?` call after the selector returns consumes
+    /// the same control and would catch anything missed upstream. Replacing
+    /// that control with a fresh one turned **no test red** — the guard
+    /// being cited to justify not guarding four other arms was itself
+    /// unguarded.
     ///
-    /// `serialize` 由**三個**修復操作共用，其中兩個 `production: true`，
-    /// 故爆炸半徑超出已撤下的那個操作。裁決判為**本輪須修的缺陷**，不是殘餘。
+    /// `serialize` is shared by **three** repair operations, two of them in
+    /// production, so the blast radius is wider than any single operation.
     #[test]
-    fn adr0076_g4_serialize與parse的control耦合各有紅路徑() {
+    fn g4_serialize_and_parse_control_coupling_each_have_a_red_path() {
         let doc = body("<text:p>x</text:p>");
         let cancelled = control();
         cancelled
             .cancellation_handle()
             .store(true, std::sync::atomic::Ordering::Release);
 
-        // `parse`：預先觸發的 control ⇒ 必得控制碼。
+        // `parse`: a control that has already fired must yield the control
+        // code.
         assert_eq!(
             parse(&doc, &cancelled).unwrap_err().diagnostic().code.as_str(),
             "CANCELLED",
-            "`parse` 必須諮詢傳入的 control——`D-3`／`D-4` 的控制條件全靠它流出"
+            "`parse` must consult the control passed in — every control condition on the `D-3`/`D-4` paths flows out through it"
         );
 
-        // `serialize`：同上。先以健康 control 取得一棵樹，再以已取消者序列化。
+        // `serialize`: likewise. Obtain a tree with a healthy control first,
+        // then serialize it with the cancelled one.
         let (xot, document) = parse(&doc, &control()).unwrap();
         assert_eq!(
             serialize(&xot, document, &cancelled).unwrap_err().diagnostic().code.as_str(),
             "CANCELLED",
-            "`serialize` 必須諮詢傳入的 control——執行路徑的遮蔽論證整條掛在這裡"
+            "`serialize` must consult the control passed in — the whole masking argument for the execution path hangs on this"
         );
     }
 
-    /// **裁決 `G-4.3`：`N4`／`S12` —— selector 對 `content.xml` 的兩條臂。**
+    /// The selector's two arms for `content.xml`.
     ///
-    /// `N4`：把 `parse(content_xml, control)?` 改成靜默略過，335 個測試零轉紅。
-    /// 它被吞掉的是**整個 `content.xml` 的語料**，不是一個 extra part。
-    /// 文件側的不可達繫於 `check_text_document_family` 留在
-    /// `measure_repair_metric_side` 內——**那是別處的一句話，本測試不倚賴它**，
-    /// 改以直呼 selector 使該臂必然可達。
+    /// Turning `parse(content_xml, control)?` into a silent skip did not
+    /// turn any existing test red — yet what gets swallowed there is **the
+    /// entire `content.xml` corpus**, not a single extra part. On the
+    /// production path this is unreachable only because
+    /// `check_text_document_family` runs earlier inside
+    /// `measure_repair_metric_side`; **this test does not rely on that**,
+    /// and instead calls the selector directly so the arm is always
+    /// reachable.
     ///
-    /// `S12`：把該處的 control 換成全新的，同樣零轉紅。
+    /// Likewise, replacing the control passed at that point with a fresh
+    /// one turned nothing red; the second half pins that too.
     #[test]
-    fn adr0076_g4_selector對content_xml的兩條臂() {
+    fn g4_selector_has_two_arms_for_content_xml() {
         use crate::package_update::ExtraParts;
         let styles_bytes = converted_styles("");
         let (styles_xot, styles_doc) = parse(&styles_bytes, &control()).unwrap();
 
-        // `N4`：`content.xml` 讀不通 ⇒ 具名失敗，**不得**靜默略過。
+        // An unreadable `content.xml` must be a named failure, **never** a
+        // silent skip.
         let error = unreferenced_converted_named_styles(
             &styles_xot, styles_doc,
             b"<!DOCTYPE r><r/>",
             &ExtraParts::default(), &control(),
-        ).expect_err("`content.xml` 讀不通必須具名失敗——它是語料的主體");
+        ).expect_err("an unreadable `content.xml` must be a named failure — it is the bulk of the corpus");
         assert_eq!(error.diagnostic().code.as_str(), "XML_DTD_FORBIDDEN");
 
-        // `S12`：該處必須諮詢**傳入的** control。
+        // That call site must consult the control **passed in**.
         let cancelled = control();
         cancelled
             .cancellation_handle()
@@ -7403,37 +8110,44 @@ mod tests {
             &styles_xot, styles_doc,
             &body("<text:p>x</text:p>"),
             &ExtraParts::default(), &cancelled,
-        ).expect_err("已取消時 selector 必須立刻停下");
+        ).expect_err("the selector must stop immediately once cancelled");
         assert_eq!(error.diagnostic().code.as_str(), "CANCELLED");
     }
 
-    /// **變異普查唯一的存活者**（`cargo-mutants` 27.1.0，2026-08-27）：
-    /// `needs_reference_corpus -> true`。
+    /// **The one surviving mutant from a mutation-testing sweep**:
+    /// `needs_reference_corpus -> true`.
     ///
-    /// delta 輪覆核者 a 以 `-> false` 證實生產路徑可被靜默斷開，該向已由
-    /// `adr0076_a2_生產路徑必須真的建語料` 釘住。**另一向沒有人測**：
-    /// 讓它對**每一個**操作都回 `true`，22 個變異裡它是唯一存活的。
+    /// A mutation to `-> false` (silently breaking the full-corpus path) is
+    /// already caught elsewhere. **The other direction was untested**:
+    /// making it return `true` for **every** operation was the one mutant,
+    /// out of 22, that survived.
     ///
-    /// 那不是安全問題（語料變大只會少刪），但它使這個旗標**存在的唯一理由失效**
-    /// ——函式自己的 doc 寫得很清楚：「此旗標存在是為了**不讓它們付這個代價**」。
-    /// 對 10,000 個 entry 的封裝，收集全部 entry 不是免費的。
-    /// **一個純粹為了省成本而存在的開關，卻沒有任何東西檢查它有在省。**
+    /// That is not a safety problem (a larger corpus can only delete less),
+    /// but it defeats **the only reason this flag exists** — the function's
+    /// own docs say plainly that the flag exists so that operations which
+    /// don't need it are not forced to pay this cost. For a package with
+    /// 10,000 entries, collecting every entry is not free.
+    /// **A switch that exists purely to save cost, with nothing checking
+    /// that it actually saves it, is a gap worth closing.**
     #[test]
-    fn adr0076_變異普查_needs_reference_corpus只對一個操作為真() {
+    fn needs_reference_corpus_is_true_for_exactly_one_operation() {
 
         assert!(
             RepairOperation::DeleteUnusedConvertedNamedStyles.needs_reference_corpus(),
-            "全封裝掃描域是 ADR-0074 §2.3 對這個操作課的"
+            "this operation is the one that needs the full-package scan domain"
         );
-        // **裁決 `G-4.3`：改由編譯器封閉。**
+        // **Closed by the compiler, not by an enumerated list.**
         //
-        // 初版列舉了四個**實例**，漏了 `ExperimentalDropUnusedParagraphStyles`
-        // 這個 variant；更要命的是那份列舉**不封閉**——新增一個 `RepairOperation`
-        // variant 不會讓任何東西轉紅，測試名這句全稱就靜默變假
-        // （第九輪覆核者的 `N9`：加一條 `matches!` 臂，全部測試零轉紅）。
+        // An earlier version of this test enumerated four **instances** and
+        // missed the `ExperimentalDropUnusedParagraphStyles` variant; worse,
+        // that enumeration was **not closed** — adding a new
+        // `RepairOperation` variant would not turn anything red, so the
+        // universal claim in the test's name would silently become false.
         //
-        // 下面的 `match` 是**窮盡**的：新增 variant 會使本檔編不過。
-        // 這是 `F-3` 要的那種閉合，而且用的是編譯器既有的窮盡性檢查，**不是新機制**。
+        // The `match` below is **exhaustive**: adding a variant without
+        // handling it here fails to compile. That is the kind of closure
+        // this test needs, and it is achieved with the compiler's existing
+        // exhaustiveness check, not a new mechanism.
         for family in [StyleFamily::Paragraph, StyleFamily::Text] {
             for other in [
                 RepairOperation::DeleteUnusedAutomaticStyles { style_family: family },
@@ -7442,13 +8156,15 @@ mod tests {
             ] {
                 assert!(
                     !other.needs_reference_corpus(),
-                    "{other:?} 只看 `content.xml`——讓它建全封裝語料是白付 O(N) 的代價，\
-                     而這個旗標存在的唯一理由就是不讓它付"
+                    "{other:?} only reads content.xml -- building the full-package corpus for it \
+                     would be a wasted O(N) cost, and avoiding exactly that cost is the only \
+                     reason this flag exists"
                 );
             }
         }
-        // **窮盡性閘門**：新增 variant 時本 `match` 編不過，強制回來看這條測試。
-        fn 每個variant都已被上面涵蓋(op: &RepairOperation) {
+        // **Exhaustiveness gate**: adding a variant makes this `match` fail
+        // to compile, forcing a look back at this test.
+        fn assert_every_variant_is_covered_above(op: &RepairOperation) {
             match op {
                 RepairOperation::DeleteUnusedAutomaticStyles { .. }
                 | RepairOperation::ConvergeDuplicateAutomaticStyles { .. }
@@ -7457,25 +8173,29 @@ mod tests {
                 | RepairOperation::DeleteUnusedConvertedNamedStyles => {}
             }
         }
-        每個variant都已被上面涵蓋(&RepairOperation::DeleteUnusedConvertedNamedStyles);
+        assert_every_variant_is_covered_above(&RepairOperation::DeleteUnusedConvertedNamedStyles);
     }
 
-    /// **delta 輪覆核者 b 的 `A1` 的紅路徑**：carve-out 的 `styles.xml` 半邊。
+    /// Failing path for the `styles.xml` half of the carve-out.
     ///
-    /// §2.1.1 的碑文宣稱 `content.xml`／`styles.xml` 之所以可以被收集層無條件剔除，
-    /// 是因為「它們的 token **本來就在**語料裡」。覆核者實測：把 selector 開頭
-    /// 併入 `styles.xml` 的那一行整個拿掉，**全工作區 484 個測試零轉紅**，
-    /// 而一個只被 `styles.xml` 內部引用的候選會被**實際誤刪**。
-    /// 對照組（拿掉 `content.xml` 那一半）轉紅三條——**兩半的覆蓋是 3 : 0**。
+    /// The collection layer unconditionally excludes `content.xml` and
+    /// `styles.xml` from the extra-parts corpus on the grounds that their
+    /// tokens are **already in** the corpus via the selector's own reads.
+    /// Removing the line that merges `styles.xml` into the selector's corpus
+    /// turned no existing test red, yet a candidate referenced only from
+    /// inside `styles.xml` would then be **wrongly deleted**. The
+    /// `content.xml` half already had three tests guarding it; this half had
+    /// none.
     ///
-    /// 這與確認輪 `A2` 同型：承重二分的一半沒有任何機械會告訴你有洞。
-    /// §4 1(b1) 明文要求為「`content.xml`／`styles.xml` 走另一條路這件事」備紅路徑，
-    /// 而既有那條測試斷言的只是**排除確實發生**，不是**另一條路確實存在**。
+    /// The existing exclusion test only asserted that the exclusion
+    /// **happens**, not that the other path **actually exists** — this test
+    /// pins the latter.
     #[test]
-    fn adr0076_a1_styles內部引用的候選不得被刪() {
+    fn a1_candidate_referenced_within_styles_must_not_be_deleted() {
         use crate::package_update::ExtraParts;
-        // `MyOwnStyle` 以 `style:list-style-name` 指向候選 `WW8Num2`；
-        // `content.xml` 與 extra part 都不提它。唯一的引用在 `styles.xml` 內部。
+        // `MyOwnStyle` points at candidate `WW8Num2` via
+        // `style:list-style-name`; neither `content.xml` nor any extra part
+        // mentions it. The only reference is inside `styles.xml`.
         let styles = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}"><office:styles><style:style style:name="WW8Num1" style:family="paragraph"/><text:list-style style:name="WW8Num2"/><style:style style:name="MyOwnStyle" style:family="paragraph" style:list-style-name="WW8Num2"/></office:styles></office:document-styles>"#
         ).into_bytes();
@@ -7483,84 +8203,96 @@ mod tests {
         let execution = execute_repair_operation(
             &content, &styles, &ExtraParts::default(), &converted_op(), &control(),
         )
-        .expect("合法來源不得使操作失敗");
-        assert_eq!(execution.metric.before, 2, "候選為 WW8Num1 與 WW8Num2");
+        .expect("a legitimate source must not fail the operation");
+        assert_eq!(execution.metric.before, 2, "the candidates are WW8Num1 and WW8Num2");
         assert_eq!(
             execution.metric.after, 1,
-            "`WW8Num2` 的唯一引用在 `styles.xml` 內部——它必須存活。\
-             若這裡變成 0，表示 selector 沒有把 `styles.xml` 併入語料，\
-             而收集層對它的無條件剔除就失去了契約理由"
+            "`WW8Num2`'s only reference is inside `styles.xml` — it must survive. \
+             If this becomes 0, the selector did not merge `styles.xml` into the corpus, \
+             and the collection layer's unconditional exclusion of it loses its justification"
         );
         let rewritten = &execution.rewritten[0].1;
         let text = std::str::from_utf8(rewritten).unwrap();
-        assert!(text.contains("WW8Num2"), "被引用的候選必須留在輸出裡");
-        assert!(!text.contains("WW8Num1"), "零引用的候選仍須被刪——否則本測試恆真");
+        assert!(text.contains("WW8Num2"), "the referenced candidate must remain in the output");
+        assert!(!text.contains("WW8Num1"), "the zero-reference candidate must still be deleted — otherwise this test is vacuous");
     }
 
-    /// **`F-1` (b1)：二分結構——一條綠路徑，兩條紅路徑，沒有第三個去向。**
+    /// **The binary split for declared-XML entries: one passing path, two
+    /// failing paths, and no third outcome.**
     ///
-    /// 綠：宣告為 XML 且讀得通者，其 attribute token **確實進語料**並阻止刪除。
-    /// 紅一：payload 根本沒拿到（`ReadFailed`）。紅二：parse 臂拒絕。
-    /// **沒有靜默略過臂**——這一句才是 `D-3` 的安全性質，原因分類法從未承載它。
+    /// Passing: an entry declared as XML that parses has its attribute
+    /// tokens **actually enter the corpus** and prevent a deletion.
+    /// Failure one: the payload could not be obtained at all
+    /// (`ReadFailed`). Failure two: the parse arm rejects it.
+    /// **There is no silent-skip arm** — that sentence is the actual safety
+    /// property of `D-3`; a taxonomy of failure reasons never carried it.
     #[test]
-    fn adr0076_f1_b1_二分只有三個去向() {
+    fn f1_b1_binary_split_has_only_three_outcomes() {
         use crate::package_update::{ExtraParts, UnreadableReason};
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
 
-        // 綠：讀得通 ⇒ token 進語料 ⇒ 被它引用的候選活下來。
+        // Passing: it parses, so its tokens enter the corpus, so the
+        // candidate it references survives.
         let readable = br#"<?xml version="1.0"?><r n="WW8Num1"/>"#.to_vec();
         let execution = execute_repair_operation(
             &content, &styles,
             &ExtraParts { declared_xml: vec![("extra0.xml".to_owned(), Ok(readable))],
                           undeclared: Vec::new() },
             &converted_op(), &control(),
-        ).expect("讀得通的宣告 part 不得使操作失敗");
+        ).expect("a declared part that parses must not fail the operation");
         assert_eq!(execution.metric.before, 3);
-        assert_eq!(execution.metric.after, 1, "被其他 part 引用者必須活下來");
+        assert_eq!(execution.metric.after, 1, "a style referenced from another part must survive");
 
-        // 紅一：payload 臂。
+        // Failure one: the payload arm.
         let error = execute_repair_operation(
             &content, &styles,
             &ExtraParts { declared_xml: vec![("extra0.xml".to_owned(),
                                               Err(UnreadableReason::ReadFailed))],
                           undeclared: Vec::new() },
             &converted_op(), &control(),
-        ).expect_err("payload 拿不到 ⇒ 具名失敗，不得靜默略過");
+        ).expect_err("an unobtainable payload must be a named failure, not a silent skip");
         assert_eq!(error.diagnostic().code.as_str(), "REPAIR_XML_PART_UNREADABLE");
 
-        // 紅二：parse 臂。
+        // Failure two: the parse arm.
         let error = execute_repair_operation(
             &content, &styles,
             &ExtraParts { declared_xml: vec![("extra0.xml".to_owned(),
                                               Ok(b"<r name=\"WW8Num1\"".to_vec()))],
                           undeclared: Vec::new() },
             &converted_op(), &control(),
-        ).expect_err("parse 不通 ⇒ 具名失敗");
+        ).expect_err("a parse failure must be a named failure");
         assert_eq!(error.diagnostic().code.as_str(), "REPAIR_XML_PART_UNREADABLE");
     }
 
-    /// **`F-1` (b2)：verbatim 承載，逐碼一列。**
+    /// Underlying parse-failure codes are carried verbatim into `detail`,
+    /// one row per code.
     ///
-    /// 表列的是**資訊性引用**——`ADR-0055` §2.1 的 XML 格式群九碼——現行在本路徑
-    /// 可達的成員，每列一條紅構造，斷言公開碼與 `detail` 內的**底層碼逐字**。
+    /// The table below lists the underlying XML-format codes currently
+    /// reachable on this path, purely for reference. Each row is a
+    /// constructed failing case that asserts both the public code and that
+    /// `detail` carries the underlying code verbatim.
     ///
-    /// **本測試釘的是「現行可達集合逐碼 verbatim」，不是「此外無其他原因」。**
-    /// 後者是 `F-1` 撤回的宣稱：那份清單的成員由 `xml.rs` 擁有，不相干的工作即可
-    /// 增員，而任何對本處的有界檢查都不會因此變紅——它是鏡像不是封閉物件，
-    /// 六次不全皆源於此。故本表對未來新增的碼不涵蓋，且那**不構成失敗**：
-    /// wrapper 對任何流出的碼一律照登，是結構性質。
+    /// **What this test pins down is "the currently reachable set is
+    /// carried verbatim", not "these are the only possible underlying
+    /// causes".** The set of possible causes is owned by the XML layer and
+    /// can grow from unrelated work without making any bounded check here
+    /// fail, so this table does not try to be exhaustive, and a future new
+    /// code is not a failure of this contract: the wrapper carries verbatim
+    /// whatever code comes out, which is a structural property, not a fixed
+    /// enumeration.
     ///
-    /// `XML_LIMIT_*` **刻意不在本表**——依 `F-2` 它們直通，不落本碼；見 (b3)。
+    /// `XML_LIMIT_*` is **deliberately not in this table** -- those pass
+    /// through unchanged instead of being relabeled; see the next test.
     #[test]
-    fn adr0076_f1_b2_底層碼逐字進detail() {
+    fn f1_b2_underlying_code_goes_verbatim_into_detail() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
         let deep_ok = br#"<?xml version="1.0"?><r/>"#.to_vec();
         let _ = deep_ok;
         let cases: Vec<(&str, &str, Vec<u8>)> = vec![
-            ("raw bytes 非 UTF-8", "XML_ENCODING_UNSUPPORTED", vec![0xFFu8, 0xFE, 0x3C, 0x00]),
-            ("declaration 非 UTF-8", "XML_ENCODING_UNSUPPORTED",
+            ("raw bytes not UTF-8", "XML_ENCODING_UNSUPPORTED", vec![0xFFu8, 0xFE, 0x3C, 0x00]),
+            ("declaration not UTF-8", "XML_ENCODING_UNSUPPORTED",
              br#"<?xml version="1.0" encoding="ISO-8859-1"?><r/>"#.to_vec()),
             ("DTD", "XML_DTD_FORBIDDEN", br#"<!DOCTYPE r><r/>"#.to_vec()),
             ("XInclude", "XML_EXTERNAL_INPUT_FORBIDDEN",
@@ -7568,41 +8300,43 @@ mod tests {
             ("general entity", "XML_EXTERNAL_INPUT_FORBIDDEN",
              br#"<?xml version="1.0"?><r>&foo;</r>"#.to_vec()),
             ("malformed", "XML_MALFORMED", br#"<r name="WW8Num1""#.to_vec()),
-            ("非法 QName", "XML_ILLEGAL_QNAME", br#"<?xml version="1.0"?><a:b:c/>"#.to_vec()),
-            ("非法字元", "XML_ILLEGAL_CHARACTER", b"<?xml version=\"1.0\"?><r>\x01</r>".to_vec()),
-            ("未繫結前綴", "XML_UNBOUND_PREFIX", br#"<?xml version="1.0"?><p:r/>"#.to_vec()),
-            ("重複展開屬性", "XML_DUPLICATE_EXPANDED_ATTRIBUTE",
+            ("illegal QName", "XML_ILLEGAL_QNAME", br#"<?xml version="1.0"?><a:b:c/>"#.to_vec()),
+            ("illegal character", "XML_ILLEGAL_CHARACTER", b"<?xml version=\"1.0\"?><r>\x01</r>".to_vec()),
+            ("unbound prefix", "XML_UNBOUND_PREFIX", br#"<?xml version="1.0"?><p:r/>"#.to_vec()),
+            ("duplicate expanded attribute", "XML_DUPLICATE_EXPANDED_ATTRIBUTE",
              br#"<?xml version="1.0"?><r xmlns:a="u" xmlns:b="u" a:x="1" b:x="2"/>"#.to_vec()),
-            // **空檔案**即可達——tree parse 段不是理論上的縫。
-            ("空 part", "XML_TREE_PARSE_FAILED", Vec::new()),
-            ("兩個根元素", "XML_TREE_PARSE_FAILED", br#"<?xml version="1.0"?><a/><b/>"#.to_vec()),
+            // **An empty file** is reachable too -- the tree-parse stage is not just a theoretical gap.
+            ("empty part", "XML_TREE_PARSE_FAILED", Vec::new()),
+            ("two root elements", "XML_TREE_PARSE_FAILED", br#"<?xml version="1.0"?><a/><b/>"#.to_vec()),
         ];
         let distinct: BTreeSet<&str> = cases.iter().map(|(_, code, _)| *code).collect();
-        // **本斷言只約束表自己的基數**（確認輪覆核者 a 的 `B5`）——它**不**保證
-        // 「表與 `ADR-0055` §2.1 的九碼相等」，也**不**保證「可達集合恰為九個」。
-        // 換掉一列而基數不變不會轉紅。後者本來就不是宣稱（`F-1` 已撤回）。
+        // **This assertion only constrains the table's own row count** -- it
+        // does NOT guarantee "the table matches some external reference list
+        // of nine codes", nor "the reachable set is exactly nine codes".
+        // Swapping one row for another without changing the count would not
+        // fail this test; that stronger claim was never actually made.
         assert_eq!(
             distinct.len(),
             9,
-            "表自身的基數須為九——與資訊性引用的九碼**逐一相等**由人讀維持，不由本斷言保證：{distinct:?}"
+            "the table's own row count must be nine -- exact equality with the reference list of nine codes is maintained by human review, not guaranteed by this assertion: {distinct:?}"
         );
 
         for (label, expected, bytes) in cases {
             let verdict = execute_repair_operation(
                 &content, &styles, &extra_with(vec![bytes]), &converted_op(), &control());
-            let error = verdict.expect_err(&format!("{label}：必須具名失敗"));
+            let error = verdict.expect_err(&format!("{label}: must fail by name"));
             assert_eq!(
                 error.diagnostic().code.as_str(), "REPAIR_XML_PART_UNREADABLE",
-                "{label}：文件側拒絕的公開碼"
+                "{label}: the public code for a document-side rejection"
             );
             let detail = error.diagnostic().detail.clone().unwrap_or_default();
             assert!(detail.contains(expected),
-                    "{label}：`detail` 須逐字帶底層碼 {expected}，實得 {detail:?}");
+                    "{label}: `detail` must carry the underlying code {expected} verbatim, got {detail:?}");
             assert!(detail.contains("extra0.xml"),
-                    "{label}：`detail` 須指名是哪一個 part，實得 {detail:?}");
+                    "{label}: `detail` must name which part it is, got {detail:?}");
         }
 
-        // payload 臂也承載原因識別子與 part 名。
+        // The payload arm also carries the reason identifier and the part name.
         let error = execute_repair_operation(
             &content, &styles,
             &crate::package_update::ExtraParts {
@@ -7610,30 +8344,35 @@ mod tests {
                                     Err(crate::package_update::UnreadableReason::ReadFailed))],
                 undeclared: Vec::new() },
             &converted_op(), &control(),
-        ).expect_err("payload 臂");
+        ).expect_err("payload arm");
         let detail = error.diagnostic().detail.clone().unwrap_or_default();
         assert!(detail.contains("ReadFailed") && detail.contains("Basic/lib.xml"), "{detail:?}");
     }
 
-    /// **確認輪 `B3` 的紅路徑**：`D-4` 的無宣稱臂也不得吞掉資源／控制類。
+    /// The best-effort arm for undeclared entries must not swallow resource
+    /// or control conditions either.
     ///
-    /// 它略過的是**文件側**讀不通；預算耗盡不是文件的性質。舊版 `if let Ok`
-    /// 兩者一起吞，於是語料靜默短少一份，最後由後置條件以引擎違約的碼浮出。
+    /// What it is allowed to skip is a **document-side** read failure;
+    /// running out of the time/resource budget is not a property of the
+    /// document. An earlier version's `if let Ok` swallowed both together,
+    /// so the reference corpus silently came up one entry short, and the
+    /// failure only surfaced later as a postcondition violation that looked
+    /// like an engine bug.
     #[test]
-    fn adr0076_b3_無宣稱臂不得吞掉資源與控制類() {
+    fn b3_no_claim_arm_must_not_swallow_resource_and_control_errors() {
         use crate::package_update::ExtraParts;
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
-        // 文件側讀不通 ⇒ 照 `D-4` 略過，不發診斷、不使操作失敗。
+        // A document-side read failure is skipped without raising a diagnostic or failing the operation.
         let execution = execute_repair_operation(
             &content, &styles,
             &ExtraParts { declared_xml: Vec::new(),
                           undeclared: vec![b"<r name=\"WW8Num1\"".to_vec()] },
             &converted_op(), &control(),
-        ).expect("未宣告為 XML 者讀不通不得使整份拒絕");
-        assert_eq!(execution.metric.after, 0, "該 part 的 token 不進語料（無宣稱臂）");
+        ).expect("an undeclared entry that cannot be read must not reject the whole document");
+        assert_eq!(execution.metric.after, 0, "that part's tokens do not join the corpus (best-effort arm)");
 
-        // 資源上限 ⇒ **直通**，不得被無宣稱臂吞掉。
+        // A resource limit must **pass through unchanged**, not be swallowed by the best-effort arm.
         let deep = {
             let mut s = String::from(r#"<?xml version="1.0"?>"#);
             for _ in 0..300 { s.push_str("<a>"); }
@@ -7644,44 +8383,60 @@ mod tests {
             &content, &styles,
             &ExtraParts { declared_xml: Vec::new(), undeclared: vec![deep] },
             &converted_op(), &control(),
-        ).expect("超出深度上限的**未宣告** part 是文件性質 ⇒ 照 `D-4` 略過，不得使整份失敗");
-        assert_eq!(execution.metric.after, 0, "該 part 的 token 不進語料");
+        ).expect("an **undeclared** part that exceeds the depth limit is a document-side property and must be skipped, not fail the whole operation");
+        assert_eq!(execution.metric.after, 0, "that part's tokens do not join the corpus");
 
-        // **直餵抽出的處置函式**——端到端構造需要「預算在這一臂的 parse 途中到期」，
-        // 那是時間相依的（`F-5` 2）。起草方一度以「預先取消的 control」寫端到端斷言，
-        // 而那個構造在更早的 `parse(content_xml)` 就失敗了，**驗到的是代理不是宣稱**。
+        // **Exercising the extracted handler function directly** -- an
+        // end-to-end construction would need the budget to expire partway
+        // through parsing *this specific arm*, which is timing-dependent
+        // and not something a deterministic test should rely on. An
+        // earlier attempt used a pre-cancelled control for an end-to-end
+        // assertion, but that construction actually failed earlier, inside
+        // `parse(content_xml)` -- it was testing a proxy, not the actual
+        // claim.
         let healthy = control();
         assert!(
             undeclared_part_failure(PackageError::code("XML_MALFORMED"), &healthy).is_ok(),
-            "文件側失敗＋預算健在 ⇒ 略過，本臂不承載宣稱"
+            "a document-side failure with a healthy budget is skipped; this arm makes no completeness claim"
         );
-        // `XML_LIMIT_*` **刻意不直通**（delta 輪覆核者 a 的 `B1`）：巢狀深度是文件的性質，
-        // 而 `D-4` 的條文對文件側失敗寫的是「讀不通即略過」。
+        // `XML_LIMIT_*` is **deliberately not passed through**: nesting
+        // depth is a property of the document, and the rule for
+        // document-side failures here is "unreadable means skip it".
         assert!(
             undeclared_part_failure(PackageError::code("XML_LIMIT_DEPTH"), &healthy).is_ok(),
-            "資源**上限**是文件性質，本臂照 `D-4` 略過——只有控制類才直通"
+            "a resource **limit** is a document-side property, so this arm skips it -- only control conditions pass through unchanged"
         );
-        // **裁決 `G-1.3` 課的兩列**：控制類碼 ＋ **健康**的 control ⇒ 必須直通。
+        // A control-class code together with a **healthy** control must
+        // pass through unchanged.
         //
-        // 這正是 §4 判準 1(b3) 對姊妹函式 `declared_xml_parse_failure` 已有、
-        // 對本函式**漏做**的那兩列。變異普查的 `U01`（把第一臂關掉）在既有 335 個
-        // 測試下全綠；這兩行使它必然轉紅，同時一併殺掉 `U04`
-        // （把直通類縮成只剩 `Cancelled`——`DEADLINE_EXCEEDED` 那一列擋掉它）。
+        // The sibling function that handles declared-XML parse failures
+        // already had this coverage; this function was missing it. Without
+        // these two assertions, disabling this arm entirely, or narrowing
+        // the pass-through set to only `Cancelled` (excluding
+        // `DEADLINE_EXCEEDED`), would not be caught by the existing test
+        // suite.
         //
-        // **為什麼不是等價變異**（裁決 `G-1.1`）：登錄簿的域是本 ADR **自課的
-        // 驗收形式**（直餵抽出函式、決定性紅路徑），不是生產路徑可達性。
-        // 一個能被自課形式內的廉價測試殺掉的變異，是**缺一條測試**，不是等價變異。
+        // **This is a genuine coverage gap, not an equivalent mutant**: the
+        // scope being checked here is this module's own acceptance form
+        // (exercising the extracted function directly, with a
+        // deterministic failing construction), not reachability from a
+        // production code path. A change that a cheap test within that
+        // scope can catch is a missing test, not a change with no
+        // observable effect.
         for code in ["CANCELLED", "DEADLINE_EXCEEDED"] {
             assert_eq!(
                 undeclared_part_failure(PackageError::code(code), &healthy)
                     .unwrap_err().diagnostic().code.as_str(),
                 code,
-                "控制類碼必須原樣直通，與當下 control 是否健康無關"
+                "a control-class code must pass through unchanged, regardless of whether the current control is healthy"
             );
         }
 
-        // **與碼名無關的那一半**：謂詞認不出的碼（此處以文件側碼代表），
-        // 若預算其實已耗盡，仍須直通而非靜默略過。
+        // **The half of this rule that does not depend on the code's
+        // name**: even a code the classifier does not recognize
+        // (represented here by a document-side code) must still pass
+        // through if the budget has actually run out, rather than being
+        // silently skipped.
         let cancelled = control();
         cancelled
             .cancellation_handle()
@@ -7690,23 +8445,27 @@ mod tests {
             undeclared_part_failure(PackageError::code("XML_MALFORMED"), &cancelled)
                 .unwrap_err().diagnostic().code.as_str(),
             "CANCELLED",
-            "預算耗盡時不得靜默略過——這一條與碼名無關，故不受命名慣例漂移影響"
+            "must not be silently skipped when the budget has run out -- this does not depend on the code's name, so it is not affected by naming drift"
         );
     }
 
-    /// **`F-1` (b3)：資源與控制類不入文件側拒絕域（裁決 `F-2` 的 α）。**
+    /// Resource and control conditions are not part of the document-side
+    /// rejection domain.
     ///
-    /// 舊版把 `parse()` 流出的**每一個**錯誤一律改標，於是同一個文件性質
-    /// （深巢狀）依所在 part 得 exit 4 或 5——`ADR-0055` §3.2.1 稱這種不一致
-    /// 「任何讀者都無法辯護」，而它在此原樣重現；控制類更被改標成一句假話
-    /// （「the parser rejected it」），且 `CANCELLED` 的 `retryable: true` 被翻成 `false`。
+    /// An earlier version relabeled **every** error coming out of
+    /// `parse()`, so the same document-side condition (deep nesting) would
+    /// get a different exit code depending on which part it occurred in --
+    /// an inconsistency with no defensible reading. Control conditions
+    /// fared even worse: they were relabeled with the false statement "the
+    /// parser rejected it", and `CANCELLED`'s `retryable: true` got turned
+    /// into `false`.
     #[test]
-    fn adr0076_f1_b3_資源與控制類直通() {
+    fn f1_b3_resource_and_control_errors_pass_through() {
         use crate::package_update::{ExtraParts, UnreadableReason};
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
 
-        // 1. 深度上限：端到端，決定性構造。
+        // 1. Depth limit: end-to-end, deterministic construction.
         let deep = {
             let mut s = String::from(r#"<?xml version="1.0"?>"#);
             for _ in 0..300 { s.push_str("<a>"); }
@@ -7715,93 +8474,109 @@ mod tests {
         };
         let error = execute_repair_operation(
             &content, &styles, &extra_with(vec![deep]), &converted_op(), &control())
-            .expect_err("超出深度上限必須失敗");
+            .expect_err("exceeding the depth limit must fail");
         assert_eq!(error.diagnostic().code.as_str(), "XML_LIMIT_DEPTH",
-                   "資源條件必須直通，不得改標為操作面的碼");
+                   "a resource condition must pass through unchanged, not be relabeled as an operation-facing code");
         assert_eq!(error.diagnostic().part.as_deref(), Some("extra0.xml"),
-                   "`enforce_limit()` 寫死 content.xml；直通時必須補上真正的 part");
+                   "`enforce_limit()` hardcodes content.xml; when passing the error through, the real part name must still be filled in");
 
-        // 2. 單 entry 上限：payload 臂，與 `content.xml` 走 `read_part()` 時同碼。
+        // 2. Single-entry size limit: the payload arm, same code as when content.xml goes through read_part().
         let error = execute_repair_operation(
             &content, &styles,
             &ExtraParts { declared_xml: vec![("Big.xml".to_owned(),
                 Err(UnreadableReason::ResourceLimit { actual: 9, allowed: 8 }))],
                 undeclared: Vec::new() },
             &converted_op(), &control(),
-        ).expect_err("超出單 entry 上限必須失敗");
+        ).expect_err("exceeding the single-entry limit must fail");
         assert_eq!(error.diagnostic().code.as_str(), "LIMIT_ENTRY_SIZE_EXCEEDED");
         assert_eq!(error.diagnostic().part.as_deref(), Some("Big.xml"));
         assert_eq!(error.diagnostic().actual, Some(9));
         assert_eq!(error.diagnostic().allowed, Some(8));
-        // `limit` 欄位名會序列化進協定輸出（delta 輪覆核者 b 的 `B6`：改掉它零轉紅）。
-        // 與 `inspect.rs` 的既有慣例一致：宣告大小用 `entryUncompressedBytes`、
-        // 串流實際量用 `entryActualUncompressedBytes`。
+        // The `limit` field name is serialized into the protocol output, so
+        // it must match the existing convention used elsewhere: the
+        // declared size uses `entryUncompressedBytes`, while the actual
+        // streamed amount uses `entryActualUncompressedBytes`.
         assert_eq!(
             error.diagnostic().limit.as_deref(),
             Some("entryUncompressedBytes")
         );
 
-        // 3／4. deadline 與取消：直餵抽出的重映函式。
+        // 3/4. Deadline and cancellation: exercising the extracted
+        // remapping function directly.
         //
-        // **為什麼不是端到端**：要讓 deadline 在**單一 part 的 parse 途中**到期
-        // 才會走到被改標的那次 check（迴圈頂端那次一直是直通的），
-        // 而那需要時間相依構造——永久測試不收 flake。裁決 `F-5` 2 登錄此事。
+        // **Why not end-to-end**: reaching the specific check that used to
+        // get relabeled requires the deadline to expire partway through
+        // parsing a *single part* (the check at the top of the loop always
+        // passed through unchanged), which needs a timing-dependent
+        // construction -- not something a permanent test suite should rely
+        // on to avoid flakiness.
         for code in ["DEADLINE_EXCEEDED", "CANCELLED"] {
             let passed = declared_xml_parse_failure(
                 "Big.xml", PackageError::new(Diagnostic::error(code)));
             assert_eq!(passed.diagnostic().code.as_str(), code,
-                       "控制類必須原樣放行——蓋掉它等於告訴呼叫端「文件讀不了」");
-            // `part` 是 **core 層**的性質。協定面對控制類**不附 diagnostic**
-            // （`ADR-0055` §3.5），故本斷言不是協定面的宣稱。
+                       "a control-class code must be let through unchanged -- overwriting it would tell the caller \"the document could not be read\", which is false");
+            // `part` is a property of the **core layer**. The protocol
+            // layer does not attach a diagnostic to control-class
+            // conditions, so this assertion is not a claim about the
+            // protocol layer.
             assert_eq!(passed.diagnostic().part.as_deref(), Some("Big.xml"));
         }
 
-        // 反向控制：格式類**仍然**改標，否則上面四條會被一個無條件直通滿足。
+        // Negative control: a format-class error is **still** relabeled,
+        // otherwise all four cases above could be satisfied by an
+        // unconditional pass-through.
         let relabelled = declared_xml_parse_failure(
             "Big.xml", PackageError::new(Diagnostic::error("XML_MALFORMED")));
         assert_eq!(relabelled.diagnostic().code.as_str(), "REPAIR_XML_PART_UNREADABLE");
     }
 
-    /// **裁決 `D-3` vs `D-4`**：同一段格式錯誤的 bytes，處置由**manifest 怎麼宣告它**
-    /// 決定——這是整個契約的樞紐。
+    /// The same malformed bytes are handled differently depending on
+    /// **how the manifest declares that entry** — that declaration is the
+    /// pivot the whole contract turns on.
     ///
-    /// ADR-0076 初版把「格式錯誤的 UTF-8 part 一律忽略」寫成 fail-open 界限。
-    /// 裁決指出那個域**過窄**（第五輪 b-`A3`）：宣告為 XML 者忽略即誤刪。
+    /// An earlier version of this rule ignored every malformed-UTF-8 part
+    /// unconditionally (a fail-open boundary). That domain turned out to be
+    /// **too wide**: ignoring an entry the manifest declares as XML can
+    /// wrongly delete a style that entry references.
     #[test]
-    fn adr0076_同一段bytes的處置由manifest宣告決定() {
+    fn disposition_of_identical_bytes_is_decided_by_manifest_declaration() {
         use crate::package_update::ExtraParts;
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
-        let malformed = b"<root name=\"WW8Num1\"".to_vec(); // 未閉合
+        let malformed = b"<root name=\"WW8Num1\"".to_vec(); // unclosed
 
-        // `D-3`：manifest 說它是 XML ⇒ 讀不通 ⇒ **整個操作具名拒絕**。
+        // Declared as XML by the manifest ⇒ unreadable ⇒ **the whole
+        // operation is refused with a named code**.
         let declared = ExtraParts {
             declared_xml: vec![("extra0.xml".to_owned(), Ok(malformed.clone()))],
             undeclared: Vec::new(),
         };
         let verdict =
             execute_repair_operation(&content, &styles, &declared, &converted_op(), &control());
-        let error = verdict.expect_err("宣告為 XML 而讀不通 ⇒ 必須拒絕");
+        let error = verdict.expect_err("declared as XML and unreadable => must be refused");
         assert_eq!(error.diagnostic().code.as_str(), "REPAIR_XML_PART_UNREADABLE");
 
-        // `D-4`：manifest 沒說它是 XML ⇒ 略過，**不使整份拒絕**，且不承載宣稱。
+        // Not declared as XML by the manifest ⇒ skipped, **does not** reject
+        // the whole document, and makes no completeness claim.
         let undeclared = ExtraParts {
             declared_xml: Vec::new(),
             undeclared: vec![malformed],
         };
         let execution =
             execute_repair_operation(&content, &styles, &undeclared, &converted_op(), &control())
-                .expect("未宣告為 XML 者讀不通不得使整份拒絕");
+                .expect("unreadable and not declared as XML must not reject the whole document");
         assert_eq!(
             execution.metric.after, 0,
-            "該 part 內的引用不進語料——**此臂不承載完整性宣稱**（`D-4`）"
+            "a reference inside that part does not join the corpus — this arm makes no completeness claim"
         );
     }
 
-    /// **裁決 `D-4` 的單調性**：未宣告為 XML 但讀得通者**納入**語料，
-    /// 於是「零引用」集合只縮不脹 ⇒ 多掃只會**少刪**，永不誤刪。
+    /// Monotonicity: an entry not declared as XML but that parses
+    /// successfully is still **included** in the corpus, so the
+    /// zero-reference set can only shrink, never grow — scanning more can
+    /// only delete less, never delete something it shouldn't.
     #[test]
-    fn adr0076_無宣稱臂讀得通者仍納入語料() {
+    fn no_claim_arm_readable_bytes_still_included_in_corpus() {
         use crate::package_update::ExtraParts;
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
@@ -7813,12 +8588,12 @@ mod tests {
         ).unwrap();
         assert_eq!(
             execution.metric.after, 1,
-            "讀得通就納入——多掃只會少刪。此臂無宣稱，但不代表它不作用"
+            "readable content is included -- scanning more can only delete less; this arm makes no completeness claim, but that does not mean it has no effect"
         );
     }
 
     #[test]
-    fn adr0075r3_family判準的位置與基數() {
+    fn family_criterion_position_and_cardinality() {
         fn doc(body_inner: &str) -> Vec<u8> {
             format!(
                 r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}"><office:automatic-styles/>{body_inner}</office:document-content>"#
@@ -7826,13 +8601,13 @@ mod tests {
             .into_bytes()
         }
         let cases = [
-            ("誠實 text 文件", "<office:body><office:text/></office:body>", true),
-            // **本項是第三輪 A1 的核心**：舊版放行。
-            ("一個 body、兩個 family 子節點",
+            ("a genuine text document", "<office:body><office:text/></office:body>", true),
+            // **This is the key case**: an earlier version incorrectly accepted it.
+            ("one body with two family children",
              "<office:body><office:spreadsheet/><office:text/></office:body>", false),
-            ("兩個 body", "<office:body><office:spreadsheet/></office:body><office:body><office:text/></office:body>", false),
-            ("巢狀 body", "<office:body><office:spreadsheet><office:body><office:text/></office:body></office:spreadsheet></office:body>", false),
-            ("body 無 family 子節點", "<office:body/>", false),
+            ("two body elements", "<office:body><office:spreadsheet/></office:body><office:body><office:text/></office:body>", false),
+            ("a nested body", "<office:body><office:spreadsheet><office:body><office:text/></office:body></office:spreadsheet></office:body>", false),
+            ("body with no family child", "<office:body/>", false),
             ("spreadsheet", "<office:body><office:spreadsheet/></office:body>", false),
         ];
         for (label, inner, expect_ok) in cases {
@@ -7841,15 +8616,15 @@ mod tests {
             assert_eq!(
                 verdict.is_ok(),
                 expect_ok,
-                "{label}：期待 {}，實得 {:?}",
-                if expect_ok { "受理" } else { "拒絕" },
+                "{label}: expected {}, got {:?}",
+                if expect_ok { "accept" } else { "reject" },
                 verdict.as_ref().err().map(|e| e.diagnostic().detail.clone())
             );
         }
     }
 
     #[test]
-    fn adr0075_decoy_office_text的spreadsheet三個操作皆拒() {
+    fn all_three_operations_reject_spreadsheet_with_decoy_office_text() {
         let decoy = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}"><office:automatic-styles/><office:body><office:spreadsheet><office:text/></office:spreadsheet></office:body></office:document-content>"#
         )
@@ -7866,7 +8641,7 @@ mod tests {
             }),
         ] {
             let verdict = measure_repair_metric(&op, &decoy, &styles, &crate::package_update::ExtraParts::default(), &control());
-            assert!(verdict.is_err(), "{label}：decoy 必須被拒");
+            assert!(verdict.is_err(), "{label}: the decoy must be rejected");
             assert_eq!(
                 verdict.unwrap_err().diagnostic().code.as_str(),
                 "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED",
@@ -7875,9 +8650,9 @@ mod tests {
         }
     }
 
-    /// 反向控制：合法的 text 文件**必須仍被接受**——否則是誤收縮。
+    /// Negative control: a legitimate text document **must still be accepted** -- otherwise the fence has over-narrowed.
     #[test]
-    fn adr0075_合法text文件仍被接受() {
+    fn legitimate_text_document_still_accepted() {
         let doc = body("<text:p>x</text:p>");
         let styles = converted_styles("");
         for (label, op) in [
@@ -7887,57 +8662,62 @@ mod tests {
             }),
         ] {
             let verdict = measure_repair_metric(&op, &doc, &styles, &crate::package_update::ExtraParts::default(), &control());
-            assert!(verdict.is_ok(), "{label}：合法 text 文件不得被拒：{verdict:?}");
+            assert!(verdict.is_ok(), "{label}: a legitimate text document must not be rejected: {verdict:?}");
         }
     }
 
-    /// `office:body` 缺席 ⇒ 拒。存在性判準對此為真（有 `office:text` 就好），
-    /// 結構位置判準為假。
+    /// `office:body` absent => reject. An existence check alone would pass
+    /// this case (there is an `office:text` somewhere), but the structural
+    /// position check correctly fails it.
     #[test]
-    fn adr0075_body缺席時拒絕() {
+    fn rejects_when_body_is_absent() {
         let no_body = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}"><office:automatic-styles><office:text/></office:automatic-styles></office:document-content>"#
         )
         .into_bytes();
         let styles = converted_styles("");
         let verdict = measure_repair_metric(&converted_op(), &no_body, &styles, &crate::package_update::ExtraParts::default(), &control());
-        assert!(verdict.is_err(), "office:body 缺席必須拒");
+        assert!(verdict.is_err(), "must reject when office:body is absent");
     }
 
     #[test]
-    fn adr0074_後置條件擋住未宣告的part被重寫() {
+    fn postcondition_blocks_rewrite_of_undeclared_part() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
         let mut execution =
             execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
-        // 偽造：多重寫一個未宣告的 part。
+        // Forged: additionally rewrites an undeclared part.
         execution
             .rewritten
             .push(("content.xml".to_owned(), content.clone()));
         let verdict = verify_repair_postconditions(&converted_op(), &content, &styles, &crate::package_update::ExtraParts::default(), &execution, &control());
-        assert!(verdict.is_err(), "重寫 styles.xml 以外的 part 必須被擋");
+        assert!(verdict.is_err(), "rewriting a part other than styles.xml must be blocked");
     }
 
-    /// 「無事可做」必須是**終止訊號**，不是後置條件違反。
+    /// "Nothing to do" must be a **termination signal**, not a postcondition
+    /// violation.
     ///
-    /// 第一版在後置條件裡加了「至少刪一個」，於是 3/3 份候選全被引用的真實文件
-    /// 被回報成 `REPAIR_POSTCONDITION_FAILED`（引擎違約）——**把「這份文件很乾淨」
-    /// 講成「工具壞了」**。度量改善由 `G-2` 於本函式之後判定。
+    /// An earlier version added "at least one deletion" to the
+    /// postcondition, so a genuine document where all 3 of 3 candidates were
+    /// referenced got reported as `REPAIR_POSTCONDITION_FAILED` (an engine
+    /// contract violation) -- turning "this document is already clean" into
+    /// "the tool is broken". Whether the metric improved is decided by
+    /// `G-2` after this function runs.
     #[test]
-    fn adr0074_全部被引用時後置條件仍通過() {
+    fn postcondition_still_passes_when_all_are_referenced() {
         let styles = converted_styles("");
         let content = body(
             r#"<text:p text:style-name="WW8Num1"><text:span text:style-name="WW_TextBody" text:class-names="WW8Num2">x</text:span></text:p>"#,
         );
         let execution =
             execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
-        assert_eq!(execution.metric.before, execution.metric.after, "一個都刪不掉");
+        assert_eq!(execution.metric.before, execution.metric.after, "nothing can be deleted");
         let verdict = verify_repair_postconditions(&converted_op(), &content, &styles, &crate::package_update::ExtraParts::default(), &execution, &control());
-        assert!(verdict.is_ok(), "無事可做不是後置條件違反：{verdict:?}");
+        assert!(verdict.is_ok(), "having nothing to do is not a postcondition violation: {verdict:?}");
     }
 
     #[test]
-    fn adr0074_巢狀於定義子樹內的style不是側邊欄條目() {
+    fn style_nested_inside_definition_subtree_is_not_a_sidebar_entry() {
         let styles = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}"><office:styles><text:list-style style:name="Outer"><style:style style:name="WW8Num9" style:family="paragraph"/></text:list-style></office:styles></office:document-styles>"#
         )
@@ -7945,13 +8725,13 @@ mod tests {
         let content = body("<text:p>x</text:p>");
         let before =
             measure_repair_metric(&converted_op(), &content, &styles, &crate::package_update::ExtraParts::default(), &control()).unwrap();
-        assert_eq!(before, 0, "只取 office:styles 直下子節點，不遞迴");
+        assert_eq!(before, 0, "only direct children of office:styles are considered, not a recursive search");
     }
 
 
     // ================================================================
-    // `G7` 原型的 fixture（裁決 `AI-5.4`；逐項出自八份覆核報告的具名構造）
-    // 每一項紅綠兩案。清單與期望見 `probes/2026-08-29k-g7-prototype/README.md` §3。
+    // Fixtures for the `G7` prototype. Each item below has both a
+    // passing case and a failing case.
     // ================================================================
 
     fn rename_op() -> RepairOperation {
@@ -7964,20 +8744,23 @@ mod tests {
         extra
     }
 
-    /// `F1`（`ae-A1`）：未宣告為 XML、**解析不通**、bytes 含目標名的 entry。
+    /// `F1`: an entry that is not declared as XML, **fails to parse**, and
+    /// whose bytes contain the target name.
     ///
-    /// **綠**：`P2′` 拒絕。**紅（結局位元不隨預算翻轉）**：同一份 bytes 換成
-    /// 巢狀 300 層（解析與否依 `max_xml_depth` 而定），拒絕**不變**——
-    /// 因為 `P2′` 在任何解析之前對 raw bytes 求值。
+    /// **Passing case**: `P2'` rejects it. **Failing case (the verdict must
+    /// not flip with the budget)**: the same bytes nested 300 levels deep
+    /// (which may or may not parse, depending on `max_xml_depth`) must still
+    /// be rejected, because `P2'` evaluates the raw bytes before any parsing
+    /// happens.
     #[test]
-    fn g7原型_f1_表外entry含目標名即拒且不依賴解析成敗() {
+    fn prototype_f1_rejects_when_out_of_table_entry_contains_target_name_regardless_of_parse_outcome() {
         let styles = converted_styles("");
         let content = body(r#"<text:p text:style-name="WW8Num1">x</text:p>"#);
 
         let unparseable = extra_with_undeclared(b"\x00\x01WW8Num1 not xml at all".to_vec());
         let verdict =
             execute_repair_operation(&content, &styles, &unparseable, &rename_op(), &control());
-        assert!(verdict.is_err(), "F1 綠案：表外 entry 含目標名必須拒");
+        assert!(verdict.is_err(), "F1 passing case: an out-of-table entry containing the target name must be rejected");
 
         let mut deep = String::new();
         for _ in 0..300 {
@@ -7992,38 +8775,40 @@ mod tests {
             execute_repair_operation(&content, &styles, &nested, &rename_op(), &control());
         assert!(
             verdict.is_err(),
-            "F1 紅案：巢狀 300 層的同一份 bytes 也必須拒——結局位元不得隨 `max_xml_depth` 翻轉"
+            "F1 failure case: the same bytes nested 300 levels deep must also be rejected — the final verdict must not flip depending on `max_xml_depth`"
         );
 
         let clean = extra_with_undeclared(b"nothing to see here".to_vec());
         let verdict =
             execute_repair_operation(&content, &styles, &clean, &rename_op(), &control());
-        assert!(verdict.is_ok(), "不含目標名的表外 entry 不得使操作被拒");
+        assert!(verdict.is_ok(), "an out-of-table entry that does not contain the target name must not cause the operation to be rejected");
     }
 
-    /// `F2`（`af-A2`）：needle 是 **UTF-8**。非 UTF-8 編碼者為登錄之漏拒方向。
+    /// F2: the needle is **UTF-8** here. A non-UTF-8 encoding is a known,
+    /// documented gap where this scan will not reject.
     #[test]
-    fn g7原型_f2_needle為utf8_utf16表外entry是登錄的漏拒方向() {
+    fn prototype_f2_utf16_needle_in_out_of_table_entry_is_a_known_gap() {
         let styles = converted_styles("");
         let content = body(r#"<text:p text:style-name="WW8Num1">x</text:p>"#);
 
         let utf8 = extra_with_undeclared("WW8Num1".as_bytes().to_vec());
         assert!(
             execute_repair_operation(&content, &styles, &utf8, &rename_op(), &control()).is_err(),
-            "F2 綠案：UTF-8 needle 必須命中"
+            "F2 success case: a UTF-8 needle must be found"
         );
 
         let utf16: Vec<u8> = "WW8Num1".encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert!(
             execute_repair_operation(&content, &styles, &extra_with_undeclared(utf16), &rename_op(), &control())
                 .is_ok(),
-            "F2 紅案：UTF-16 不命中——這是 `Y10` 登錄的**漏拒**方向，不是缺陷"
+            "F2 failure case: a UTF-16 needle is not found — this is a documented gap in the scan's coverage, not a defect"
         );
     }
 
-    /// `F3`（`aa-A1`）：同一 `(QName, family)` 下兩個同名宣告 ⇒ `P1` 拒。
+    /// F3: two declarations with the same name under the same
+    /// `(QName, family)` are rejected by `P1`.
     #[test]
-    fn g7原型_f3_重複宣告使p1拒絕() {
+    fn prototype_f3_duplicate_declaration_rejected_by_p1() {
         let styles = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}"><office:styles><style:style style:name="WW8Num1" style:family="paragraph"/><style:style style:name="WW8Num1" style:family="paragraph"/></office:styles></office:document-styles>"#
         )
@@ -8036,14 +8821,16 @@ mod tests {
             &rename_op(),
             &control(),
         );
-        assert!(verdict.is_err(), "F3：同名的兩個宣告必須使 `P1` 拒絕");
+        assert!(verdict.is_err(), "F3: two declarations with the same name must be rejected by `P1`");
     }
 
-    /// `F4`（裁決 `AH-4.2` 的行為示例／`z-A1`）：paragraph 與 list 各一個同名者。
+    /// F4: one paragraph-family declaration and one list-style declaration
+    /// sharing the same name.
     ///
-    /// **該示例對本操作不可達**——`P1` 先拒。`ADR-0079` §2.3 末段已登錄此事。
+    /// **This scenario is actually unreachable for this operation** — `P1`
+    /// rejects it first.
     #[test]
-    fn g7原型_f4_跨宣告種類同名亦由p1拒絕() {
+    fn prototype_f4_same_name_across_declaration_kinds_also_rejected_by_p1() {
         let styles = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}"><office:styles><style:style style:name="List_20_Paragraph" style:family="paragraph" style:display-name="List Paragraph"/><text:list-style style:name="List_20_Paragraph"/></office:styles></office:document-styles>"#
         )
@@ -8056,15 +8843,17 @@ mod tests {
             &rename_op(),
             &control(),
         );
-        assert!(verdict.is_err(), "F4：跨宣告種類同名必須使 `P1` 拒絕");
+        assert!(verdict.is_err(), "F4: the same name across declaration kinds must be rejected by `P1`");
     }
 
-    /// `F5`（`ac-A4`）：單值載體上含空白的值 ⇒ **整值比較**，不切分。
+    /// F5: a value containing whitespace on a single-value carrier is
+    /// compared as a **whole value**, not tokenized.
     #[test]
-    fn g7原型_f5_單值載體整值比較不切分() {
+    fn prototype_f5_single_valued_carrier_compares_whole_value_without_splitting() {
         let styles = converted_styles("");
-        // `text:p@text:style-name` 是單值載體。值為 `WW8Num1 x`：切分會命中
-        // 第一個 token，整值比較不會。
+        // `text:p@text:style-name` is a single-value carrier. With the
+        // value `WW8Num1 x`, tokenizing would match the first token, but
+        // whole-value comparison does not.
         let content = body(r#"<text:p text:style-name="WW8Num1 x">y</text:p><text:p text:style-name="WW8Num1">z</text:p>"#);
         let execution = execute_repair_operation(
             &content,
@@ -8073,32 +8862,33 @@ mod tests {
             &rename_op(),
             &control(),
         )
-        .expect("F5：本輸入不應被拒");
+        .expect("F5: this input must not be rejected");
         let rewritten = execution
             .rewritten
             .iter()
             .find(|(name, _)| name == "content.xml")
             .map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned())
-            .expect("content.xml 必在重寫表內");
+            .expect("content.xml must be in the rewrite table");
         assert!(
             rewritten.contains(r#"text:style-name="WW8Num1 x""#),
-            "F5：單值載體上含空白的值不得被部分改寫，實際輸出：{rewritten}"
+            "F5: a value containing whitespace on a single-value carrier must not be partially rewritten, actual output: {rewritten}"
         );
     }
 
-    /// `F6`（`ab-A3`）：新名不出自 §2.3 的述詞 ⇒ 後置條件開火。
+    /// F6: the postcondition fires when the new name does not come from the
+    /// naming predicate.
     #[test]
-    fn g7原型_f6_錯名指派使後置條件開火() {
+    fn prototype_f6_wrong_name_assignment_triggers_postcondition() {
         let styles = converted_styles("");
         let content = body(r#"<text:p text:style-name="WW8Num1">x</text:p>"#);
         let extra = crate::package_update::ExtraParts::default();
         let mut execution =
             execute_repair_operation(&content, &styles, &extra, &rename_op(), &control())
-                .expect("綠案必須成功");
+                .expect("the success case must succeed");
         assert!(
             verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &execution, &control())
                 .is_ok(),
-            "F6 綠案：未經竄改的輸出必須通過後置條件"
+            "F6 success case: an untampered output must pass the postcondition"
         );
         for (name, bytes) in &mut execution.rewritten {
             if name == "styles.xml" {
@@ -8109,14 +8899,14 @@ mod tests {
         assert!(
             verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &execution, &control())
                 .is_err(),
-            "F6 紅案：新名不出自 §2.3 的述詞時後置條件必須開火"
+            "the postcondition must fire when the new name does not come from the naming predicate"
         );
     }
 
 
-    /// 判準 2 的紅路徑：後置條件 1（重寫表不得逸出宣告集合）。
+    /// Failure path: postcondition 1 (the rewrite table must not escape the declared set).
     #[test]
-    fn g7原型_後置條件1紅路徑_重寫未宣告的part() {
+    fn prototype_postcondition1_red_path_rewrites_undeclared_part() {
         let styles = converted_styles("");
         let content = body(r#"<text:p text:style-name="WW8Num1">x</text:p>"#);
         let extra = crate::package_update::ExtraParts::default();
@@ -8128,13 +8918,13 @@ mod tests {
         assert!(
             verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &execution, &control())
                 .is_err(),
-            "後置條件 1：重寫未宣告的 part 必須被擋"
+            "postcondition 1: rewriting an undeclared part must be blocked"
         );
     }
 
-    /// 判準 2 的紅路徑：後置條件 2（輸出須等於自輸入重算之樹）。
+    /// Failure path: postcondition 2 (the output must equal the tree recomputed from the input).
     #[test]
-    fn g7原型_後置條件2紅路徑_輸出被竄改() {
+    fn prototype_postcondition2_red_path_output_tampered() {
         let styles = converted_styles("");
         let content = body(r#"<text:p text:style-name="WW8Num1">x</text:p>"#);
         let extra = crate::package_update::ExtraParts::default();
@@ -8148,16 +8938,17 @@ mod tests {
         assert!(
             verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &execution, &control())
                 .is_err(),
-            "後置條件 2：輸出被竄改必須被擋"
+            "postcondition 2: a tampered output must be blocked"
         );
     }
 
-    /// 判準 2 的紅路徑：後置條件 3（response 須帶正確的改名對）。
+    /// Failure path: postcondition 3 (the response must carry the correct rename pairs).
     ///
-    /// **本條在檢核點二之前無法行使**——`RepairExecution` 沒有承載它的欄位。
-    /// 該欄位是檢核點二補上的；本測試即該缺口關閉的紅證據。
+    /// **This could not be exercised until `RepairExecution` gained a field
+    /// to carry rename pairs.** This test is the failing-case evidence that
+    /// closing that gap actually works.
     #[test]
-    fn g7原型_後置條件3紅路徑_response的改名對被抽掉或改錯() {
+    fn prototype_postcondition3_red_path_response_rename_pair_dropped_or_wrong() {
         let styles = converted_styles("");
         let content = body(r#"<text:p text:style-name="WW8Num1">x</text:p>"#);
         let extra = crate::package_update::ExtraParts::default();
@@ -8165,12 +8956,12 @@ mod tests {
             execute_repair_operation(&content, &styles, &extra, &rename_op(), &control()).unwrap();
         assert!(
             !execution.renamed.is_empty(),
-            "綠案：response 必須帶改名對"
+            "success case: the response must carry rename pairs"
         );
         assert!(
             verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &execution, &control())
                 .is_ok(),
-            "綠案必須通過"
+            "the success case must pass"
         );
 
         let mut stripped = execution.clone();
@@ -8178,7 +8969,7 @@ mod tests {
         assert!(
             verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &stripped, &control())
                 .is_err(),
-            "後置條件 3 紅案一：抽掉改名對必須被擋"
+            "postcondition 3, failure case 1: clearing the rename pairs must be blocked"
         );
 
         let mut wrong = execution.clone();
@@ -8186,7 +8977,7 @@ mod tests {
         assert!(
             verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &wrong, &control())
                 .is_err(),
-            "後置條件 3 紅案二：改名對的新名與實際不符必須被擋"
+            "postcondition 3, failure case 2: a rename pair whose new name does not match reality must be blocked"
         );
 
         let mut resited = execution.clone();
@@ -8194,7 +8985,7 @@ mod tests {
         assert!(
             verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &resited, &control())
                 .is_err(),
-            "後置條件 3 紅案三：宣告站點鍵錯誤必須被擋"
+            "postcondition 3, failure case 3: a wrong declaration-site key must be blocked"
         );
     }
 
