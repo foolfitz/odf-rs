@@ -36,31 +36,37 @@ const SVG_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0
 const TABLE_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:table:1.0";
 const TEXT_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:text:1.0";
 const REGISTERED_ALIEN_NAMESPACE: &str = "urn:oxodf:phase0:alien:1";
-/// **`STANDARD_PARTS` 同時承載六個彼此獨立的域，且它們沒有理由永遠相等。**
+/// **`STANDARD_PARTS` backs six independent domains, and there's no reason
+/// they should stay equal forever.**
 ///
-/// 這個常數是本檔最容易被誤動的東西：把它改大會**同時**放寬多個域，
-/// 而其中三個域對非標準 entry 的處置**根本不成立**。實測：naive 放寬會使
-/// `manifest.rdf` 在版本宣告面誤發 `ODF_VERSION_UNSUPPORTED`（error）——
-/// 80/106 fixture 含它，其中 **43 份現行 `valid` 會翻成 invalid，
-/// 另 37 份（本來就 invalid）新增一則 error 診斷**。
-/// （初版寫「89 份現行 valid」，把「含 `manifest.rdf`」當成了「現行 valid」，
-/// 並悄悄併入 repo 內查不到的 real-world corpus；獨立覆核 M2 查出，本方逐份複驗。）
+/// This constant is the easiest thing in this file to change by mistake:
+/// growing it relaxes **several** domains at once, and for three of them
+/// that relaxation doesn't even make sense for non-standard entries. A naive
+/// relaxation was measured to make `manifest.rdf` wrongly emit
+/// `ODF_VERSION_UNSUPPORTED` (an error) on the version-declaration side —
+/// a large share of the fixture corpus contains that file, and doing so
+/// would flip many currently-`valid` documents to invalid and add a
+/// spurious error diagnostic to documents that were already invalid.
 ///
-/// 下面的 `PARTS_FOR_*` 是**同一份清單的具名別名**。拆分的目的是讓
-/// 「哪一個域被放寬」成為一次只能動一個的決定，而不是改一個常數就七個一起動。
+/// The `PARTS_FOR_*` constants below are **named aliases for the same
+/// list**. The point of splitting them out is to make "which domain gets
+/// relaxed" a decision that can only be made one at a time, instead of one
+/// constant edit silently moving all seven.
 ///
-/// | 域 | 別名 | 現行 |
+/// | Domain | Alias | Current value |
 /// | --- | --- | --- |
-/// | part 讀取 | [`PARTS_FOR_READING`] | 五個標準 part |
-/// | well-formedness 診斷 | [`PARTS_FOR_WELL_FORMEDNESS`] | 同上 |
-/// | alien namespace 偵測 | [`PARTS_FOR_ALIEN_NAMESPACE`] | 同上 |
-/// | `office:version` 宣告 | [`PARTS_FOR_VERSION_DECLARATION`] | 同上 |
-/// | schema 驗證 | [`PARTS_FOR_SCHEMA_VALIDATION`] | 同上 |
-/// | ADR-0031 預算度量（消費端在 `package_update.rs`） | [`PARTS_FOR_VERDICT_BUDGET`] | 同上 |
+/// | part reading | [`PARTS_FOR_READING`] | the five standard parts |
+/// | well-formedness diagnostics | [`PARTS_FOR_WELL_FORMEDNESS`] | same |
+/// | alien-namespace detection | [`PARTS_FOR_ALIEN_NAMESPACE`] | same |
+/// | `office:version` declaration | [`PARTS_FOR_VERSION_DECLARATION`] | same |
+/// | schema validation | [`PARTS_FOR_SCHEMA_VALIDATION`] | same |
+/// | verdict-budget accounting (consumed in `package_update.rs`) | [`PARTS_FOR_VERDICT_BUDGET`] | same |
 ///
-/// **`xlink` 參照掃描（域 5）已於 ADR-0059 放寬並自本表移出**——
-/// 它的來源域由 `reference_scan_entries()` 決定，不再是這個常數。
-/// 六個尚未放寬的域由測試 `未放寬的掃描域逐項相等` 釘住彼此相等。
+/// **The `xlink` reference scan (domain 5) has already been relaxed and
+/// removed from this table** — its source domain is now decided by
+/// `reference_scan_entries()` instead of this constant. The six domains that
+/// remain unrelaxed are pinned equal to each other by
+/// `unrelaxed_scan_domains_match_standard_parts`.
 pub(crate) const STANDARD_PARTS: [(XmlPart, &str); 5] = [
     (XmlPart::Content, "content.xml"),
     (XmlPart::Styles, "styles.xml"),
@@ -69,45 +75,50 @@ pub(crate) const STANDARD_PARTS: [(XmlPart, &str); 5] = [
     (XmlPart::Settings, "settings.xml"),
 ];
 
-/// 某個 part 是否落在指定的域內。
+/// Whether a given part falls within a specified domain.
 ///
-/// 六個域現值相同，故本函式現行對任一域皆回 `true`。它存在的意義是**型別層的
-/// 提醒**：每一個消費點都必須指名它用的是哪個域，而不是共用一個常數。
+/// All six domains currently have the same value, so this returns `true` for
+/// any of them today. It exists as a **type-level reminder**: every call
+/// site must name which domain it's using, rather than sharing one constant.
 fn in_domain(domain: [(XmlPart, &str); 5], part: XmlPart) -> bool {
     domain.iter().any(|(candidate, _)| *candidate == part)
 }
 
-/// 域 1：讀取哪些 entry 的 bytes 進 `part_bytes`。
+/// Domain 1: which entries' bytes get read into `part_bytes`.
 pub(crate) const PARTS_FOR_READING: [(XmlPart, &str); 5] = STANDARD_PARTS;
 
-/// 域 2：對哪些 part 發 well-formedness 診斷（`ODF_XML_MALFORMED`）。
+/// Domain 2: which parts get well-formedness diagnostics (`ODF_XML_MALFORMED`).
 pub(crate) const PARTS_FOR_WELL_FORMEDNESS: [(XmlPart, &str); 5] = STANDARD_PARTS;
 
-/// 域 3：在哪些 part 上偵測 ADR-0038 的 alien namespace。
+/// Domain 3: which parts get scanned for an alien namespace.
 pub(crate) const PARTS_FOR_ALIEN_NAMESPACE: [(XmlPart, &str); 5] = STANDARD_PARTS;
 
-/// 域 4：自哪些 part 讀 `office:version` 宣告（ADR-0090 §2.3：缺席之 part 不產生宣告、
-/// 不發診斷；宣告值不受理仍發 `ODF_VERSION_UNSUPPORTED`，多值仍發 `ODF_VERSION_CONFLICT`）。
+/// Domain 4: which parts get read for an `office:version` declaration. A
+/// part that's absent produces no declaration and no diagnostic; an
+/// unaccepted declared value still emits `ODF_VERSION_UNSUPPORTED`, and
+/// multiple conflicting values still emit `ODF_VERSION_CONFLICT`.
 ///
-/// **這個域仍不放寬**：ADR-0090 前非標準 entry（`manifest.rdf`、`Thumbnails/*`、
-/// `Configurations2/**`）沒有 `office:version`，放寬後每一份都會發
-/// `ODF_VERSION_UNSUPPORTED`；ADR-0090 後缺席不再發診斷，但域的放寬是另一個決定。
+/// **This domain is still not relaxed**: non-standard entries such as
+/// `manifest.rdf`, `Thumbnails/*`, and `Configurations2/**` have no
+/// `office:version`, so relaxing this would make every one of them emit
+/// `ODF_VERSION_UNSUPPORTED`. A part being absent no longer emits a
+/// diagnostic, but relaxing the domain itself is a separate decision.
 pub(crate) const PARTS_FOR_VERSION_DECLARATION: [(XmlPart, &str); 5] = STANDARD_PARTS;
 
-// 域 5（`xlink:href` 掃描）**已於 ADR-0059 放寬**，故此處沒有常數別名：
-// 來源域改為「封裝中每一個內容為 well-formed XML 的 ZIP entry」，
-// 由 `reference_scan_entries()` 決定。見 `spec/06` §8.2。
+// Domain 5 (the `xlink:href` scan) **has already been relaxed**, so there is
+// no constant alias for it here: its source domain is now "every ZIP entry
+// in the package whose content is well-formed XML", decided by
+// `reference_scan_entries()`.
 
-/// 域 6：對哪些 part 跑 RelaxNG schema 驗證。
-///
-/// `spec/06` §2 pipeline 第 5 點已把「五個標準 part」寫進規格，
-/// 放寬它的變更控制重量與域 5 不同。
+/// Domain 6: which parts get RelaxNG schema validation.
 pub(crate) const PARTS_FOR_SCHEMA_VALIDATION: [(XmlPart, &str); 5] = STANDARD_PARTS;
 
-/// 域 7（core 外）：ADR-0031 §2.1 的預算度量計哪些 entry 的未壓縮 bytes。
+/// Domain 7 (outside this module): which entries' uncompressed bytes count
+/// toward the verdict-budget measurement.
 ///
-/// 放寬任一驗證域都會放大這個度量，而 ADR-0031 的 512 KiB 門檻是對**當時的**
-/// 度量定義校準的——兩者必須同批評估。
+/// Relaxing any validation domain would inflate this measurement, and its
+/// threshold was calibrated against the definition **as it stood at the
+/// time** — the two must be re-evaluated together.
 pub(crate) const PARTS_FOR_VERDICT_BUDGET: [(XmlPart, &str); 5] = STANDARD_PARTS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -117,9 +128,12 @@ enum XlinkActuate {
     Undeclared,
 }
 
-/// ADR-0041 §6.1.1：由三份鎖定 document schema 導出的單一元素層分類表。
+/// A single element-level classification table, derived from the three
+/// pinned document schemas.
 ///
-/// 三版逐項相等的前提由測試重新導出並以雙向集合相等釘住；runtime 不解析 schema。
+/// The premise that all three versions agree row for row is re-derived by a
+/// test and pinned by bidirectional set equality; at runtime, the schema
+/// itself is never parsed.
 const XLINK_ELEMENT_CLASSIFICATIONS: &[(&[u8], &[u8], XlinkActuate)] = &[
     (DRAW_NS, b"applet", XlinkActuate::OnLoad),
     (DRAW_NS, b"fill-image", XlinkActuate::OnLoad),
@@ -163,15 +177,15 @@ const XLINK_ELEMENT_CLASSIFICATIONS: &[(&[u8], &[u8], XlinkActuate)] = &[
     (TEXT_NS, b"section-source", XlinkActuate::Undeclared),
 ];
 
-/// `cause` 詞彙（ADR-0043 §6.2、§8.4）。bare token，符合 ADR-0035 §2.5.1 文法。
+/// `cause` vocabulary. A bare token.
 const PATH_INVALID_CAUSE: &str = "ODF_REFERENCE_PATH_INVALID";
-/// 套件未含 `content.xml` 與 `styles.xml` 之任一（ADR-0044 §6.1）。
+/// The package contains neither `content.xml` nor `styles.xml`.
 const DOCUMENT_PARTS_ABSENT_CAUSE: &str = "ODF_DOCUMENT_PARTS_ABSENT";
-/// 明列參照指向套件內不存在的 entry（ADR-0044 §6.2）。
+/// An explicit reference points at an entry that doesn't exist in the package.
 const PACKAGE_REFERENCE_MISSING_CAUSE: &str = "ODF_PACKAGE_REFERENCE_MISSING";
-/// 目標由文件自身位置決定——文件單獨搬移後**必斷**。
+/// The target is determined by the document's own location — it **must break** if the document is moved on its own.
 const RELATIVE_EXTERNAL_CAUSE: &str = "ODF_REFERENCE_RELATIVE_EXTERNAL";
-/// 目標與文件位置無關（含 `file:///…`，故不可讀成「需要網路」）。
+/// The target has nothing to do with the document's location (including `file:///…`, so this doesn't mean "needs the network").
 const ABSOLUTE_EXTERNAL_CAUSE: &str = "ODF_REFERENCE_ABSOLUTE_EXTERNAL";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,52 +194,62 @@ enum PackageReferenceError {
     AbsolutePath,
     InvalidCharacter,
     ColonInComponent,
-    /// ADR-0058 §3.3：IRI 段的百分號序列不合法，或解碼出 delimiter／NUL／非 UTF-8。
+    /// An IRI segment's percent-encoding sequence is invalid, or decodes to
+    /// a delimiter, NUL, or non-UTF-8 bytes.
     ///
-    /// **不鑄新公開碼**——與 `InvalidCharacter` 同落 `ODF_REFERENCE_PATH_INVALID`。
-    /// 裸 `%` 不符 `pct-encoded = "%" HEXDIG HEXDIG`，故不是合法 IRI；
-    /// RFC 3987 §3.1 明文 `%` **MUST NOT** 被寬容前處理（對照：空白 **MAY**）。
+    /// **This does not mint a new public code** — it falls under
+    /// `ODF_REFERENCE_PATH_INVALID`, same as `InvalidCharacter`. A bare `%`
+    /// doesn't match `pct-encoded = "%" HEXDIG HEXDIG`, so it isn't a valid
+    /// IRI; RFC 3987 §3.1 explicitly says `%` **MUST NOT** be lenient
+    /// pre-processed (contrast: whitespace **MAY** be).
     PercentEncodingInvalid,
 }
 
-/// ADR-0058 §3.5：`Ok` 側的三個「零 diagnostic」情形在**規範上不同**，逐一具名。
+/// The three "zero diagnostic" cases on the `Ok` side are **normatively
+/// different**, and are named individually rather than merged.
 ///
-/// 舊實作把三者併成 `Ok(None)`，使「哪一條規則讓它零 diagnostic」不可稽核；
-/// 而其中 `SelfDirectory` 在**非根 part** 上根本到不了 `None`，被誤判為 dangling
-/// （ADR-0058 §3.5 的行為翻轉）。
+/// Merging all three into a single `Ok(None)` would make "which rule made
+/// this zero-diagnostic" impossible to audit; in particular, `SelfDirectory`
+/// on a **non-root part** would then be indistinguishable from a genuinely
+/// missing target and get misclassified as dangling.
 ///
-/// **歸類以解析結果界定，不以字面形界定**：`.` 寫在根 part 上依 §3.7 步驟 8＋11
-/// 解到空 buffer ＝ package root，故歸 `PackageRoot` 而非 `SelfDirectory`。
+/// **Classification is defined by the resolved result, not by the literal
+/// input string**: `.` written on the root part resolves to an empty buffer,
+/// i.e. the package root, so it's classified as `PackageRoot`, not `SelfDirectory`.
 #[derive(Debug, PartialEq, Eq)]
 enum PackageReferenceTarget {
-    /// §3.7 步驟 4：relative-part 為 path-empty ⇒ same-document reference
-    /// （RFC 3986 §4.4）。目標是含該參照的文件自身，存在性由構造保證。
+    /// A path-empty relative reference is a same-document reference (RFC
+    /// 3986 §4.4). The target is the document containing the reference
+    /// itself, whose existence is guaranteed by construction.
     SameDocument,
-    /// §3.7 步驟 12：「An empty buffer denotes the package root」。
+    /// An empty buffer denotes the package root.
     PackageRoot,
-    /// 解析結果＝含該參照的 part 自身所在目錄。該目錄必然存在（part 就在裡面），
-    /// 故不查 archive。
+    /// The resolved result equals the directory that contains the part with
+    /// the reference. That directory necessarily exists (the part is inside
+    /// it), so the archive isn't consulted.
     SelfDirectory,
-    /// §3.7 步驟 12：「a **file or directory** name within the package」。
+    /// A file or directory name within the package.
     Target(String),
 }
 
 pub use odf_relaxng::OdfVersion as ValidationOdfVersion;
 
-/// ADR-0090 §2.1 R-1：路由部序（E1 `ODFPackageValidator.getVersion` 逐字：
-/// `meta.xml`、`settings.xml`、`content.xml` 之第一個存在者）。
-/// `styles.xml` 不在部序內；其存在與否對路由無影響。
+/// The routing part order: the first of `meta.xml`, `settings.xml`,
+/// `content.xml` that exists. `styles.xml` is not in this order; its
+/// presence or absence has no effect on routing.
 const VERSION_ROUTING_PARTS: [(XmlPart, &str); 3] = [
     (XmlPart::Meta, "meta.xml"),
     (XmlPart::Settings, "settings.xml"),
     (XmlPart::Content, "content.xml"),
 ];
 
-/// ADR-0090 §2.1 R-2／R-6：三個 part 皆不存在、所取 part 無相符元素、無 `office:version`
-/// 屬性、或解析在第一個相符元素完成前失敗時的路由值（E3 `null ⇒ V1_1`）。
+/// The routed value when none of the three parts exist, the chosen part has
+/// no matching element, that element has no `office:version` attribute, or
+/// parsing fails before the first matching element completes.
 const VERSION_ROUTING_DEFAULT: OdfVersion = OdfVersion::V1_1;
 
-/// E2 `VersionHandler` 比對的 local name（`equalsIgnoreCase`）。
+/// The local names matched (case-insensitively) when looking for the
+/// office-document root element.
 const OFFICE_DOCUMENT_LOCAL_NAMES: [&[u8]; 4] = [
     b"document-meta",
     b"document-settings",
@@ -233,20 +257,24 @@ const OFFICE_DOCUMENT_LOCAL_NAMES: [&[u8]; 4] = [
     b"document-styles",
 ];
 
-/// ADR-0090 §2.1 R-1–R-3、R-6 對一份封裝的路由結果。
+/// The result of routing a package to a version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum RoutedVersion {
     Version(OdfVersion),
-    /// R-3：所取 part 之宣告值不逐字等於受理集合任一成員（含空字串、含前後空白者、
-    /// `1.0`、`1.5`）。**不**跟進 odfvalidator 的「不認得 ⇒ 1.1」（ADR-0090 §2.6 第 1 項）。
+    /// The chosen part's declared value is not literally equal to any
+    /// accepted version (this includes an empty string, one with leading or
+    /// trailing whitespace, `1.0`, and `1.5`). This does **not** fall back
+    /// to `1.1` for an unrecognized value.
     Unsupported { part: XmlPart },
 }
 
-/// R-1–R-3、R-6：對「以 [`XmlPart`] 查 bytes」的封裝視圖套路由規則。
+/// Apply the routing rules to a package view queryable by [`XmlPart`].
 ///
-/// `part_bytes` 對不存在的 part 回 `None`。所取 part 的 bytes 直接交給
-/// [`first_office_document_version`]——它自己承擔 R-6 的邊界（解析失敗於第一個相符元素
-/// 完成前 ⇒ 無宣告 ⇒ 1.1；之後才失敗 ⇒ 已取到的宣告仍算）。
+/// `part_bytes` returns `None` for a part that doesn't exist. The chosen
+/// part's bytes are handed straight to [`first_office_document_version`],
+/// which itself handles the edge case where parsing fails before the first
+/// matching element completes (treated as no declaration, hence 1.1) versus
+/// failing afterward (the declaration already found still counts).
 fn route_version<'a>(part_bytes: impl Fn(XmlPart) -> Option<&'a [u8]>) -> RoutedVersion {
     let routed = VERSION_ROUTING_PARTS
         .iter()
@@ -263,13 +291,18 @@ fn route_version<'a>(part_bytes: impl Fn(XmlPart) -> Option<&'a [u8]>) -> Routed
     }
 }
 
-/// 對一個 part 的 bytes 套 E2 `VersionHandler`：任何深度**第一個**落在 office 命名空間、
-/// local name（ASCII 不分大小寫）為 `document-meta`／`document-settings`／`document-content`／
-/// `document-styles` 之一的 start element，取其 `office:version` 並停止。
+/// Apply the version-detection rule to a part's bytes: find the **first**
+/// start element, at any depth, in the office namespace whose local name
+/// (compared ASCII case-insensitively) is one of `document-meta`,
+/// `document-settings`, `document-content`, `document-styles`; take its
+/// `office:version` attribute and stop.
 ///
-/// 回 `None` ＝ 該元素不存在、該元素無此屬性、或解析在它完成前失敗（R-2／R-6 ⇒ 1.1）；
-/// 回 `Some(value)` ＝ 取到的字面值（XML 屬性值正規化後，不 trim），尚未經 R-3 裁決。
-/// 第一個相符元素之後的 malformed **不**改變已取到的宣告（E1 之實際邊界，ADR-0090 R-6）。
+/// Returns `None` if that element doesn't exist, has no such attribute, or
+/// parsing fails before it completes (treated as no declaration, hence
+/// 1.1). Returns `Some(value)` with the literal value (after XML attribute
+/// value normalization, not trimmed) — this has not yet been checked against
+/// the accepted set. Malformed content **after** the first matching element
+/// does **not** change a declaration already found.
 fn first_office_document_version(bytes: &[u8]) -> Option<String> {
     let mut reader = NsReader::from_reader(bytes);
     reader.config_mut().check_end_names = true;
@@ -299,7 +332,7 @@ fn first_office_document_version(bytes: &[u8]) -> Option<String> {
     }
 }
 
-/// `META-INF/manifest.xml` 的宣告：根元素之 `manifest:version`（ADR-0090 §2.3 不改此面）。
+/// `META-INF/manifest.xml`'s declaration: the root element's `manifest:version`.
 fn manifest_root_version(bytes: &[u8]) -> Option<String> {
     let mut reader = NsReader::from_reader(bytes);
     reader.config_mut().check_end_names = true;
@@ -316,7 +349,7 @@ fn manifest_root_version(bytes: &[u8]) -> Option<String> {
     }
 }
 
-/// 在一個 start element 上找 `{namespace}version` 屬性；屬性解析失敗視同解析失敗（`None`）。
+/// Find a `{namespace}version` attribute on a start element; a parsing failure on the attribute is treated as `None`.
 fn version_attribute(
     reader: &NsReader<&[u8]>,
     start: &quick_xml::events::BytesStart<'_>,
@@ -337,7 +370,8 @@ fn version_attribute(
     None
 }
 
-/// 域 4 用：一個 part 的版本宣告（manifest 走根元素 `manifest:version`，其餘走 E2 規則）。
+/// For domain 4: a part's version declaration (the manifest uses the root
+/// element's `manifest:version`; everything else uses the office-document rule).
 fn part_version_declaration(bytes: &[u8], part: XmlPart) -> Option<String> {
     if part == XmlPart::Manifest {
         manifest_root_version(bytes)
@@ -346,20 +380,26 @@ fn part_version_declaration(bytes: &[u8], part: XmlPart) -> Option<String> {
     }
 }
 
-/// preflight 的失敗碼中，哪些是 **well-formedness** 類——ADR-0090 R-6 把這一類交給
-/// [`first_office_document_version`] 的邊界裁決；其餘（DTD、非 UTF-8、外部參照、
-/// 深度／屬性上限、資源邊界）維持現行拒絕。
+/// Which preflight failure codes are **well-formedness** failures — this
+/// category is handed to [`first_office_document_version`]'s own boundary
+/// decision; everything else (DTDs, non-UTF-8, external references,
+/// depth/attribute limits, resource limits) is rejected as before.
 fn is_well_formedness_code(code: &str) -> bool {
     matches!(code, "XML_MALFORMED" | "XML_ILLEGAL_QNAME")
 }
 
-/// ADR-0090 §2.1：依 R-1 部序取 `meta.xml`、`settings.xml`、`content.xml` 之第一個存在者，
-/// 以 E2 規則取其 `office:version`；缺席／無相符元素／提前 malformed ⇒ `1.1`（R-2／R-6）；
-/// 值不受理 ⇒ `ODF_VERSION_UNSUPPORTED`（R-3）。供 `inspect`／`project`／`repair` 使用。
+/// Take the first of `meta.xml`, `settings.xml`, `content.xml` that exists,
+/// and read its `office:version` using the office-document rule. Absence, no
+/// matching element, or malformed content before the version is found all
+/// default to `1.1`; an unaccepted value returns `ODF_VERSION_UNSUPPORTED`.
+/// Used by `inspect`/`project`/`repair`.
 ///
-/// R-4：所取 part 之外的宣告不參與路由；跨 part 版本矛盾只能由 [`validate_package`] 裁決，
-/// 本函式不得被引用為完整 version gate。所取 part 的 well-formedness 失敗不在此回報
-/// （由 `validate` 之域 2 回報）；DTD、非 UTF-8 與資源邊界的拒絕維持現行。
+/// Declarations outside the chosen part play no role in routing; a
+/// cross-part version conflict can only be judged by [`validate_package`],
+/// so this function must not be treated as a complete version gate. A
+/// well-formedness failure in the chosen part is not reported here (that's
+/// `validate`'s job); rejections for DTDs, non-UTF-8, and resource limits
+/// still apply as before.
 pub fn detect_content_odf_version<R: Read + Seek>(
     reader: &mut R,
     limits: &ResourceLimits,
@@ -394,9 +434,9 @@ pub fn detect_content_odf_version<R: Read + Seek>(
     }
 }
 
-/// 對已由可信workspace開啟的ODF source執行Phase 3只讀validation。
+/// Run read-only validation on an ODF source already opened by a trusted workspace.
 ///
-/// `repository_root`是Host設定，不是request欄位；schema仍只能由固定lock解析。
+/// `repository_root` is a host setting, not a request field; the schema can still only be resolved from the fixed lock file.
 pub fn validate_package<R: Read + Seek>(
     reader: &mut R,
     repository_root: &Path,
@@ -430,7 +470,7 @@ pub fn validate_package<R: Read + Seek>(
         return ValidationResponse::tool_failure(vec![package_error_diagnostic(error)]);
     }
 
-    // 域 1（`PARTS_FOR_READING`）：只有被讀進來的 entry 才可能進入後面五個域。
+    // Domain 1 (`PARTS_FOR_READING`): only an entry that gets read here can enter any of the five domains that follow.
     let mut part_bytes = BTreeMap::new();
     for (part, name) in PARTS_FOR_READING {
         if !archive_names.contains(name) {
@@ -450,8 +490,10 @@ pub fn validate_package<R: Read + Seek>(
     let mut declared_versions = Vec::new();
     let mut alien_namespace_seen = false;
     for (part, bytes) in &part_bytes {
-        // 域 2（`PARTS_FOR_WELL_FORMEDNESS`）。域 1 已先過濾，故本判斷現行恆真；
-        // 寫出來是為了讓「放寬讀取域但**不**放寬診斷域」成為可表達的一步。
+        // Domain 2 (`PARTS_FOR_WELL_FORMEDNESS`). Domain 1 already filtered,
+        // so this check is currently always true; it's written out so that
+        // "relax the reading domain but **not** the diagnostics domain" is
+        // an expressible, separate step.
         if !in_domain(PARTS_FOR_WELL_FORMEDNESS, *part) {
             continue;
         }
@@ -460,13 +502,15 @@ pub fn validate_package<R: Read + Seek>(
                 well_formed.insert(*part);
                 match std::str::from_utf8(bytes) {
                     Ok(xml) => {
-                        // 域 3（`PARTS_FOR_ALIEN_NAMESPACE`）。
+                        // Domain 3 (`PARTS_FOR_ALIEN_NAMESPACE`).
                         if in_domain(PARTS_FOR_ALIEN_NAMESPACE, *part) {
                             alien_namespace_seen |= xml.contains(REGISTERED_ALIEN_NAMESPACE);
                         }
-                        // 域 4（`PARTS_FOR_VERSION_DECLARATION`）：ADR-0090 §2.3——
-                        // 缺席之 part 不產生宣告、不發診斷；well-formedness 已由上面的
-                        // preflight 裁決，故此處只收宣告。
+                        // Domain 4 (`PARTS_FOR_VERSION_DECLARATION`): a part
+                        // that's absent produces no declaration and no
+                        // diagnostic; well-formedness was already decided by
+                        // the preflight check above, so this only collects
+                        // the declaration.
                         if !in_domain(PARTS_FOR_VERSION_DECLARATION, *part) {
                             continue;
                         }
@@ -491,8 +535,10 @@ pub fn validate_package<R: Read + Seek>(
         }
     }
 
-    // ADR-0090 §2.1 R-5／§2.3：schema 選用之版本＝路由所得，不是宣告集合的交集。
-    // 域 1 已把每一個存在的標準 part 讀進 `part_bytes`，故「存在」與「可查」同義。
+    // The schema version to use is the routed value, not the intersection
+    // of the declared set. Domain 1 already read every existing standard
+    // part into `part_bytes`, so "exists" and "queryable" are synonymous
+    // here.
     let routed_version = route_version(|part| part_bytes.get(&part).map(Vec::as_slice));
     let selected_version = select_version(
         &declared_versions,
@@ -500,13 +546,18 @@ pub fn validate_package<R: Read + Seek>(
         expected_version,
         &mut diagnostics,
     );
-    // 域 5（ADR-0059）：來源域是「封裝中每一個內容為 well-formed XML 的 ZIP entry」，
-    // **不是**五個標準 part。子文件（如 `Object 1/content.xml`）的懸空 `onLoad` 參照
-    // 舊實作掃不到，使整份文件被判 `valid`——那不是少一則 warning，是翻 verdict。
+    // Domain 5: the source domain is "every ZIP entry in the package whose
+    // content is well-formed XML" — **not** the five standard parts. A
+    // dangling `onLoad` reference inside a sub-document (such as `Object
+    // 1/content.xml`) would otherwise go unscanned and the whole document
+    // would wrongly be judged `valid` — that's not a missing warning, that's
+    // a flipped verdict.
     //
-    // **域 1–4、6 不受此放寬影響**：它們仍只走 `part_bytes`（五個標準 part）。
-    // 這個解耦是刻意的——`manifest.rdf` 一旦進入域 4 就會發
-    // `ODF_VERSION_UNSUPPORTED`，實測會使約 89 份現行 valid 文件整批翻面。
+    // **Domains 1-4 and 6 are unaffected by this relaxation**: they still
+    // only look at `part_bytes` (the five standard parts). This decoupling
+    // is deliberate — letting `manifest.rdf` into domain 4 would make it
+    // emit `ODF_VERSION_UNSUPPORTED`, which was measured to flip a large
+    // share of currently-valid documents.
     match reference_scan_entries(reader, &inspection, &part_bytes, limits, control) {
         Ok(entries) => {
             for (name, bytes) in &entries {
@@ -522,7 +573,7 @@ pub fn validate_package<R: Read + Seek>(
 
     let mut validated_parts = Vec::new();
     let mut schema_valid = true;
-    // ADR-0038 §2.4：非 extended profile 下維持零值，一律存在。
+    // Stays at its zero value outside the extended profile, but is always present.
     let mut filtered_foreign = FilteredForeign::default();
     if let Some(version) = selected_version {
         let catalog =
@@ -540,7 +591,7 @@ pub fn validate_package<R: Read + Seek>(
                 Ok(schema) => schema,
                 Err(diagnostic) => return ValidationResponse::tool_failure(vec![diagnostic]),
             };
-        // 域 6（`PARTS_FOR_SCHEMA_VALIDATION`）：`spec/06` §2 pipeline 第 5 點已入規格。
+        // Domain 6 (`PARTS_FOR_SCHEMA_VALIDATION`).
         for (part, _) in PARTS_FOR_SCHEMA_VALIDATION {
             let Some(bytes) = part_bytes.get(&part) else {
                 continue;
@@ -561,17 +612,19 @@ pub fn validate_package<R: Read + Seek>(
             if let Err(error) = control.check() {
                 return ValidationResponse::tool_failure(vec![package_error_diagnostic(error)]);
             }
-            // ADR-0038 §2.2：**先濾後驗**，且只在 extended profile 下發生。
-            // §2.8 末項：`META-INF/manifest.xml` 不適用——它以 manifest schema
-            // 驗證，其詞彙不是 document 詞彙。
+            // **Filter, then validate** — and only under the extended
+            // profile. `META-INF/manifest.xml` is exempt: it's validated
+            // against the manifest schema, whose vocabulary isn't the
+            // document vocabulary.
             let filtered;
             let xml = if profile.filters_foreign_content() && part != XmlPart::Manifest {
                 match crate::foreign_content::filter_foreign_content(xml, control) {
                     Ok(outcome) => {
                         filtered_foreign.merge(outcome.counts);
                         match outcome.xml {
-                            // §2.2.1 末段：什麼都沒濾就用原字串，
-                            // 使序列化來回不會成為判定差異的來源。
+                            // If nothing was filtered, keep using the
+                            // original string so a serialize round-trip
+                            // never becomes a source of verdict differences.
                             None => xml,
                             Some(text) => {
                                 filtered = text;
@@ -616,8 +669,8 @@ pub fn validate_package<R: Read + Seek>(
         .iter()
         .any(|diagnostic| diagnostic.severity == ValidationSeverity::Error);
     let preservation_assertions_passed = match profile {
-        // ADR-0038：`extended-odf` 不做 preservation 斷言——它改變的是
-        // 「合規依哪個一致性類別判定」，不是保留性。
+        // `extended-odf` makes no preservation assertion — it changes which
+        // conformance class compliance is judged against, not preservation itself.
         ValidationProfile::StrictOdf | ValidationProfile::ExtendedOdf => None,
         ValidationProfile::PreservationLab if alien_namespace_seen => Some(true),
         ValidationProfile::PreservationLab => None,
@@ -672,9 +725,12 @@ fn inspection_failure<R: Read + Seek>(
     })
 }
 
-/// ADR-0090 §2.3：宣告面的診斷（不受理值 ⇒ `ODF_VERSION_UNSUPPORTED`、多個受理值 ⇒
-/// `ODF_VERSION_CONFLICT`、與 `expected` 不同 ⇒ `ODF_VERSION_CONFLICT`）維持；
-/// 任一診斷發出即不選 schema（`None`），否則選用**路由值**（R-5），不是宣告集合的唯一值。
+/// The declaration-side diagnostics stay as before (an unaccepted value
+/// emits `ODF_VERSION_UNSUPPORTED`, multiple accepted values emit
+/// `ODF_VERSION_CONFLICT`, and disagreeing with `expected` emits
+/// `ODF_VERSION_CONFLICT`); emitting any of them means no schema is selected
+/// (`None`). Otherwise the **routed value** is selected, not the sole value
+/// of the declared set.
 fn select_version(
     declarations: &[(String, String)],
     routed: RoutedVersion,
@@ -701,8 +757,11 @@ fn select_version(
     let selected = match routed {
         RoutedVersion::Version(version) => version,
         RoutedVersion::Unsupported { part } => {
-            // 所取 part 非 well-formed（域 2 已回報）但其宣告已於第一個相符元素取到且不受理
-            // （R-6 ＋ R-3）：宣告迴圈未收錄它，此處補發；well-formed 時宣告迴圈已發過。
+            // The chosen part isn't well-formed (domain 2 already reported
+            // that), but its declaration was still found at the first
+            // matching element and isn't accepted: the declaration loop
+            // above never saw it, so it's emitted here instead. When the
+            // part is well-formed, the declaration loop already emitted it.
             if !declarations.iter().any(|(name, _)| name == part.as_str()) {
                 diagnostics.push(ValidationDiagnostic::new(
                     ValidationCode::OdfVersionUnsupported,
@@ -736,7 +795,7 @@ fn select_version(
     }
 }
 
-/// ADR-0090 §2.1 R-3：受理集合＝ [`OdfVersion::ALL`]（單一真值源，§2.2），逐字比對、不 trim。
+/// The accepted set is [`OdfVersion::ALL`] (the single source of truth); comparison is literal and not trimmed.
 fn parse_version(value: &str) -> Option<OdfVersion> {
     OdfVersion::ALL
         .iter()
@@ -776,34 +835,41 @@ fn check_required_parts(
     }
 }
 
-/// ADR-0059：域 5（`xlink:href` 掃描）的來源域。
+/// The source domain for domain 5 (the `xlink:href` scan).
 ///
-/// **「封裝中每一個內容為 well-formed XML 的 ZIP entry」**——與
-/// `EXP-P7-019-R02/reimpl/RULES.md` §1.1 同構（該同構是刻意的：`EXP-P7-021`
-/// 的差分以那份重實作為 oracle，兩側掃描域若不同構，量到的會是域的差異）。
+/// **"Every ZIP entry in the package whose content is well-formed XML."**
 ///
-/// **依內容嗅探，不依副檔名**：副檔名不是 ODF 的規範概念，而 `manifest.rdf`
-/// 這種「非 `.xml` 但為 XML」的 entry 在真實文件裡就存在（實測：80/106 fixture
-/// 與 LibreOffice 26.2 新存文件皆有）。
+/// **Based on content sniffing, not the file extension**: the extension
+/// isn't an ODF-specified concept, and `manifest.rdf` — a "not `.xml`, but is
+/// XML" entry — genuinely exists in real documents (observed in a large
+/// share of the fixture corpus, and in freshly-saved LibreOffice documents).
 ///
-/// **域的真實界線比「well-formed XML」窄，五類排除已具名登錄**（ADR-0059 §2.3.1）：
-/// 本函式的實際判準是「64 byte head 嗅探通過**且** `preflight_xml_with_limits()`
-/// 接受」，而後者另拒 (1) 非 UTF-8 的 bytes 或宣告（`XML_ENCODING_UNSUPPORTED`）、
-/// (2) DOCTYPE（`XML_DTD_FORBIDDEN`）、(3) 深度 > 256、(4) 單元素屬性 > 1024、
-/// (5) 名稱 > 1024 bytes。嗅探另要求 `<` 出現在（UTF-8 BOM 後）**前 64 bytes** 內。
-/// 這五類（＋前導空白過長）在對側重實作的域內、在本實作的域外——
-/// **獨立覆核 M1 以五個探針證偽了初稿的「同構」宣稱**，本方複現：
-/// 五類各塞一個懸空 `onLoad` 參照，本實作皆回 `valid: true` 零診斷。
-/// ⇒ 它們是與 §2.3 同格的**具名 fail-open 界限**，且必須在 `EXP-P7-021`
-/// 預先登錄為**預期分歧類**，否則差分會把域差誤計為判定差。
+/// **The real boundary of this domain is narrower than "well-formed XML";
+/// five exclusions are explicitly named.** The actual criterion is "passes a
+/// 64-byte head sniff **and** is accepted by
+/// `preflight_xml_with_limits()`" — and the latter separately rejects (1)
+/// non-UTF-8 bytes or declaration (`XML_ENCODING_UNSUPPORTED`), (2) a
+/// DOCTYPE (`XML_DTD_FORBIDDEN`), (3) depth > 256, (4) more than 1024
+/// attributes on one element, (5) a name longer than 1024 bytes. The sniff
+/// also requires `<` to appear within the **first 64 bytes** (after any
+/// UTF-8 BOM). Each of these five categories (plus overly long leading
+/// whitespace) is a case that could, in principle, be well-formed XML that
+/// this scan still misses — verified directly: seeding each category with a
+/// dangling `onLoad` reference, this implementation reports `valid: true`
+/// with zero diagnostics every time. These are **named fail-open
+/// boundaries**, in the same sense as elsewhere in this file.
 ///
-/// **非 well-formed 的非標準 entry：跳過、不發診斷**——這是 ADR-0059 §2.3
-/// 登錄的**具名 fail-open 界限**。對它們發 `ODF_XML_MALFORMED` 等於連帶放寬
-/// 域 2（well-formedness 診斷面），那是另一個域、須另一份 ADR。
-/// 三個母體上這條路徑零見證，故界限只能以合成 fixture 釘住。
+/// **A non-well-formed, non-standard entry: skipped, no diagnostic.** This
+/// is a **named fail-open boundary**. Emitting `ODF_XML_MALFORMED` for it
+/// would amount to relaxing domain 2 (the well-formedness diagnostics
+/// domain) as a side effect, which is a separate domain requiring its own
+/// deliberate decision. This path has zero witnesses across the corpora this
+/// project has tested against, so the boundary can only be pinned with a
+/// synthetic fixture.
 ///
-/// 標準 part 直接沿用已讀入的 `part_bytes`（避免重讀），其 well-formedness
-/// 已由域 2 判定；非標準 entry 則現讀現嗅。
+/// A standard part reuses the already-read `part_bytes` directly (avoiding a
+/// re-read); its well-formedness was already decided by domain 2. A
+/// non-standard entry is read and sniffed on the spot.
 fn reference_scan_entries<R: Read + Seek>(
     reader: &mut R,
     inspection: &crate::InspectReport,
@@ -813,19 +879,22 @@ fn reference_scan_entries<R: Read + Seek>(
 ) -> Result<Vec<(String, Vec<u8>)>, PackageError> {
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
     for (part, bytes) in part_bytes {
-        // 標準 part：域 2 已判過 well-formedness，此處只取已判為 well-formed 者。
+        // A standard part: domain 2 already decided well-formedness, so
+        // only take the ones already judged well-formed.
         if preflight_xml_with_limits(bytes, control, limits).is_ok() {
             entries.push((part.as_str().to_owned(), bytes.clone()));
         }
     }
 
-    // **archive 只開一次。**
+    // **The archive is opened only once.**
     //
-    // 逐 entry 呼叫 `read_entry()` 會**每次重建 `ZipArchive`**，
-    // 而建構會解析整份 central directory ⇒ 對 N 個 entry 的封裝是 **O(N²)**。
-    // 實測：`fixtures/corpus/CORPUS-LARGE.ods`（**10,000 個 entry**）在那個寫法下
-    // 直接撞穿 60 秒 deadline，把一份原本 `valid` 的文件變成 tool failure。
-    // 這不是理論顧慮——它是本 ADR 實作時第一版就踩到的真實回歸。
+    // Calling `read_entry()` once per entry would **rebuild the
+    // `ZipArchive`** every time, and construction parses the whole central
+    // directory, making a package with N entries **O(N²)** overall. A
+    // package with 10,000 entries was measured to blow through a 60-second
+    // deadline under that approach, turning an otherwise-`valid` document
+    // into a tool failure. This isn't a theoretical concern — it's a real
+    // regression this code hit on its first implementation attempt.
     let candidates: Vec<&str> = inspection
         .entries
         .iter()
@@ -847,8 +916,9 @@ fn reference_scan_entries<R: Read + Seek>(
             if file.size() > limits.max_entry_uncompressed_bytes {
                 return Err(PackageError::code("LIMIT_ENTRY_SIZE_EXCEEDED"));
             }
-            // **先嗅探再決定要不要讀完**：非 XML 的 entry（PNG、字型、二進位）
-            // 只付一個 head 的代價。ODF 封裝裡絕大多數額外 entry 是這一類。
+            // **Sniff first, decide whether to read the rest afterward**:
+            // a non-XML entry (PNG, font, binary) only pays for the head.
+            // Most extra entries in an ODF package are this kind.
             let mut head = [0_u8; XML_SNIFF_HEAD_BYTES];
             let mut filled = 0usize;
             while filled < head.len() {
@@ -881,7 +951,7 @@ fn reference_scan_entries<R: Read + Seek>(
                 }
                 bytes.extend_from_slice(&buffer[..count]);
             }
-            // fail-open 界限（ADR-0059 §2.3）：非 well-formed 即跳過，**不發診斷**。
+            // A fail-open boundary: not well-formed means skip, **no diagnostic**.
             if preflight_xml_with_limits(&bytes, control, limits).is_err() {
                 continue;
             }
@@ -892,18 +962,20 @@ fn reference_scan_entries<R: Read + Seek>(
     Ok(entries)
 }
 
-/// 嗅探用的 head 長度。夠容納 BOM、前導空白與 `<`；不夠長的 entry 照樣可判。
+/// The head length used for sniffing. Long enough for a BOM, leading
+/// whitespace, and `<`; an entry shorter than this can still be judged fine.
 const XML_SNIFF_HEAD_BYTES: usize = 64;
 
-/// 內容嗅探：跳過 **UTF-8** BOM 與前導空白後是否以 `<` 起首。
+/// Content sniffing: after skipping a **UTF-8** BOM and leading whitespace, does it start with `<`?
 ///
-/// **只剝 UTF-8 BOM**——UTF-16 的 XML（開頭 `0xFF 0xFE`／`0xFE 0xFF`）判為非 XML
-/// 而跳過。這與 `preflight_xml_with_limits()` 只收 UTF-8 一致，
-/// 且已登錄為具名的 fail-open 界限（ADR-0059 §2.3.1）。
-/// 初版註解寫「UTF-8/UTF-16 BOM」，與實作不符；獨立覆核 M1 查出。
+/// **Only a UTF-8 BOM is stripped** — UTF-16 XML (starting `0xFF 0xFE` or
+/// `0xFE 0xFF`) is judged not-XML and skipped. This matches
+/// `preflight_xml_with_limits()`, which only accepts UTF-8, and is itself a
+/// named fail-open boundary.
 ///
-/// 不看副檔名（ADR-0059 §2.1）。判定寬鬆是刻意的——真正的關卡是後面的
-/// `preflight_xml_with_limits()`；本函式只負責**不要對每一張 PNG 都跑 XML parser**。
+/// The file extension is not consulted. This is deliberately lenient — the
+/// real gate is `preflight_xml_with_limits()` afterward; this function's
+/// only job is to **avoid running an XML parser on every PNG**.
 fn looks_like_xml(bytes: &[u8]) -> bool {
     let body = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes);
     body.iter()
@@ -955,8 +1027,9 @@ fn check_xlink_references(
                 continue;
             }
             match resolve_package_reference(part, href) {
-                // ADR-0058 §3.5：三個規範上不同的情形，處置同為零 diagnostic。
-                // 逐一列出而不用 `_`，使日後新增歸類必須在此明示落點。
+                // Three normatively distinct cases, all handled as zero
+                // diagnostics. Listed individually instead of with `_`, so
+                // that classifying a new case forces an explicit decision here.
                 Ok(
                     PackageReferenceTarget::SameDocument
                     | PackageReferenceTarget::PackageRoot
@@ -968,11 +1041,14 @@ fn check_xlink_references(
                 Ok(PackageReferenceTarget::Target(_)) => diagnostics.push(
                     xlink_dangling_diagnostic(part, &element_namespace, &element_local),
                 ),
-                // ADR-0043 §6.1：逃出套件根的相對參照依 ODF Part 2 §3.7 是
-                // **外部參照**，不是套件錯誤——規範為它定義了對 package base
-                // IRI 的解析。故改發 `ODF_EXTERNAL_REFERENCE`，且**不套用**
-                // `xlink:actuate` 分級：外部目標存不存在不可觀察，與
-                // `https://` 同格，一律 warning。
+                // A relative reference that escapes the package root is an
+                // **external reference** per the packaging spec, not a
+                // package error — the spec defines resolution against a
+                // package base IRI for exactly this case. So this emits
+                // `ODF_EXTERNAL_REFERENCE` and does **not** apply
+                // `xlink:actuate` grading: whether an external target exists
+                // is not observable, the same as `https://`, so it's always
+                // a warning.
                 Err(PackageReferenceError::EscapesRoot) => {
                     diagnostics.push(external_reference_diagnostic(
                         part,
@@ -981,8 +1057,9 @@ fn check_xlink_references(
                         RELATIVE_EXTERNAL_CAUSE,
                     ));
                 }
-                // 其餘維持無條件 error（ADR-0043 §6.3；ADR-0058 §3.3.4 的
-                // `PercentEncodingInvalid` 同落此處，不鑄新公開碼）。
+                // Everything else stays an unconditional error
+                // (`PercentEncodingInvalid` falls here too, without minting a
+                // new public code).
                 Err(
                     PackageReferenceError::AbsolutePath
                     | PackageReferenceError::InvalidCharacter
@@ -1015,10 +1092,11 @@ fn expanded_element_name(namespace: &[u8], local: &[u8]) -> String {
     )
 }
 
-/// 懸空的套件內參照：解析成功、但目標不在套件裡。
+/// A dangling in-package reference: resolution succeeded, but the target isn't in the package.
 ///
-/// **只有這一條走 `xlink:actuate` 分級**（ADR-0041 §6.1）——分級的正當性是
-/// 「**可觀察的**缺失依載入時機分輕重」，而套件內目標的存在與否確實可觀察。
+/// **This is the only case graded by `xlink:actuate`** — grading is
+/// justified by "an **observable** absence is graded by how urgently it
+/// loads", and whether an in-package target exists is indeed observable.
 fn xlink_dangling_diagnostic(
     part: &str,
     element_namespace: &[u8],
@@ -1041,11 +1119,13 @@ fn xlink_dangling_diagnostic(
     }
 }
 
-/// 指向套件外的參照——帶 scheme 的絕對參照，或逃出套件根的相對參照。
+/// A reference pointing outside the package — either an absolute reference
+/// with a scheme, or a relative reference that escapes the package root.
 ///
-/// **一律 warning，不分級**（ADR-0043 §6.1）：外部目標存不存在**不可觀察**，
-/// 本 library 從不 dereference `xlink:href`。`cause` 區分兩種外部性，因為
-/// 「文件單獨搬移後會不會斷」對它們的答案不同（ADR-0043 §6.2）。
+/// **Always a warning, never graded**: whether an external target exists is
+/// **not observable**, since this library never dereferences `xlink:href`.
+/// `cause` distinguishes the two kinds of externality, because they answer
+/// differently to "would this break if the document were moved on its own?"
 fn external_reference_diagnostic(
     part: &str,
     element_namespace: &[u8],
@@ -1065,9 +1145,9 @@ fn external_reference_diagnostic(
     .warning()
 }
 
-/// 路徑本身不是合法的套件內路徑：開頭 `/`、含 `\` 或 `\0`、組件含 `:`。
+/// The path itself is not a valid in-package path: it starts with `/`, contains `\` or `\0`, or a component contains `:`.
 ///
-/// **無條件 error。** `EscapesRoot` 自 ADR-0043 起**不再**經過本函式。
+/// **Always an error, unconditionally.** `EscapesRoot` no longer goes through this function.
 fn package_reference_error_diagnostic(
     part: &str,
     element_namespace: &[u8],
@@ -1093,32 +1173,37 @@ fn external_reference(value: &str) -> bool {
     prefix.contains(':')
 }
 
-/// ADR-0058：依 ODF Packages §3.7 解析套件內的相對 IRI。
+/// Resolve a relative IRI within a package, following ODF Packages §3.7.
 ///
-/// **基底是含該 IRI 的 part 所在目錄**（步驟 1／5／6／11），逐 part 適用——
-/// 不以「子文件」為單位（§3.1 明文沒有單憑路徑判定子文件的演算法，
-/// 掛在那個概念上會製造規範不存在的判定義務）。
+/// **The base is the directory containing the part that holds the IRI**,
+/// applied part by part — not per "sub-document" (the spec defines no
+/// algorithm for identifying a sub-document from its path alone, so hanging
+/// this on that concept would invent an obligation the spec doesn't impose).
 ///
-/// **百分號：只解 IRI-origin 段，且在解析之後**（§3.3.1／§3.3.2）。
-/// 步驟 12 逐字要求區分段的來源：「Path segments in the relative IRI buffer that
-/// originally came from the relative IRI shall be interpreted according to IRI syntax
-/// rules, while segments that originally came from the file entry path must be
-/// interpreted according to Zip path name syntax rules.」
-/// ⇒ 來自 part 目錄前綴的段**原樣保留**（Zip 檔名記法，字面 `%` 就是字面 `%`），
-/// 來自 href 的段各自解碼一次。
+/// **Percent-decoding applies only to the IRI-origin segments, and only
+/// after resolution.** The spec explicitly distinguishes segments by
+/// provenance: "Path segments in the relative IRI buffer that originally
+/// came from the relative IRI shall be interpreted according to IRI syntax
+/// rules, while segments that originally came from the file entry path must
+/// be interpreted according to Zip path name syntax rules." So a segment
+/// from the part's directory prefix is kept **as-is** (Zip filename syntax —
+/// a literal `%` is a literal `%`), while each segment from the href is
+/// decoded once.
 ///
-/// 順序不可對調：RFC 3986 §2.4「the components and subcomponents … must be parsed
-/// and separated before the percent-encoded octets within those components can be
-/// safely decoded, as otherwise the data may be mistaken for component delimiters」。
-/// 先解 `%2F` 再切 path 會把資料 octet 誤當 delimiter；先解 `%2E%2E` 再消 dot-segment
-/// 會把資料名稱誤當導航。
+/// The order cannot be swapped: per RFC 3986 §2.4, "the components and
+/// subcomponents … must be parsed and separated before the percent-encoded
+/// octets within those components can be safely decoded, as otherwise the
+/// data may be mistaken for component delimiters." Decoding `%2F` before
+/// splitting the path would mistake a data octet for a delimiter; decoding
+/// `%2E%2E` before resolving dot-segments would mistake a data name for
+/// navigation.
 fn resolve_package_reference(
     part: &str,
     value: &str,
 ) -> Result<PackageReferenceTarget, PackageReferenceError> {
     let value = value.split(['#', '?']).next().unwrap_or("");
     if value.is_empty() {
-        // §3.7 步驟 4：path-empty ⇒ same-document reference（RFC 3986 §4.4）。
+        // Path-empty means a same-document reference (RFC 3986 §4.4).
         return Ok(PackageReferenceTarget::SameDocument);
     }
     if value.starts_with('/') {
@@ -1128,8 +1213,10 @@ fn resolve_package_reference(
         return Err(PackageReferenceError::InvalidCharacter);
     }
     let part_directory = part.rsplit_once('/').map_or("", |(parent, _)| parent);
-    // (段, 是否來自 relative IRI)。provenance 必須留到解碼階段——
-    // 對合成後的整條路徑呼叫一次 decoder 會破壞來自 part 前綴的字面 `%`。
+    // (segment, whether it came from the relative IRI). Provenance has to be
+    // carried through to the decoding step — calling the decoder once on
+    // the fully-joined path would corrupt a literal `%` that came from the
+    // part's directory prefix.
     let mut components: Vec<(&str, bool)> = if part_directory.is_empty() {
         Vec::new()
     } else {
@@ -1148,7 +1235,7 @@ fn resolve_package_reference(
         }
     }
     if components.is_empty() {
-        // §3.7 步驟 12：空 buffer 即 package root。
+        // An empty buffer is the package root.
         return Ok(PackageReferenceTarget::PackageRoot);
     }
     let mut resolved = String::new();
@@ -1168,16 +1255,17 @@ fn resolve_package_reference(
     Ok(PackageReferenceTarget::Target(resolved))
 }
 
-/// ADR-0058 §3.3：單一 **IRI-origin** 路徑段的百分號解碼。
+/// Percent-decode a single **IRI-origin** path segment.
 ///
-/// 自 `inspect.rs::decode_manifest_path()` **搬家**而來——解碼器屬於 IRI 面，
-/// 不屬於 manifest 面（`manifest:full-path` 依 §4.16.4 是 Zip 檔名記法的 `string`，
-/// 字面 `%` 就是字面 `%`）。
+/// This decoder belongs to the IRI side, not the manifest side —
+/// `manifest:full-path` is a Zip-filename-syntax `string`, where a literal
+/// `%` is a literal `%`.
 ///
-/// **圍欄**（§3.3.3）：解碼得到 octets，而 ZIP filename 的 byte 編碼由 APPNOTE 決定
-/// ——三版 ODF 逐字引用的 **APPNOTE 6.2.0 對此完全沉默**（`Bit 11: Currently unused.`，
-/// 全文零 charset 規則）。⇒ 解碼結果非合法 UTF-8 即拒絕。
-/// **這不是宣稱那樣的 href 不合法，是宣稱本 library 不判定它。**
+/// **A deliberate limit**: decoding produces octets, but the byte encoding
+/// of a ZIP filename is governed by the ZIP spec, which is silent on
+/// charset rules entirely. So a decoded result that isn't valid UTF-8 is
+/// rejected. **This isn't a claim that such an href is invalid — it's a
+/// claim that this library doesn't judge it.**
 fn decode_iri_segment(segment: &str) -> Result<String, PackageReferenceError> {
     if !segment.contains('%') {
         return Ok(segment.to_owned());
@@ -1197,9 +1285,11 @@ fn decode_iri_segment(segment: &str) -> Result<String, PackageReferenceError> {
         let high = hex_nibble(bytes[position + 1])?;
         let low = hex_nibble(bytes[position + 2])?;
         let decoded = high << 4 | low;
-        // 解出 delimiter 或 NUL：資料 octet 被解成路徑結構，正是 RFC 3986 §2.4
-        // 警告的「data mistaken for component delimiters」。本段已切分完畢，
-        // 故此處只能拒絕，不能重新切分。
+        // Decoding to a delimiter or NUL would mean a data octet gets
+        // interpreted as path structure — exactly the "data mistaken for
+        // component delimiters" that RFC 3986 §2.4 warns about. This
+        // segment has already been split, so the only option here is to
+        // reject, not to re-split.
         if matches!(decoded, 0 | b'/' | b'\\') {
             return Err(PackageReferenceError::PercentEncodingInvalid);
         }
@@ -1218,14 +1308,16 @@ fn hex_nibble(value: u8) -> Result<u8, PackageReferenceError> {
     }
 }
 
-/// ADR-0058 §3.4：目標為套件內**目錄**時的存在性判定。
+/// Existence check when a reference target is a **directory** within the package.
 ///
-/// ODF Packages §4.3 三版逐字：「**Directories have no corresponding file entries
-/// within the Zip file.**」而 §3.7 步驟 12 又說參照可指向「a file or **directory**
-/// name」。兩句合起來，以字面 entry 判定目錄存在在規範上不可能是對的。
+/// ODF Packages says: "**Directories have no corresponding file entries
+/// within the Zip file.**" but also that a reference may point to "a file or
+/// **directory** name". Put together, checking for a literal entry can never
+/// correctly determine that a directory exists.
 ///
-/// **必須比對 `<target>/` 而非 `<target>`**：否則 `Object 1x/a.png` 會使
-/// `Object 1` 看似存在。ADR-0024 在 manifest 面踩過同一個坑。
+/// **This must compare against `<target>/`, not `<target>`**: otherwise
+/// `Object 1x/a.png` would make `Object 1` look like it exists. The
+/// manifest side of this codebase has hit the same pitfall before.
 fn directory_target_present(archive_names: &BTreeSet<String>, target: &str) -> bool {
     let prefix = format!("{target}/");
     archive_names.iter().any(|name| name.starts_with(&prefix))
@@ -1238,17 +1330,21 @@ fn check_image_media_types<R: Read + Seek>(
     control: &ExecutionControl,
     diagnostics: &mut Vec<ValidationDiagnostic>,
 ) -> Result<(), PackageError> {
-    // **archive 只開一次**（ADR-0059 §3.5 的通則）。
+    // **The archive is opened only once.**
     //
-    // 舊寫法逐張圖片呼叫 `read_entry_prefix()`，而那個函式**每次重建
-    // `ZipArchive`** ⇒ 解析整份 central directory ⇒ **O(N²)**。
-    // 實測（宣告 N 張 `image/png`）：500 → 0.67s、1,000 → 2.21s、2,000 → 8.75s
-    // ——乾淨的平方曲線。外插約 5,500 張即撞穿 60 秒 deadline，
-    // 而 `max_entries` 是 10,000 ⇒ **在可受理範圍內就能把一份 valid 文件變成
-    // tool failure**，與域 5 第一版實作的失敗類完全同型。
+    // The old approach called a helper that rebuilt the `ZipArchive` for
+    // every single image, which parses the whole central directory each
+    // time, making this **O(N²)** in the number of declared images.
+    // Measured (for N images declared `image/png`): 500 → 0.67s, 1,000 →
+    // 2.21s, 2,000 → 8.75s — a clean quadratic curve. Extrapolating, around
+    // 5,500 images would blow through a 60-second deadline, while the entry
+    // count limit is 10,000 — **well within the accepted range, this alone
+    // could turn a valid document into a tool failure**, the exact same
+    // failure shape as the reference scan's original implementation.
     //
-    // 這是 ADR-0059 **之前就存在**的缺陷（獨立覆核 M5 查出，本方複現），
-    // 於同批修正——輸出逐份不變，只是不再重建 archive。
+    // This bug predates the reference-scan fix and was corrected in the
+    // same pass — the output for each image is unchanged, the archive is
+    // simply no longer rebuilt.
     let images: Vec<(&String, &String)> = manifest_types
         .iter()
         .filter(|(_, media_type)| matches!(media_type.as_str(), "image/png" | "image/jpeg"))
@@ -1297,7 +1393,7 @@ fn check_image_media_types<R: Read + Seek>(
     Ok(())
 }
 
-/// 影像嗅探讀的 prefix 長度。與舊 `read_entry_prefix(.., 16, ..)` 相同。
+/// The prefix length read for image sniffing.
 const IMAGE_SNIFF_PREFIX_BYTES: usize = 16;
 
 fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
@@ -1383,28 +1479,35 @@ fn hash_source<R: Read + Seek>(
     Ok(output)
 }
 
-/// ADR-0027：把 `PackageError` 分類為公開診斷，`cause` 保留原始核心碼。
+/// Classify a `PackageError` into a public diagnostic, keeping the original
+/// core code in `cause`.
 ///
-/// protocol 層把所有 `LIMIT_*`／`XML_LIMIT_*` 摺疊為單一 `RESOURCE_VALIDATION_LIMIT`，
-/// 呼叫端因而無從得知是哪一道邊界。此函式讓非 validate 路徑也能附上同樣的診斷。
+/// The protocol layer folds every `LIMIT_*`/`XML_LIMIT_*` code into a single
+/// `RESOURCE_VALIDATION_LIMIT`, so the caller would otherwise have no way to
+/// know which specific boundary was hit. This function lets a non-`validate`
+/// code path attach the same diagnostic.
 #[must_use]
 pub fn diagnose_package_error(error: &PackageError) -> ValidationDiagnostic {
     package_error_diagnostic(error.clone())
 }
 
-/// response schema 的 `$defs/diagnostic.cause` 上限（`maxLength: 128`）。
+/// The response schema's limit on `$defs/diagnostic.cause` (`maxLength: 128`).
 const MAX_CAUSE_CHARS: usize = 128;
 
-/// ADR-0027：`cause` 保留原始核心碼。
-/// ADR-0035 §2.5.1：需要定位時，於其後以單一 `:` 接上詞彙定位。
+/// `cause` keeps the original core code.
+/// When a locator is needed, it's appended after a single `:`.
 ///
-/// 核心碼依既有慣例不含 `:`，故**以第一個 `:` 切分即可還原兩者**。
-/// 定位本身可以是巢狀的 `<碼>:<定位>`（例如 `repair` 把被吞掉的投影碼
-/// 連同其定位一併帶出），逐層切分即可。
+/// A core code never contains `:` by convention, so **splitting on the
+/// first `:` recovers both parts**. The locator itself can be nested as
+/// `<code>:<locator>` (for example, when `repair` surfaces a swallowed
+/// projection code together with its own locator) — splitting repeatedly
+/// peels off one layer at a time.
 ///
-/// **上限**：組合後若超過 `MAX_CAUSE_CHARS`，截斷**定位後綴**並以 `…` 標示；
-/// 核心碼永遠完整保留。寧可定位不完整，不可讓回應違反自己的 response schema
-/// ——後者會把一個「文件有問題」的診斷變成一個 tool failure。
+/// **Limit handling**: if the combined string would exceed
+/// `MAX_CAUSE_CHARS`, the **locator suffix** is truncated and marked with
+/// `…`; the core code is always kept complete. An incomplete locator is
+/// preferable to a response that violates its own schema — the latter would
+/// turn a "the document has a problem" diagnostic into a tool failure.
 fn compose_cause(code: String, detail: Option<String>) -> String {
     let Some(detail) = detail else {
         return code;
@@ -1500,7 +1603,7 @@ fn is_tool_failure_code(code: ValidationCode) -> bool {
     )
 }
 
-/// ADR-0055 §3.4：判斷收斂為 `limits::classify_resource_code()` 一份。
+/// This delegates entirely to `limits::classify_resource_code()`, so there's a single place that makes this judgment.
 fn resource_cause(code: &str) -> bool {
     crate::limits::classify_resource_code(code).is_some()
 }
@@ -1760,25 +1863,25 @@ mod tests {
             }
             assert!(
                 actuate.len() <= 1,
-                "元素可達多個相異 xlink:actuate：{:?}",
+                "an element can reach multiple distinct xlink:actuate values: {:?}",
                 actuate
             );
             assert!(
                 !(undeclared && !actuate.is_empty()),
-                "元素同時可達已宣告與未宣告 actuate 的 href scope"
+                "an element can reach both a declared and an undeclared actuate href scope"
             );
             let classification = match actuate.iter().next().map(String::as_str) {
                 Some("onLoad") => XlinkActuate::OnLoad,
                 Some("onRequest") => XlinkActuate::OnRequest,
                 None if undeclared => XlinkActuate::Undeclared,
-                value => panic!("未預期的 xlink:actuate：{value:?}"),
+                value => panic!("unexpected xlink:actuate: {value:?}"),
             };
             for name in &scopes[element].element_names {
                 assert!(
                     derived
                         .insert(expand_schema_qname(name, &bindings), classification)
                         .is_none(),
-                    "元素 expanded name 重複"
+                    "duplicate element expanded name"
                 );
             }
         }
@@ -1815,17 +1918,17 @@ mod tests {
     }
 
     #[test]
-    fn validation_version只接受白名單() {
+    fn version_parsing_only_accepts_the_allow_list() {
         assert_eq!(parse_version("1.1"), Some(OdfVersion::V1_1));
         assert_eq!(parse_version("1.2"), Some(OdfVersion::V1_2));
         assert_eq!(parse_version("1.4"), Some(OdfVersion::V1_4));
         assert_eq!(parse_version("1.5"), None);
         assert_eq!(parse_version(""), None);
-        assert_eq!(parse_version(" 1.4 "), None, "R-3：不 trim");
+        assert_eq!(parse_version(" 1.4 "), None, "not trimmed");
     }
 
     #[test]
-    fn validation_version矛盾不選schema() {
+    fn conflicting_version_declarations_select_no_schema() {
         let mut diagnostics = Vec::new();
         let declarations = vec![
             ("content.xml".to_owned(), "1.3".to_owned()),
@@ -1839,7 +1942,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0041_runtime分類表與schema_lock各版本雙向相等且無跨scope衝突() {
+    fn runtime_xlink_table_matches_schema_lock_versions_with_no_cross_scope_conflict() {
         let catalog = SchemaCatalog::load_from_repository_root(REPOSITORY_ROOT).unwrap();
         let lock: serde_json::Value = serde_json::from_slice(
             &std::fs::read(Path::new(REPOSITORY_ROOT).join("schemas/schema-lock.json")).unwrap(),
@@ -1848,11 +1951,16 @@ mod tests {
         let expected = runtime_xlink_classifications();
         assert_eq!(expected.len(), 36);
         let mut versions = BTreeSet::new();
-        // ADR-0090 落地量得：ODF 1.1 的 document schema 導出 32 列，是 runtime 表的**子映射**
-        // （缺 `chart:chart`、`db:component`、`db:connection-resource`、`db:file-based-database`
-        // 四列——1.1 無 database 命名空間），交集上分類逐列相同。故雙向相等改在**聯集**上課：
-        // 每版導出者 ⊆ runtime 表且值相同（無跨版本衝突）、所有版本之聯集 ＝ runtime 表。
-        // 任一版本新增 runtime 表沒有的元素仍紅；任一元素自**所有**版本消失仍紅。
+        // Some older ODF document schemas derive fewer classified elements
+        // than the runtime table (missing a database namespace that a newer
+        // ODF version added), agreeing on every row they do share. So this
+        // checks equality on the **union** rather than requiring every
+        // version to derive the full set: each version's derived rows must
+        // be a subset of the runtime table with matching values (no
+        // cross-version conflict), and the union across all versions must
+        // equal the runtime table exactly. Any version introducing an
+        // element the runtime table doesn't have still fails; any element
+        // vanishing from **every** version still fails too.
         let mut union: BTreeMap<(String, String), XlinkActuate> = BTreeMap::new();
         for asset in lock["assets"].as_array().unwrap() {
             if asset["role"] != "document" {
@@ -1860,8 +1968,8 @@ mod tests {
             }
             let version_text = asset["odfVersion"].as_str().unwrap();
             let version = parse_version(version_text)
-                .unwrap_or_else(|| panic!("schema lock 出現未支援版本：{version_text}"));
-            assert!(versions.insert(version), "document schema 版本重複");
+                .unwrap_or_else(|| panic!("schema lock has an unsupported version: {version_text}"));
+            assert!(versions.insert(version), "duplicate document schema version");
             let identity = catalog
                 .asset(version, odf_relaxng::SchemaRole::Document)
                 .unwrap();
@@ -1877,22 +1985,22 @@ mod tests {
                 assert_eq!(
                     expected.get(key),
                     Some(classification),
-                    "ODF {version_text} 元素層分類漂移：{key:?}"
+                    "element-level classification drift for ODF {version_text}: {key:?}"
                 );
                 if let Some(previous) = union.insert(key.clone(), *classification) {
-                    assert_eq!(previous, *classification, "跨版本分類衝突：{key:?}");
+                    assert_eq!(previous, *classification, "cross-version classification conflict: {key:?}");
                 }
             }
         }
         assert!(
             !versions.is_empty(),
-            "schema lock 必須至少有一份 document schema"
+            "the schema lock must have at least one document schema"
         );
-        assert_eq!(union, expected, "runtime 表必須恰為所有鎖定 document schema 導出之聯集");
+        assert_eq!(union, expected, "the runtime table must equal the union derived from every pinned document schema");
     }
 
     #[test]
-    fn adr0041_onload斷鏈維持error() {
+    fn onload_dangling_reference_stays_an_error() {
         let diagnostics = xlink_diagnostics(
             std::str::from_utf8(DRAW_NS).unwrap(),
             "draw",
@@ -1913,7 +2021,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0041_onrequest斷鏈降為warning() {
+    fn onrequest_dangling_reference_is_downgraded_to_warning() {
         let diagnostics = xlink_diagnostics(
             std::str::from_utf8(META_NS).unwrap(),
             "meta",
@@ -1934,7 +2042,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0041_未宣告actuate斷鏈維持error() {
+    fn undeclared_actuate_dangling_reference_stays_an_error() {
         let diagnostics = xlink_diagnostics(
             std::str::from_utf8(ANIM_NS).unwrap(),
             "anim",
@@ -1946,7 +2054,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0041_不在表中的外來元素斷鏈維持error() {
+    fn foreign_element_not_in_table_dangling_reference_stays_an_error() {
         let diagnostics =
             xlink_diagnostics("urn:example:foreign", "foreign", "resource", "missing.bin");
         assert_eq!(diagnostics.len(), 1);
@@ -1962,7 +2070,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0044_必要part規則為至少其一() {
+    fn required_parts_rule_is_satisfied_by_at_least_one() {
         let manifest_types = BTreeMap::from([
             ("content.xml".to_owned(), "text/xml".to_owned()),
             ("styles.xml".to_owned(), "text/xml".to_owned()),
@@ -1992,9 +2100,9 @@ mod tests {
     }
 
     #[test]
-    fn adr0044_缺一個必要part不得產生diagnostic() {
-        // ADR-0044 §6.1 的專責反回歸主張：規則是「至少其一」，不能退回
-        // `content.xml` 與 `styles.xml` 兩者皆須的舊行為。
+    fn missing_one_required_part_produces_no_diagnostic() {
+        // The rule is "at least one", not the old behavior requiring both
+        // `content.xml` and `styles.xml`.
         let archive_names = BTreeSet::from(["content.xml".to_owned()]);
         let manifest_types = BTreeMap::from([("content.xml".to_owned(), "text/xml".to_owned())]);
         let mut diagnostics = Vec::new();
@@ -2005,8 +2113,8 @@ mod tests {
     fn assert_unconditional_path_error(value: &str, expected: PackageReferenceError) {
         let error = resolve_package_reference("content.xml", value).unwrap_err();
         assert_eq!(error, expected);
-        // ADR-0043 §6.3：這三種變體維持無條件 error。`EscapesRoot` 不再走
-        // 本函式，故本 helper 只服務它們。
+        // These three variants stay an unconditional error. `EscapesRoot` no
+        // longer goes through this function, so this helper only serves them.
         assert_ne!(error, PackageReferenceError::EscapesRoot);
         let diagnostic = package_reference_error_diagnostic("content.xml", TEXT_NS, b"a");
         assert_eq!(diagnostic.code, ValidationCode::OdfPackageInvalid);
@@ -2023,7 +2131,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0041_反斜線路徑維持error() {
+    fn backslash_in_path_stays_an_error() {
         assert_unconditional_path_error(
             r"Pictures\missing.png",
             PackageReferenceError::InvalidCharacter,
@@ -2031,7 +2139,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0041_nul路徑維持error() {
+    fn nul_byte_in_path_stays_an_error() {
         assert_unconditional_path_error(
             "Pictures/missing\0.png",
             PackageReferenceError::InvalidCharacter,
@@ -2039,7 +2147,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0041_開頭斜線路徑維持error() {
+    fn leading_slash_path_stays_an_error() {
         assert_unconditional_path_error(
             "/Pictures/missing.png",
             PackageReferenceError::AbsolutePath,
@@ -2047,18 +2155,19 @@ mod tests {
     }
 
     #[test]
-    fn adr0041_冒號路徑組件維持error() {
+    fn colon_in_path_component_stays_an_error() {
         assert_unconditional_path_error(
             "Pictures/drive:missing.png",
             PackageReferenceError::ColonInComponent,
         );
     }
 
-    /// ADR-0043 §6.1：逃出套件根＝外部參照，**且不分載體 actuate**。
+    /// Escaping the package root is an external reference, **regardless of the carrier's actuate value**.
     ///
-    /// 兩個載體必須成對斷言。只測 `text:a`（`onRequest`）的話，
-    /// 舊實作的 actuate 分級**也會通過** severity 那一項——
-    /// 真正把新舊行為分開的是 `draw:image`（`onLoad`）那一側。
+    /// Both carriers must be asserted as a pair. Testing only `text:a`
+    /// (`onRequest`) wouldn't distinguish this from an older behavior that
+    /// graded severity by actuate — the case that actually tells them apart
+    /// is `draw:image` (`onLoad`).
     fn assert_root_escape_is_external(prefix: &str, local: &str, expected_subject: &str) {
         let namespace = if prefix == "text" { TEXT_NS } else { DRAW_NS };
         let diagnostics = xlink_diagnostics(
@@ -2079,7 +2188,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0043_onrequest逃出套件根為外部參照warning() {
+    fn onrequest_escaping_package_root_is_an_external_reference_warning() {
         assert_root_escape_is_external(
             "text",
             "a",
@@ -2088,10 +2197,12 @@ mod tests {
     }
 
     #[test]
-    fn adr0043_onload逃出套件根同樣為外部參照warning() {
-        // **本測試是 ADR-0043 的反回歸主張**：`draw:image` 的 actuate 在
-        // schema 中固定為 `onLoad`，舊實作會判 error 並使整份文件 invalid。
-        // 若日後有人把 `EscapesRoot` 接回 actuate 分級，只有這一條會失敗。
+    fn onload_escaping_package_root_is_also_an_external_reference_warning() {
+        // **This is the key anti-regression case**: `draw:image`'s actuate
+        // is fixed as `onLoad` in the schema, and grading by actuate would
+        // classify this as an error, making the whole document invalid.
+        // If actuate grading were ever reintroduced for `EscapesRoot`, this
+        // is the one case that would catch it.
         assert_root_escape_is_external(
             "draw",
             "image",
@@ -2100,12 +2211,12 @@ mod tests {
         assert_eq!(
             classify_xlink_element(DRAW_NS, b"image"),
             Some(XlinkActuate::OnLoad),
-            "前提：draw:image 屬 onLoad 類，否則本測試無法區分新舊行為"
+            "precondition: draw:image must be in the onLoad class, or this test can't distinguish old from new behavior"
         );
     }
 
     #[test]
-    fn adr0043_scheme外部參照帶絕對cause與subject() {
+    fn scheme_external_reference_carries_absolute_cause_and_subject() {
         let diagnostics = xlink_diagnostics(
             std::str::from_utf8(TEXT_NS).unwrap(),
             "text",
@@ -2118,7 +2229,7 @@ mod tests {
         assert_eq!(
             diagnostics[0].cause.as_deref(),
             Some("ODF_REFERENCE_ABSOLUTE_EXTERNAL"),
-            "與相對外部參照必須可區分：文件單獨搬移後只有後者必斷"
+            "must be distinguishable from a relative external reference: only the latter must break if the document is moved on its own"
         );
         assert_eq!(
             diagnostics[0].subject.as_deref(),
@@ -2130,21 +2241,22 @@ mod tests {
                 .as_deref()
                 .unwrap()
                 .contains("example.invalid"),
-            "subject 是元素 expanded name，不得洩漏 href 的值"
+            "subject is the element's expanded name and must not leak the href value"
         );
     }
 
-    /// ADR-0059 §2.1：域 5 的內容嗅探**不看副檔名**。
+    /// Content sniffing (for domain 5) **doesn't look at the file extension**.
     ///
-    /// `manifest.rdf` 是「非 `.xml` 但為 XML」的真實案例——實測存在於
-    /// 80/106 fixture 與 LibreOffice 26.2 新存文件中。
+    /// `manifest.rdf` is a real "not `.xml`, but is XML" case — observed to
+    /// exist in a large share of the fixture corpus and in freshly-saved
+    /// LibreOffice documents.
     #[test]
-    fn adr0059_內容嗅探不看副檔名() {
+    fn content_sniffing_ignores_file_extension() {
         assert!(looks_like_xml(b"<?xml version=\"1.0\"?><rdf:RDF/>"));
         assert!(looks_like_xml(b"  \n\t<office:document-content/>"));
-        // UTF-8 BOM 之後仍算。
+        // Still counts after a UTF-8 BOM.
         assert!(looks_like_xml(b"\xef\xbb\xbf<?xml version=\"1.0\"?>"));
-        // 二進位不算——PNG／JPEG／字型只該付一個 head 的代價。
+        // Binary doesn't count — a PNG/JPEG/font should only pay for one head read.
         assert!(!looks_like_xml(&[0x89, b'P', b'N', b'G', 0x0d]));
         assert!(!looks_like_xml(b"\xff\xd8\xff\xe0"));
         assert!(!looks_like_xml(b""));
@@ -2152,20 +2264,23 @@ mod tests {
         assert!(!looks_like_xml(b"not xml at all"));
     }
 
-    /// **尚未放寬的域必須逐項等於 `STANDARD_PARTS`。**
+    /// **Domains not yet relaxed must all equal `STANDARD_PARTS`.**
     ///
-    /// 這個測試是**放寬的閘**，不是整潔癖：任何一個仍在表內的域被改大，
-    /// 本測試即失敗，迫使改動者去寫那個域自己的 ADR，
-    /// 而不是靜默地一次放寬七個。
+    /// This test is a **relaxation gate**, not tidiness for its own sake:
+    /// growing any domain still in this table fails this test, forcing
+    /// whoever makes that change to deliberately decide to relax that one
+    /// domain, rather than silently relaxing all seven at once.
     ///
-    /// 失敗時**不要改這個測試**——要改的是：確認該域的放寬有 ADR，
-    /// 然後把該域自本表移除並在此註明它的 ADR 編號。
+    /// On failure, **don't just change this test** — first confirm the
+    /// relaxation of that domain has been deliberately decided, then remove
+    /// that domain from this table.
     ///
-    /// **已放寬並移出本表者**：
-    /// - 域 5（`xlink:href` 掃描）——**ADR-0059**，改為 `reference_scan_entries()`
-    ///   （嗅探與 preflight 接受的 XML entry；五類具名排除見該函式的 doc）。
+    /// **Already relaxed and removed from this table**:
+    /// - Domain 5 (the `xlink:href` scan) — now `reference_scan_entries()`
+    ///   (every XML entry that sniffing and preflight accept; the five named
+    ///   exclusions are documented on that function).
     #[test]
-    fn 未放寬的掃描域逐項相等() {
+    fn unrelaxed_scan_domains_match_standard_parts() {
         let domains: [(&str, [(XmlPart, &str); 5]); 6] = [
             ("PARTS_FOR_READING", PARTS_FOR_READING),
             ("PARTS_FOR_WELL_FORMEDNESS", PARTS_FOR_WELL_FORMEDNESS),
@@ -2180,35 +2295,37 @@ mod tests {
         for (name, domain) in domains {
             assert_eq!(
                 domain, STANDARD_PARTS,
-                "{name} 已被放寬——它需要自己的 ADR，且本測試須同批更新"
+                "{name} has been relaxed — it needs its own deliberate decision, and this test must be updated in the same change"
             );
         }
         assert_eq!(
             STANDARD_PARTS.len(),
             5,
-            "五個標準 part 是 `spec/06` §2 pipeline 登錄的域"
+            "the five standard parts are the specified domain"
         );
     }
 
-    /// ADR-0058 §5.2 `T4`：**segment provenance**——來自 part 目錄前綴的段
-    /// **不解碼**，來自 relative IRI 的段解碼。
+    /// **Segment provenance**: a segment from the part's directory prefix is
+    /// **not decoded**, while a segment from the relative IRI is decoded.
     ///
-    /// **ADR-0058 當時把本鍵限定在 unit 層，理由是掃描域凍結為五個標準 part
-    /// ⇒ `d%x/sub.xml` 永不被掃。ADR-0059 解除了那個前提**：
-    /// 該路徑現在端對端可行使，且實測行為正確
-    /// （目標缺席 ⇒ `ODF_REFERENCE_MISSING`／`part: "d%x/sub.xml"`；
-    /// 目標存在 ⇒ 零診斷）。端對端釘樁見
-    /// `tests/host/test_reference_scan_domain.py` 的 `T4-e2e`。
-    /// 本 unit 鍵保留——它比端對端更直接地釘住「前綴段不解碼」這一點。
+    /// This path is now reachable end-to-end (it wasn't when the scan domain
+    /// was frozen to the five standard parts, since `d%x/sub.xml` would
+    /// never have been scanned), and its behavior is verified correct end
+    /// to end (a missing target yields `ODF_REFERENCE_MISSING` with
+    /// `part: "d%x/sub.xml"`; an existing target yields zero diagnostics).
+    /// This unit-level test is kept too — it pins "the prefix segment isn't
+    /// decoded" more directly than the end-to-end test does.
     #[test]
-    fn adr0058_t4_前綴段不解碼而iri段解碼() {
-        // 前綴 `d%x` 是 Zip 檔名記法：字面 `%` 就是字面 `%`。
-        // 整路徑解碼會把它變成無效序列而拒絕——本測試即為此而設。
+    fn prefix_segment_is_not_decoded_while_iri_segment_is() {
+        // The prefix `d%x` is Zip filename syntax: a literal `%` is a
+        // literal `%`. Decoding the whole path would turn it into an
+        // invalid sequence and reject it — this test exists precisely to
+        // catch that.
         assert_eq!(
             resolve_package_reference("d%x/sub.xml", "img.png"),
             Ok(PackageReferenceTarget::Target("d%x/img.png".to_owned()))
         );
-        // IRI 段解碼一次。
+        // The IRI segment is decoded once.
         assert_eq!(
             resolve_package_reference("content.xml", "Pictures/a%20b.png"),
             Ok(PackageReferenceTarget::Target(
@@ -2221,38 +2338,40 @@ mod tests {
                 "Pictures/a%b.png".to_owned()
             ))
         );
-        // 兩者同時出現：前綴保留、IRI 段解碼。
+        // Both at once: the prefix is kept as-is, the IRI segment is decoded.
         assert_eq!(
             resolve_package_reference("d%x/sub.xml", "a%20b.png"),
             Ok(PackageReferenceTarget::Target("d%x/a b.png".to_owned()))
         );
     }
 
-    /// ADR-0058 §5.2 `T5`：**先解析、後解碼**。
+    /// **Parse first, decode second.**
     ///
-    /// RFC 3986 §2.4：「the components and subcomponents … must be parsed and
+    /// RFC 3986 §2.4: "the components and subcomponents … must be parsed and
     /// separated before the percent-encoded octets within those components can be
     /// safely decoded, as otherwise the data may be mistaken for component
-    /// delimiters」。`%2F` 解出的 `/` 是**資料 octet**，不是 delimiter——
-    /// 本段已切分完畢，故只能拒絕，不得重新切分。
+    /// delimiters." The `/` decoded from `%2F` is a **data octet**, not a
+    /// delimiter — this segment has already been split, so the only
+    /// remaining option is to reject it, not re-split it.
     ///
-    /// 若實作改成「先解碼整條再切」，`a%2Fb.png` 會命中字面 entry `a/b.png`
-    /// ——那正是本鍵要防的。
+    /// If this were implemented as "decode the whole thing first, then
+    /// split", `a%2Fb.png` would match the literal entry `a/b.png` — exactly
+    /// what this test is meant to prevent.
     #[test]
-    fn adr0058_t5_解碼不得早於解析與切分() {
+    fn decoding_must_not_happen_before_parsing_and_splitting() {
         assert_eq!(
             resolve_package_reference("content.xml", "a%2Fb.png"),
             Err(PackageReferenceError::PercentEncodingInvalid)
         );
-        // `%2E%2E` 同理：解出的 `..` 不得導航。
+        // Same for `%2E%2E`: the decoded `..` must not navigate.
         assert_eq!(
             resolve_package_reference("Object 1/content.xml", "%2E%2E/a.png"),
             Ok(PackageReferenceTarget::Target(
                 "Object 1/../a.png".to_owned()
             )),
-            "解出的 `..` 是資料，不是 dot-segment"
+            "the decoded `..` is data, not a dot-segment"
         );
-        // 無效序列一律拒絕（RFC 3987 §3.1：`%` MUST NOT 被寬容前處理）。
+        // Invalid sequences are always rejected (RFC 3987 §3.1: `%` MUST NOT be lenient pre-processed).
         for href in ["a%.png", "a%zz.png", "a%2", "a%"] {
             assert_eq!(
                 resolve_package_reference("content.xml", href),
@@ -2260,7 +2379,7 @@ mod tests {
                 "{href}"
             );
         }
-        // 解出 NUL 或反斜線亦拒絕。
+        // Decoding to a NUL byte or a backslash is also rejected.
         for href in ["a%00b", "a%5Cb"] {
             assert_eq!(
                 resolve_package_reference("content.xml", href),
@@ -2270,14 +2389,15 @@ mod tests {
         }
     }
 
-    /// ADR-0058 §3.5：三個零 diagnostic 情形**逐一具名**，且歸類以**解析結果**
-    /// 而非字面形界定。
+    /// The three zero-diagnostic cases are **named individually**, and
+    /// classification is defined by **the resolved result**, not by the
+    /// literal input string.
     ///
-    /// 承重的一格是 `SelfDirectory`：`.` 在**非根 part** 上，舊實作回
-    /// `Ok(Some("META-INF"))` 而落入 dangling 檢查 ⇒ error。
+    /// The case that matters most is `SelfDirectory`: `.` on a **non-root**
+    /// part must not be mistaken for a dangling reference.
     #[test]
-    fn adr0058_零診斷的三個情形逐一具名() {
-        // 步驟 4：剝除後 path-empty ⇒ same-document。
+    fn three_zero_diagnostic_cases_are_named_individually() {
+        // Path-empty after stripping means same-document.
         for href in ["#Frame1", "?x", "", "#"] {
             assert_eq!(
                 resolve_package_reference("content.xml", href),
@@ -2285,7 +2405,7 @@ mod tests {
                 "{href}"
             );
         }
-        // 步驟 12：空 buffer 即 package root。根 part 的 `.` 歸此，不歸 SelfDirectory。
+        // An empty buffer is the package root. `.` on the root part falls here, not SelfDirectory.
         assert_eq!(
             resolve_package_reference("content.xml", "."),
             Ok(PackageReferenceTarget::PackageRoot)
@@ -2294,7 +2414,7 @@ mod tests {
             resolve_package_reference("Object 1/content.xml", ".."),
             Ok(PackageReferenceTarget::PackageRoot)
         );
-        // 解析結果＝part 自身目錄。**舊實作在此回 dangling**（ADR-0058 §3.5）。
+        // The resolved result equals the part's own directory. **This is the case an older implementation misclassified as dangling.**
         assert_eq!(
             resolve_package_reference("META-INF/manifest.xml", "."),
             Ok(PackageReferenceTarget::SelfDirectory)
@@ -2305,13 +2425,10 @@ mod tests {
         );
     }
 
-    /// ADR-0058 §3.4：目錄目標的存在性以**子項前綴**判定，且必須比對
-    /// `<target>/` 而非 `<target>`。
-    ///
-    /// ADR-0024 在 manifest 面踩過同一個坑：比對 `<target>` 會讓
-    /// `Object 1x/a.png` 使 `Object 1` 看似存在。
+    /// A directory target's existence is judged by **a child-entry prefix
+    /// match**, and it must compare against `<target>/`, not `<target>`.
     #[test]
-    fn adr0058_目錄目標以子項前綴判定且不接受病態前綴() {
+    fn directory_target_is_matched_by_child_prefix_and_rejects_pathological_prefixes() {
         let names: BTreeSet<String> = ["Object 1/content.xml".to_owned(), "mimetype".to_owned()]
             .into_iter()
             .collect();
@@ -2321,10 +2438,10 @@ mod tests {
         let pathological: BTreeSet<String> = ["Object 1x/a.png".to_owned()].into_iter().collect();
         assert!(
             !directory_target_present(&pathological, "Object 1"),
-            "同前綴的**檔案**不得使目錄看似存在"
+            "a **file** with the same prefix must not make a directory look like it exists"
         );
 
-        // 根層 entry 不得被誤判為任何目錄的子項。
+        // A root-level entry must not be mistaken for a child of any directory.
         let roots: BTreeSet<String> = ["mimetype".to_owned(), "META-INF/manifest.xml".to_owned()]
             .into_iter()
             .collect();
@@ -2334,7 +2451,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_reference相對解析不允許逃逸() {
+    fn relative_reference_resolution_does_not_allow_escaping() {
         assert_eq!(
             resolve_package_reference("content.xml", "Pictures/a.png"),
             Ok(PackageReferenceTarget::Target("Pictures/a.png".to_owned()))
@@ -2350,16 +2467,16 @@ mod tests {
     }
 
     #[test]
-    fn validation_external_reference只標記不解析() {
+    fn external_reference_is_only_flagged_not_resolved() {
         assert!(external_reference("https://example.invalid/a.png"));
         assert!(external_reference("//example.invalid/a.png"));
         assert!(!external_reference("Pictures/a.png#x"));
         assert!(!external_reference("#bookmark"));
     }
 
-    /// ADR-0027：非 validate 路徑也要能得知是哪一道邊界。
+    /// A non-`validate` code path must also be able to tell which boundary was hit.
     #[test]
-    fn diagnose_package_error保留原始邊界碼於cause() {
+    fn diagnose_package_error_preserves_the_original_boundary_code_in_cause() {
         let error = PackageError::new(
             crate::Diagnostic::error("LIMIT_COMPRESSION_RATIO_EXCEEDED").part("Pictures/x.emf"),
         );
@@ -2367,42 +2484,43 @@ mod tests {
         assert_eq!(
             diagnostic.code,
             ValidationCode::OdfValidationResourceLimit,
-            "公開碼維持凍結"
+            "the public code stays frozen"
         );
         assert_eq!(diagnostic.category, ValidationCategory::ResourceLimit);
         assert_eq!(diagnostic.part.as_deref(), Some("Pictures/x.emf"));
         assert_eq!(
             diagnostic.cause.as_deref(),
             Some("LIMIT_COMPRESSION_RATIO_EXCEEDED"),
-            "具體邊界必須可辨識"
+            "the specific boundary must be identifiable"
         );
-        // 不同邊界必須可區分，否則等同沒帶
+        // Different boundaries must be distinguishable, or carrying this is pointless.
         let other = diagnose_package_error(&PackageError::code("LIMIT_ENTRY_SIZE_EXCEEDED"));
         assert_ne!(other.cause, diagnostic.cause);
     }
 
-    /// ADR-0035 §2.5.1：`detail` 以單一 `:` 接在核心碼之後，且結果**不得**
-    /// 超過 response schema 的 `maxLength: 128`。
+    /// `detail` is appended after the core code with a single `:`, and the
+    /// result must **not** exceed the response schema's `maxLength: 128`.
     ///
-    /// 超過會把一個「文件有問題」的診斷變成 tool failure——比沒有定位更糟。
+    /// Exceeding it would turn a "the document has a problem" diagnostic
+    /// into a tool failure — worse than having no locator at all.
     #[test]
-    fn adr0035_cause以冒號接上定位且不超過schema上限() {
+    fn cause_appends_a_locator_with_a_colon_without_exceeding_the_schema_limit() {
         let diagnostic = diagnose_package_error(&PackageError::new(
             crate::Diagnostic::error("PROJECTION_UNCLASSIFIED_STYLE_REFERENCE")
                 .part("content.xml")
                 .detail("draw:rect@draw:style-name"),
         ));
-        let cause = diagnostic.cause.as_deref().expect("必須帶 cause");
+        let cause = diagnostic.cause.as_deref().expect("must carry a cause");
         assert_eq!(
             cause,
             "PROJECTION_UNCLASSIFIED_STYLE_REFERENCE:draw:rect@draw:style-name"
         );
-        // 消費端的還原方式：以第一個 `:` 切分。
-        let (code, locator) = cause.split_once(':').expect("文法為 <碼>:<定位>");
+        // How a consumer recovers the parts: split on the first `:`.
+        let (code, locator) = cause.split_once(':').expect("the grammar is <code>:<locator>");
         assert_eq!(code, "PROJECTION_UNCLASSIFIED_STYLE_REFERENCE");
         assert_eq!(locator, "draw:rect@draw:style-name");
 
-        // 巢狀（repair 把被吞掉的投影碼連同定位帶出）——逐層切分。
+        // Nested (repair surfaces a swallowed projection code together with its locator) — split one layer at a time.
         let nested = diagnose_package_error(&PackageError::new(
             crate::Diagnostic::error("REPAIR_POSTCONDITION_PROJECTION_FAILED")
                 .detail("PROJECTION_UNCLASSIFIED_STYLE_REFERENCE:draw:rect@draw:style-name"),
@@ -2419,8 +2537,9 @@ mod tests {
             "PROJECTION_UNCLASSIFIED_STYLE_REFERENCE:draw:rect@draw:style-name"
         );
 
-        // 極端定位（未映射 namespace 以 `{uri}local` 全形式出現）必須被截斷，
-        // 且核心碼完整保留。
+        // An extreme locator (an unmapped namespace appearing in its full
+        // `{uri}local` form) must be truncated, while the core code stays
+        // complete.
         let long = diagnose_package_error(&PackageError::new(
             crate::Diagnostic::error("PROJECTION_UNCLASSIFIED_STYLE_REFERENCE").detail(format!(
                 "{{{}}}element@{{{}}}attribute",
@@ -2431,11 +2550,11 @@ mod tests {
         let long_cause = long.cause.as_deref().unwrap();
         assert_eq!(long_cause.chars().count(), MAX_CAUSE_CHARS);
         assert!(long_cause.starts_with("PROJECTION_UNCLASSIFIED_STYLE_REFERENCE:"));
-        assert!(long_cause.ends_with('…'), "截斷須可辨識");
+        assert!(long_cause.ends_with('…'), "truncation must be identifiable");
     }
 
     #[test]
-    fn validation_resource與文件錯誤不冒充() {
+    fn resource_errors_and_document_errors_are_not_conflated() {
         let resource = package_error_diagnostic(PackageError::code("LIMIT_ENTRY_SIZE_EXCEEDED"));
         assert_eq!(resource.code, ValidationCode::OdfValidationResourceLimit);
         assert_eq!(resource.category, ValidationCategory::ResourceLimit);
@@ -2445,7 +2564,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_package_正式odf14最小odt通過() {
+    fn minimal_odf14_odt_passes_validation() {
         let bytes = include_bytes!("../../../fixtures/corpus/CORPUS-ODT-MIN.odt");
         let response = validate_package(
             &mut Cursor::new(bytes.as_slice()),
@@ -2463,7 +2582,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_inspect只讀版本摘要不執行schema裁決() {
+    fn version_summary_is_read_only_and_does_not_run_schema_validation() {
         let bytes = include_bytes!("../../../fixtures/corpus/CORPUS-ODT-MIN.odt");
         let version = detect_content_odf_version(
             &mut Cursor::new(bytes.as_slice()),
@@ -2474,10 +2593,10 @@ mod tests {
         assert_eq!(version, "1.4");
     }
 
-    /// ADR-0090 R-1 取代 ADR-0045 的「content 缺席回退 styles」：本 fixture 無 `content.xml`，
-    /// 路由讀 `meta.xml`（宣告 1.4）。`styles.xml` 不在部序內。
+    /// This fixture has no `content.xml`, so routing reads `meta.xml`
+    /// (which declares 1.4). `styles.xml` is not in the routing order.
     #[test]
-    fn adr0090_版本摘要在content缺席時依部序讀meta() {
+    fn version_summary_reads_meta_by_part_order_when_content_is_absent() {
         let bytes = include_bytes!(
             "../../../fixtures/package-crosschecks/REQUIRED-CONTENT-MISSING.odt"
         );
@@ -2490,11 +2609,12 @@ mod tests {
         assert_eq!(version, "1.4");
     }
 
-    /// ADR-0090 R-1／R-4 取代 ADR-0045 的「content malformed 不得回退 styles」：
-    /// `content.xml` 雖 malformed，但 `meta.xml` 存在且在部序之前，故路由不碰 `content.xml`；
-    /// 該 malformed 由 `validate` 之域 2 回報（此處另斷言）。
+    /// `content.xml` is malformed, but `meta.xml` exists and comes earlier
+    /// in the routing order, so routing never touches `content.xml`; that
+    /// malformed content is reported separately, by `validate`'s domain 2
+    /// (asserted here too).
     #[test]
-    fn adr0090_content_malformed不影響部序在前的meta路由() {
+    fn malformed_content_does_not_affect_routing_to_an_earlier_part() {
         let bytes = include_bytes!(
             "../../../fixtures/resource-failures/fixtures/TRUNCATED-XML.odt"
         );
@@ -2514,10 +2634,10 @@ mod tests {
             &ExecutionControl::default(),
         );
         let report = response.report.expect("validate completes");
-        assert_eq!(report.odf_version, "1.4", "路由值不受 content.xml malformed 影響");
+        assert_eq!(report.odf_version, "1.4", "the routed value is unaffected by content.xml being malformed");
         assert!(
             report.diagnostics.iter().any(|d| d.code == ValidationCode::OdfXmlMalformed),
-            "content.xml 的 malformed 由域 2 回報：{:?}",
+            "content.xml's malformed content is reported by domain 2: {:?}",
             report.diagnostics
         );
     }
@@ -2541,10 +2661,10 @@ mod tests {
     }
 
     #[test]
-    fn adr0046_validate對全部fixture永不發射source_part_absent() {
+    fn validate_never_emits_source_part_absent_for_any_fixture() {
         let mut fixtures = Vec::new();
         collect_odf_fixtures(&Path::new(REPOSITORY_ROOT).join("fixtures"), &mut fixtures);
-        assert!(!fixtures.is_empty(), "fixture 母體不得為空");
+        assert!(!fixtures.is_empty(), "the fixture population must not be empty");
 
         for path in fixtures {
             let mut source = std::fs::File::open(&path).unwrap();
@@ -2566,14 +2686,14 @@ mod tests {
                 diagnostics
                     .into_iter()
                     .all(|diagnostic| diagnostic.code != ValidationCode::OdfSourcePartAbsent),
-                "validate_package() 不得發射 action 層詞彙：{}",
+                "validate_package() must not emit action-layer vocabulary: {}",
                 path.display()
             );
         }
     }
 
     #[test]
-    fn validation_resource_五個package_boundary與limit加一() {
+    fn five_package_boundaries_pass_at_the_limit_and_fail_one_over() {
         let bytes = include_bytes!("../../../fixtures/phase3/corpus/P3-ODT-1.4.odt");
         let baseline = inspect_package(
             &mut Cursor::new(bytes.as_slice()),
@@ -2669,7 +2789,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_failure_panic與adapter_internal都不冒充文件invalid() {
+    fn panics_and_internal_adapter_errors_are_not_reported_as_document_invalid() {
         let panic = adapter_action::<()>(|| panic!("controlled test panic")).unwrap_err();
         assert_eq!(panic.code, ValidationCode::OdfValidatorFailure);
         assert_eq!(panic.category, ValidationCategory::ToolFailure);
@@ -2690,7 +2810,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_security_truncated_dtd_xxe與取消分類固定() {
+    fn malformed_xml_and_execution_control_failures_have_fixed_classification() {
         let root = Path::new(RESOURCE_FIXTURE_ROOT);
         let spec: serde_json::Value = serde_json::from_slice(
             &std::fs::read(root.join("fixtures/fixture-spec.json")).unwrap(),
@@ -2767,7 +2887,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_profile_alien允許與不允許位置不改strict_verdict() {
+    fn alien_namespace_in_allowed_or_disallowed_positions_does_not_change_strict_verdict() {
         let root = Path::new(ALIEN_FIXTURE_ROOT);
         let spec: serde_json::Value = serde_json::from_slice(
             &std::fs::read(root.join("fixtures/fixture-spec.json")).unwrap(),
@@ -2822,7 +2942,8 @@ mod tests {
 
 #[cfg(test)]
 mod adr0090_prototype {
-    // 判準 4 之測試名由 ADR-0090 §4.4 以 grep 錨點指認，含大寫 ASCII，故不改名。
+    // This test's name is pinned by an external grep anchor and intentionally
+    // keeps its non-snake-case ASCII (`ALL`, `ODF_VERSION_UNSUPPORTED`) — do not rename it.
     #![allow(non_snake_case)]
     use super::*;
     #[test]
@@ -2834,12 +2955,13 @@ mod adr0090_prototype {
 
 #[cfg(test)]
 mod adr0090_prototype_r3 {
-    // 判準 4 之測試名由 ADR-0090 §4.4 以 grep 錨點指認，含大寫 ASCII，故不改名。
+    // This test's name is pinned by an external grep anchor and intentionally
+    // keeps its non-snake-case ASCII (`ALL`, `ODF_VERSION_UNSUPPORTED`) — do not rename it.
     #![allow(non_snake_case)]
     use super::*;
     use std::io::{Cursor, Write as _};
 
-    /// T-0090-5: the core detector rejects every non-member value with `ODF_VERSION_UNSUPPORTED`
+    /// The core detector rejects every non-member value with `ODF_VERSION_UNSUPPORTED`
     /// and with no other code. The value is written into every part that declares one, so the
     /// assertion holds whichever part the routing rule reads.
     #[test]

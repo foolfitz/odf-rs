@@ -1,13 +1,13 @@
-//! ADR-0023：computed-style 投影（graduation 自 EXP-P7-001／002）。
+//! Computed-style projection for ODT documents.
 //!
-//! 唯讀。把 ODT 的 `content.xml`＋`styles.xml` 投影為「有序節點大綱
-//! ＋每節點攤平的 computed style ＋每屬性 provenance」。樣式解析順序以
-//! `experiments/EXP-P7-001-style-projection/experiment.md` §1.3 的登錄規則
-//! 為準：節點指定樣式 → `style:parent-style-name` 鏈 → family
-//! `style:default-style`；鏈上較近者覆蓋較遠者。
+//! Read-only. Projects an ODT's `content.xml` + `styles.xml` into an ordered
+//! node outline, with a flattened computed style and per-property provenance
+//! attached to each node. Style resolution follows the node's own style →
+//! the `style:parent-style-name` chain → the family's `style:default-style`,
+//! with closer links in the chain overriding more distant ones.
 //!
-//! 位址與樣式名的型別約束見 ADR-0023 §2.3.2：兩者必須是消費端
-//! （`style_operations`）可接受的形態，不符即 fail closed。
+//! Addresses and style names are constrained to shapes that the consumer
+//! (`style_operations`) can accept; anything else fails closed.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,24 +24,26 @@ const TEXT_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
 const TABLE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
 const DRAW_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
 
-/// 摘錄長度上限（字元數，非 bytes）。`EXP-P7-001` §1.3 登錄值。
+/// Excerpt length limit (characters, not bytes).
 const EXCERPT_CHARS: usize = 80;
-/// 位址深度上限，對齊 request schema 的 `paragraphPath`（0..=15 個 `/`）。
+/// Address depth limit, aligned with the request schema's `paragraphPath` (0..=15 `/`s).
 const MAX_ADDRESS_DEPTH: usize = 16;
-/// 位址每段數值上限，對齊 `paragraphPath` 的 `[0-9]{1,4}`。
+/// Per-segment numeric limit for an address, aligned with `paragraphPath`'s `[0-9]{1,4}`.
 const MAX_ADDRESS_SEGMENT: usize = 9999;
-/// 樣式鏈長度上限，對齊 response schema 的 `level` 上界。
+/// Style chain length limit, aligned with the response schema's `level` upper bound.
 const MAX_CHAIN_LEVEL: usize = 64;
 
 fn projection_error(code: &str) -> PackageError {
     PackageError::new(Diagnostic::error(code))
 }
 
-/// ODF 標準 namespace → canonical prefix。與 `EXP-P7-002` probe 同表。
+/// ODF standard namespace → canonical prefix.
 ///
-/// 表外的 namespace（例如 LibreOffice 的 `loext`／`officeooo` 擴充）**無法**
-/// 產生消費端可接受的 property key，其屬性會被跳過並計入
-/// [`ProjectionStats::skipped_unmapped_properties`]——跳過但可見，不靜默。
+/// A namespace outside this table (for example LibreOffice's `loext` or
+/// `officeooo` extensions) **cannot** produce a property key the consumer
+/// accepts; its attributes are skipped and counted in
+/// [`ProjectionStats::skipped_unmapped_properties`] — skipped but visible,
+/// never silent.
 fn canonical_prefix(namespace: &str) -> Option<&'static str> {
     Some(match namespace {
         "urn:oasis:names:tc:opendocument:xmlns:office:1.0" => "office",
@@ -78,9 +80,10 @@ fn canonical_prefix(namespace: &str) -> Option<&'static str> {
     })
 }
 
-/// 樣式名是否為 response schema `semanticName` 可接受者（ADR-0023 §2.3.2）。
+/// Whether a style name is acceptable as the response schema's `semanticName`.
 ///
-/// 與 request schema 的 pattern 等價：非控制字元，且不含 `/:@*[]<>"'\`。
+/// Equivalent to the request schema's pattern: no control characters, and
+/// none of `/:@*[]<>"'\`.
 fn is_semantic_name(value: &str) -> bool {
     !value.is_empty()
         && value.chars().count() <= 128
@@ -93,36 +96,36 @@ fn is_semantic_name(value: &str) -> bool {
         })
 }
 
-/// 單一 computed style 屬性與其 provenance。
+/// A single computed style property and its provenance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComputedStyleProperty {
-    /// 形如 `style:paragraph-properties/fo:text-align`。
+    /// Shaped like `style:paragraph-properties/fo:text-align`.
     pub property_key: String,
     pub value: String,
-    /// 提供該值的樣式名；default-style 層為 `default-style:<family>`。
+    /// The style name that supplied the value; `default-style:<family>` for the default-style layer.
     pub style: String,
-    /// `content.xml` 或 `styles.xml`。
+    /// `content.xml` or `styles.xml`.
     pub file: String,
-    /// 鏈上層級，0 為節點自身指定的樣式。
+    /// Level in the chain; 0 is the style the node specifies directly.
     pub level: usize,
-    /// `style` 或 `default-style`。
+    /// `style` or `default-style`.
     pub origin: String,
 }
 
-/// 投影中的一個節點。`frame`／`table` 為結構標記，無樣式。
+/// A node in the projection. `frame`/`table` are structural markers with no style.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectionNode {
-    /// element-index path，與 `paragraph-path` 同一位址空間。
+    /// Element-index path, sharing the same address space as `paragraph-path`.
     pub address: String,
-    /// `paragraph`／`heading`／`span`／`frame`／`table`。
+    /// `paragraph`/`heading`/`span`/`frame`/`table`.
     pub kind: String,
     pub excerpt: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outline_level: Option<String>,
     pub style_name: Option<String>,
-    /// 依 `property_key` 字典序排序（決定性）。
+    /// Sorted by `property_key` in lexicographic order (deterministic).
     pub computed_properties: Vec<ComputedStyleProperty>,
 }
 
@@ -134,10 +137,10 @@ pub struct ProjectionStats {
     pub common_styles: usize,
     pub default_styles: usize,
     pub skipped_master_styles: usize,
-    /// 鏈上指向但未定義的樣式名（字典序、去重）。
+    /// Style names referenced in a chain but never defined (sorted, deduplicated).
     pub unresolved_style_refs: Vec<String>,
     pub style_cycles: usize,
-    /// namespace 不在 canonical 表內而被跳過的屬性數（見 [`canonical_prefix`]）。
+    /// Count of properties skipped because their namespace isn't in the canonical table (see [`canonical_prefix`]).
     pub skipped_unmapped_properties: usize,
 }
 
@@ -152,9 +155,9 @@ pub struct DocumentProjection {
 struct StyleDef {
     file: &'static str,
     parent: Option<String>,
-    /// (props element canonical name, attribute canonical name, value)。
+    /// (props element canonical name, attribute canonical name, value).
     properties: Vec<(String, String, String)>,
-    /// 本樣式定義中 namespace 無法映射而略過的屬性數。
+    /// Number of attributes in this style definition skipped because their namespace couldn't be mapped.
     skipped: usize,
 }
 
@@ -220,7 +223,7 @@ fn collect_text(xot: &Xot, node: Node, out: &mut String) {
     }
 }
 
-/// 讀取一個 `style:style`／`style:default-style` 的 `*-properties` 子元素屬性。
+/// Read the `*-properties` child element attributes of a `style:style`/`style:default-style`.
 fn read_style_def(xot: &Xot, node: Node, file: &'static str) -> StyleDef {
     let mut properties = Vec::new();
     let mut skipped = 0usize;
@@ -256,15 +259,15 @@ fn read_style_def(xot: &Xot, node: Node, file: &'static str) -> StyleDef {
     }
 }
 
-/// 走訪一份 part，把樣式定義分類進 [`StyleDb`]。
+/// Walk a part and sort its style definitions into a [`StyleDb`].
 ///
-/// bucket 語意同 `EXP-P7-002` probe：`office:styles` 內為 common、
-/// `office:automatic-styles` 內為 automatic（僅採 `content.xml` 者）、
-/// `office:master-styles` 整棵略過並計數。
+/// Bucket semantics: styles inside `office:styles` are common, styles inside
+/// `office:automatic-styles` are automatic (only those from `content.xml` are
+/// taken), and `office:master-styles` is skipped wholesale and counted.
 fn collect_styles(xot: &Xot, root: Node, file: &'static str, db: &mut StyleDb) {
     fn walk(xot: &Xot, node: Node, file: &'static str, db: &mut StyleDb, bucket: u8) {
         let Some((namespace, local)) = element_name(xot, node) else {
-            // document node 等非 element：不分類，但要往下走。
+            // Non-element nodes (e.g. the document node): not classified, but still walked.
             for child in element_children(xot, node) {
                 walk(xot, child, file, db, bucket);
             }
@@ -299,15 +302,12 @@ fn collect_styles(xot: &Xot, root: Node, file: &'static str, db: &mut StyleDb) {
                 (1, _) => {
                     db.common.insert((family, name), def);
                 }
-                // `styles.xml` 的 `office:automatic-styles`（page layout 相關）
-                // **不在登錄範圍**——automatic style 的 scope 即其所在 part
-                // （ADR-0030 §2.3.2）。
-                //
-                // 這條性質承載 ADR-0032 §2.4.6 的「第 6 款（跨 part 使用者）
-                // 結構上恆假」：若此處放寬，那條前置條件就不再恆假，而它
-                // **並未實作為執行期檢查**。由
-                // `adr0032_styles內的同名automatic_style不參與content的鏈解析`
-                // 釘住。
+                // The `office:automatic-styles` inside `styles.xml` (page-layout
+                // related) is **out of scope** — an automatic style's scope is
+                // the part it lives in, so a `content.xml` node must never
+                // resolve to one defined in `styles.xml`. This is not enforced
+                // as a runtime check; it is pinned by
+                // `automatic_style_in_styles_xml_does_not_participate_in_content_chain_resolution`.
                 _ => {}
             }
         } else if namespace == STYLE_NAMESPACE && local == "default-style" && next_bucket == 1 {
@@ -324,7 +324,8 @@ fn collect_styles(xot: &Xot, root: Node, file: &'static str, db: &mut StyleDb) {
     walk(xot, root, file, db, 0);
 }
 
-/// 自節點指定樣式沿 parent 鏈解析，最後接上 family default-style。
+/// Resolve from a node's own style along the parent chain, finally appending
+/// the family's default-style.
 fn resolve_chain(
     db: &StyleDb,
     family: &str,
@@ -387,61 +388,72 @@ fn format_address(path: &[usize]) -> Result<String> {
         .join("/"))
 }
 
-/// 一個投影節點的樣式引用：讀哪個屬性、算哪個 family。
+/// A projected node's style reference: which attribute to read, which family it counts as.
 ///
-/// ADR-0035 §2.2：`family` 是 `&'static str` 而非 `Option`，
-/// 因此 `project_node()` **無條件**取得 family，型別上不存在「沒有 family」
-/// 這個狀態。
+/// `family` is `&'static str` rather than `Option`, so `project_node()`
+/// **unconditionally** has a family — "no family" isn't a representable state.
 pub struct StyleRef {
-    /// `(namespace, local)`。
+    /// `(namespace, local)`.
     pub attr: (&'static str, &'static str),
     pub family: &'static str,
-    /// provenance 用；本版全為 `"primary"`。
+    /// For provenance; always `"primary"` in this version.
     pub role: &'static str,
 }
 
-/// 投影節點的規格：一列一個 kind。
+/// The spec for a projected node: one row per kind.
 ///
-/// ADR-0035 §2.1：**這是「投影讀什麼」的唯一事實來源**，取代原本三個以字串
-/// `kind` 為鍵的平行 match（`node_kind()`／`node_family()`／
-/// `style_reference_attribute()`）。原表示法的失效方式已實測：在 `node_kind()`
-/// 加一個 kind 而不動 `node_family()`，全部 248 個測試通過（含當時宣稱釘住
-/// 該不變量的測試），因為 `NODE_KINDS` 是不被任何正式程式碼消費的手寫鏡像。
+/// This is the single source of truth for "what the projection reads",
+/// replacing three separate string-`kind`-keyed parallel matches
+/// (`node_kind()`/`node_family()`/`style_reference_attribute()`). The old
+/// representation's failure mode was observed directly: adding a kind to
+/// `node_kind()` without also updating `node_family()` still passed all 248
+/// tests at the time, including the one meant to pin that invariant, because
+/// `NODE_KINDS` was a hand-maintained mirror that no production code actually
+/// consumed.
 pub struct NodeSpec {
-    /// `(namespace, local)`。
+    /// `(namespace, local)`.
     pub element: (&'static str, &'static str),
     pub kind: &'static str,
-    /// 主樣式引用。**存在性由型別保證**——這正是 ADR-0034 §2.6 的不變量
-    /// 從「靠一個擋不住的測試」變成構造性質的地方。
+    /// The primary style reference. **Guaranteed to exist by the type
+    /// itself** — this is what turns the invariant from "held together by a
+    /// test that didn't actually catch violations" into a structural
+    /// property.
     pub primary: StyleRef,
-    /// 其餘樣式引用。ADR-0035 §2.3：形狀先立，**本版恆為空**
-    /// （`adr0035_本版每列只有主引用` 強制）。長度 > 0 需要先回答
-    /// §2.3 列出的三個問題（相同 `propertyKey` 誰勝出、`computedProperties[]`
-    /// 如何表達來自哪一個 ref、以及該變更會改動既有 `project` 回應內容）。
+    /// Any other style references. The shape is established up front but
+    /// **always empty in this version** (enforced by
+    /// `every_node_spec_row_has_only_a_primary_reference`). A non-empty list
+    /// requires first answering three questions: which reference wins for
+    /// the same `propertyKey`, how `computedProperties[]` would indicate
+    /// which reference a value came from, and how that would change the
+    /// existing `project` response shape.
     pub secondary: &'static [StyleRef],
 }
 
 impl NodeSpec {
-    /// 本列的全部樣式引用（主 ＋ 其餘），供 ADR-0035 §2.5 `node-ref` 類的
-    /// 機械比對使用。
+    /// All style references for this row (primary plus the rest), for
+    /// mechanical comparison against the `node-ref` class.
     pub fn refs(&self) -> impl Iterator<Item = &StyleRef> {
         std::iter::once(&self.primary).chain(self.secondary)
     }
 }
 
-/// ADR-0035 §2.1 的 6 列，**ADR-0091 §2.1 補 `table:table-row`／
-/// `table:table-column` 兩列後為 8 列**。與 ADR-0034 的三個 match 行為逐項相同。
+/// The node kinds the projection understands: 6 originally, now 8 after
+/// adding `table:table-row`/`table:table-column`. Behavior matches the
+/// element-classification logic exactly.
 ///
-/// 補入的兩列與既有六列**形式相同**（主引用、無次引用），計算樣式沿用現行機制：
-/// `read_style_def()` 不列舉屬性元素名，`style:table-row-properties`／
-/// `style:table-column-properties` 已可表示；`resolve_chain()` 以 `(family, name)`
-/// 查自動樣式再查共用樣式，尾接 `default-style:{family}`。
-/// **沒有新增任何解析程式碼路徑**（ADR-0091 §2.1）。
+/// The two added rows have the same shape as the existing six (a primary
+/// reference, no secondary reference) and reuse the existing style-resolution
+/// machinery: `read_style_def()` doesn't enumerate property-element names, so
+/// `style:table-row-properties`/`style:table-column-properties` were already
+/// representable; `resolve_chain()` looks up `(family, name)` in automatic
+/// styles then common styles, ending at `default-style:{family}`. **No new
+/// parsing code path was added.**
 ///
-/// **`table:covered-table-cell` 不在此列**（ADR-0034 §2.3：被合併覆蓋的位置，
-/// 其樣式不參與呈現；ADR-0091 §2.12 明文不改）。
-/// **`loext:table-row`／`loext:table-column` 亦不在此列**——它們不是 `table:`
-/// 元素，走訪時佔索引而不發節點（ADR-0091 §2.8）。
+/// **`table:covered-table-cell` is deliberately absent**: it's a
+/// merged-and-covered position whose style doesn't participate in rendering.
+/// **`loext:table-row`/`loext:table-column` are also absent** — they aren't
+/// `table:` elements, so the walk counts them toward the index without
+/// emitting a node for them.
 pub const NODE_SPECS: &[NodeSpec] = &[
     NodeSpec {
         element: (TEXT_NAMESPACE, "p"),
@@ -493,9 +505,10 @@ pub const NODE_SPECS: &[NodeSpec] = &[
         },
         secondary: &[],
     },
-    // ADR-0091 §2.1：以下兩列。位址沿用 `elementPath`（§2.2），
-    // 帶 `table:number-columns-repeated="N"` 的表欄元素是**一個**節點，
-    // 其計算樣式對它代表的每一欄都成立（§2.4）。
+    // The two rows below use the same `elementPath` addressing as everything
+    // else. A table-column element carrying `table:number-columns-repeated="N"`
+    // is projected as **one** node, and its computed style applies to every
+    // column it represents.
     NodeSpec {
         element: (TABLE_NAMESPACE, "table-row"),
         kind: "table-row",
@@ -528,15 +541,19 @@ pub const NODE_SPECS: &[NodeSpec] = &[
     },
 ];
 
-/// ADR-0065 §3.1：`content.xml` 側**被視為樣式引用**的三元組
-/// （`NodeRef ∪ Chain ∪ KnownUnread`）。
+/// The `content.xml`-side triples **treated as style references**
+/// (`NodeRef ∪ Chain ∪ KnownUnread`).
 ///
-/// **`NotAReference` 三列刻意不在內**——那些值可能與樣式名重合但屬不同識別空間
-/// （ADR-0065 §3.1 說明為何排除；理由是「多抓到的全是無害顯現」，
-/// **不是**「計入會偽陽性」）。
+/// **The `NotAReference` rows are deliberately excluded** — their values can
+/// coincide with style names but belong to a different identifier space; the
+/// rationale for excluding them is that including them would only ever
+/// surface harmless extra matches, not false positives, so there is no
+/// safety reason to include them.
 ///
-/// 由 `adr0065_引用載體集合恰為content側三類` 釘住：分類表日後變動時，
-/// 本函數與 ADR-0065 §2.4.2 的聯合覆蓋定理不得靜默分叉。
+/// This is pinned by a test elsewhere in the crate that checks the union of
+/// this function's output against a full re-derivation from the reference
+/// table, so the two cannot silently diverge as the classification table
+/// changes.
 pub(crate) fn content_reference_carriers()
 -> BTreeSet<(&'static str, &'static str, &'static str, &'static str)> {
     STYLE_REFERENCE_SOURCES
@@ -559,33 +576,34 @@ pub(crate) fn content_reference_carriers()
         .collect()
 }
 
-/// 該元素的投影規格；不產生節點者回 `None`。
+/// The projection spec for this element; `None` if it doesn't produce a node.
 fn node_spec(namespace: &str, local: &str) -> Option<&'static NodeSpec> {
     NODE_SPECS
         .iter()
         .find(|spec| spec.element == (namespace, local))
 }
 
-/// 樣式引用來源的分類（ADR-0035 §2.5）。
+/// Classification of a style reference source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefClass {
-    /// 投影讀取，作為節點的樣式引用。**逐項等於 [`NODE_SPECS`] 的 refs**。
+    /// Read by the projection as a node's style reference. **Matches the refs
+    /// of [`NODE_SPECS`] exactly.**
     NodeRef,
-    /// 由 `resolve_chain()` 處理的繼承來源，不是節點引用。
+    /// An inheritance source handled by `resolve_chain()`, not a node reference.
     Chain,
-    /// **已知**是樣式引用，本版**刻意不讀**。
+    /// **Known** to be a style reference, but **deliberately not read** in this version.
     KnownUnread,
-    /// 值可能與樣式名重合，但屬不同識別空間。
+    /// The value can coincide with a style name, but belongs to a different identifier space.
     NotAReference,
 }
 
-/// 一個已分類的 (part, 元素, 屬性) 三元組。
+/// A classified (part, element, attribute) triple.
 pub struct RefSource {
-    /// `"content.xml"` 或 `"styles.xml"`。
+    /// `"content.xml"` or `"styles.xml"`.
     pub part: &'static str,
-    /// 元素 `(namespace, local)`。
+    /// Element `(namespace, local)`.
     pub element: (&'static str, &'static str),
-    /// 屬性 `(namespace, local)`。
+    /// Attribute `(namespace, local)`.
     pub attribute: (&'static str, &'static str),
     pub class: RefClass,
 }
@@ -610,26 +628,29 @@ macro_rules! ref_source {
     };
 }
 
-/// ADR-0035 §2.5 的**凍結分類表**：所有「其值可能是樣式名」的三元組。
+/// The **frozen classification table**: every (part, element, attribute)
+/// triple whose value could plausibly be a style name.
 ///
-/// 掃描時任一未列於此的三元組即拒絕整份投影
-/// （`PROJECTION_UNCLASSIFIED_STYLE_REFERENCE`）——把「未知的引用」從
-/// **靜默忽略**改為 **fail closed**。
+/// During a scan, any triple not listed here rejects the whole projection
+/// with `PROJECTION_UNCLASSIFIED_STYLE_REFERENCE` — an unknown reference
+/// fails closed rather than being silently ignored.
 ///
-/// 以 corpus lock `2026-08-07.1` 的 10 份文件實測建立，經兩次複驗補列後
-/// 定案為 55 個三元組（ADR-0035 §2.5.2 補 3、§2.5.3 再補 8）；
-/// **ADR-0082 §2.1 補 31 列使表在 part 交換下封閉（86）；ADR-0083 §2.2 補 74 列**
-/// **（規範導出）、§2.3 補 12 列（`loext:*`，依裁決），現為 172 個三元組**。
-/// 計數由 `adr0035_分類表無重複三元組` 釘住——本註解**先前寫 47**，
-/// 那是 §2.5.3 之前的中間值。
-/// **該 0 觸發率不可外推**（corpus 10 份、9/10 出自 MODA 工具鏈）。
+/// The table currently holds 172 triples, pinned by
+/// `reference_source_table_has_no_duplicate_triples`. It was built from a
+/// small real-world document sample and later extended to cover
+/// specification-derived rows and the `loext:*` extension namespace; the
+/// observed zero-unclassified rate on that sample cannot be extrapolated to
+/// documents in general.
 ///
-/// **表以 part 為鍵，且該鍵化不再有缺口**：每一列的 part 孿生列必在表中
-/// （`adr0082_分類表在part交換下封閉`），孿生列的 class 由 ADR-0082 §2.2 的
-/// 全函式決定（`adr0082_孿生列的class遵守全函式`），且補列未引入任何新的
-/// (元素, 屬性) 對（`adr0082_對稱補列未引入新的元素屬性對`）。
+/// **The table is keyed by part, and that keying has no gaps**: every row's
+/// twin row for the other part must also be in the table (checked by
+/// `reference_source_table_is_closed_under_part_swap`), the twin row's class
+/// is determined by a total function from the `content.xml`-side class
+/// (checked by `twin_row_class_follows_a_total_function`), and the
+/// part-symmetric rows never introduce a new (element, attribute) pair beyond
+/// what was already classified for the other part.
 pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
-    // --- node-ref（8，等於 NODE_SPECS）---
+    // --- node-ref (matches NODE_SPECS) ---
     ref_source!(
         CONTENT,
         (TEXT_NAMESPACE, "p"),
@@ -660,10 +681,11 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (TABLE_NAMESPACE, "style-name"),
         RefClass::NodeRef
     ),
-    // ADR-0091 §2.6：以下兩列由 `KnownUnread` 翻為 `NodeRef`。
-    // 其 `styles.xml` 孿生列**維持 `KnownUnread`**（ADR-0082 §2.2 的全函式
-    // `NodeRef ↦ KnownUnread`），故本次翻面不動閘門母域的基數（63），
-    // 只把其中兩列自「無 family 標註」移入「可判定」（57 → 55、6 → 8）。
+    // The two rows below flip from `KnownUnread` to `NodeRef`. Their
+    // `styles.xml` twin rows **stay `KnownUnread`** (the total function maps
+    // `NodeRef` to `KnownUnread`), so this flip doesn't change the size of
+    // the gate domain (63) — it only moves two rows from "no family
+    // annotation" to "determinate".
     ref_source!(
         CONTENT,
         (TABLE_NAMESPACE, "table-row"),
@@ -682,7 +704,7 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (DRAW_NAMESPACE, "style-name"),
         RefClass::NodeRef
     ),
-    // --- chain（2 個三元組）---
+    // --- chain (2 triples) ---
     ref_source!(
         CONTENT,
         (STYLE_NAMESPACE, "style"),
@@ -695,16 +717,16 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (STYLE_NAMESPACE, "parent-style-name"),
         RefClass::Chain
     ),
-    // --- known-unread：不投影該元素（ADR-0034 §2.3／§2.10）---
-    // `table:table-row`／`table:table-column` 的 content 側原在此，
-    // ADR-0091 §2.6 起移入上方的 node-ref 區段。
+    // --- known-unread: this element isn't projected ---
+    // `table:table-row`/`table:table-column`'s content-side rows used to be
+    // here; they now live in the node-ref section above.
     ref_source!(
         CONTENT,
         (TABLE_NAMESPACE, "covered-table-cell"),
         (TABLE_NAMESPACE, "style-name"),
         RefClass::KnownUnread
     ),
-    // --- known-unread：LO 擴充命名空間，驗證行為未決（ADR-0024 §7／ADR-0038）---
+    // --- known-unread: LibreOffice extension namespace; validation behavior undecided ---
     ref_source!(
         CONTENT,
         (TEXT_NAMESPACE, "p"),
@@ -729,7 +751,7 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (LOEXT_NAMESPACE, "linked-style-name"),
         RefClass::KnownUnread
     ),
-    // --- known-unread：該元素無 kind（未評估）---
+    // --- known-unread: this element has no kind (not yet evaluated) ---
     ref_source!(
         CONTENT,
         (DRAW_NAMESPACE, "custom-shape"),
@@ -778,14 +800,14 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (TEXT_NAMESPACE, "style-name"),
         RefClass::KnownUnread
     ),
-    // --- known-unread：節點的第二個引用（§2.3：本版 refs 長度為 1）---
+    // --- known-unread: a node's second reference (this version's refs are always length 1) ---
     ref_source!(
         CONTENT,
         (DRAW_NAMESPACE, "frame"),
         (DRAW_NAMESPACE, "text-style-name"),
         RefClass::KnownUnread
     ),
-    // --- known-unread：索引／目錄樣板（無 kind）---
+    // --- known-unread: index/table-of-contents templates (no kind) ---
     ref_source!(
         CONTENT,
         (TEXT_NAMESPACE, "table-of-content-entry-template"),
@@ -816,7 +838,7 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (TEXT_NAMESPACE, "style-name"),
         RefClass::KnownUnread
     ),
-    // --- known-unread：清單層級樣式（無 kind）---
+    // --- known-unread: list-level styles (no kind) ---
     ref_source!(
         STYLES,
         (TEXT_NAMESPACE, "list-level-style-number"),
@@ -847,7 +869,7 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (TEXT_NAMESPACE, "style-name"),
         RefClass::KnownUnread
     ),
-    // --- known-unread：list style 的解析未實作（ADR-0035 §2.5.2 複驗補入）---
+    // --- known-unread: list-style resolution is not implemented ---
     ref_source!(
         CONTENT,
         (TEXT_NAMESPACE, "list"),
@@ -866,12 +888,14 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (STYLE_NAMESPACE, "list-style-name"),
         RefClass::KnownUnread
     ),
-    // --- known-unread：清單型引用屬性與條件樣式對應（ADR-0030 §2.3）---
-    // ADR-0030 把「清單型引用屬性」立為一個**已知危險類別**：
-    // `text:class-names="Standard P42"` 的整值不等於 `P42`，故整值比對會把
-    // `P42` 判為未使用。修復操作的 token 化掃描看得到它，**投影看不到**
-    // （`projection.rs` 全檔無 `class-names`），這正是該 ADR 必須以散文
-    // 推理承接的盲點。列於此使它成為可觸發的事實。
+    // --- known-unread: list-valued reference attributes and conditional-style mapping ---
+    // List-valued reference attributes are a **known-dangerous category**:
+    // `text:class-names="Standard P42"` as a whole string is not equal to
+    // `P42`, so a whole-value comparison would wrongly judge `P42` unused. A
+    // token-aware scan can see through this; the projection cannot (this
+    // file never reads `class-names` at all) — that gap has to be carried by
+    // reasoning elsewhere rather than closed here. Listing it explicitly here
+    // makes the gap something that can actually be triggered and observed.
     ref_source!(
         CONTENT,
         (TEXT_NAMESPACE, "p"),
@@ -920,7 +944,7 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (STYLE_NAMESPACE, "apply-style-name"),
         RefClass::KnownUnread
     ),
-    // --- known-unread：styles.xml 內容不投影（part scope，ADR-0030 §2.3.2）---
+    // --- known-unread: styles.xml content is not projected (part scope) ---
     ref_source!(
         STYLES,
         (TEXT_NAMESPACE, "p"),
@@ -939,7 +963,7 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (DRAW_NAMESPACE, "style-name"),
         RefClass::KnownUnread
     ),
-    // --- known-unread：master／page-layout 圖（形狀與 resolve_chain() 不同）---
+    // --- known-unread: master-page/page-layout graph (a different shape than resolve_chain()) ---
     ref_source!(
         STYLES,
         (STYLE_NAMESPACE, "master-page"),
@@ -958,14 +982,14 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (STYLE_NAMESPACE, "master-page-name"),
         RefClass::KnownUnread
     ),
-    // --- known-unread：樣式圖的其他邊（非繼承）---
+    // --- known-unread: other edges of the style graph (not inheritance) ---
     ref_source!(
         STYLES,
         (STYLE_NAMESPACE, "style"),
         (STYLE_NAMESPACE, "next-style-name"),
         RefClass::KnownUnread
     ),
-    // --- not-a-reference（3）---
+    // --- not-a-reference ---
     ref_source!(
         CONTENT,
         (TABLE_NAMESPACE, "table"),
@@ -984,11 +1008,13 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (STYLE_NAMESPACE, "display-name"),
         RefClass::NotAReference
     ),
-    // --- ADR-0082 §2.1：part 對稱補列（31）---
-    // 每一列的 (元素, 屬性) 皆等於某既有列，只有 `part` 不同。
-    // class 由 ADR-0082 §2.2 的全函式決定：同 class，唯 `NodeRef` 的
-    // `styles.xml` 側孿生降為 `KnownUnread`——投影的節點走訪只在
-    // `content.xml`，由 `adr0035_node_ref類逐項等於規格表` 末段釘住。
+    // --- part-symmetric additions ---
+    // Each row's (element, attribute) equals some existing row's; only
+    // `part` differs. The class follows the total function described above:
+    // same class, except a `NodeRef` row's `styles.xml`-side twin is
+    // downgraded to `KnownUnread` — the projection only walks nodes in
+    // `content.xml`, as pinned by the tail of
+    // `node_ref_class_matches_node_specs_exactly`.
     ref_source!(
         CONTENT,
         (TEXT_NAMESPACE, "list-style"),
@@ -1085,7 +1111,7 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (LOEXT_NAMESPACE, "marker-style-name"),
         RefClass::KnownUnread
     ),
-    // content 側為 `NodeRef`；本側降 `KnownUnread`（ADR-0082 §2.2）。
+    // The content side is `NodeRef`; this side is downgraded to `KnownUnread`.
     ref_source!(
         STYLES,
         (TEXT_NAMESPACE, "h"),
@@ -1140,14 +1166,14 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (TABLE_NAMESPACE, "name"),
         RefClass::NotAReference
     ),
-    // content 側為 `NodeRef`；本側降 `KnownUnread`（ADR-0082 §2.2）。
+    // The content side is `NodeRef`; this side is downgraded to `KnownUnread`.
     ref_source!(
         STYLES,
         (TABLE_NAMESPACE, "table"),
         (TABLE_NAMESPACE, "style-name"),
         RefClass::KnownUnread
     ),
-    // content 側為 `NodeRef`；本側降 `KnownUnread`（ADR-0082 §2.2）。
+    // The content side is `NodeRef`; this side is downgraded to `KnownUnread`.
     ref_source!(
         STYLES,
         (TABLE_NAMESPACE, "table-cell"),
@@ -1178,7 +1204,7 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (TABLE_NAMESPACE, "style-name"),
         RefClass::KnownUnread
     ),
-    // --- ADR-0083 §2.2：規範導出的補列（74） ---
+    // --- specification-derived additions ---
     ref_source!(
         CONTENT,
         (DRAW_NAMESPACE, "connector"),
@@ -1623,7 +1649,7 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (STYLE_NAMESPACE, "font-weight-asian"),
         RefClass::NotAReference
     ),
-    // --- ADR-0083 §2.3：`loext:*` 定位，依裁決（12） ---
+    // --- `loext:*` placement ---
     ref_source!(
         CONTENT,
         (LOEXT_NAMESPACE, "covered-table-cell"),
@@ -1698,22 +1724,27 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
     ),
 ];
 
-/// ADR-0066 §3.2.1：該屬性在釘選 schema 中的值形狀是否為**清單**。
+/// Whether this attribute's value shape is a **list** according to the pinned schema.
 ///
-/// 真值來源是釘選 RelaxNG 的屬性型別：`styleNameRefs` 定義為
-/// `rng:list` of `NCName`（⇒ 空白切分為多個引用），`styleNameRef` 定義為
-/// 單一 `NCName` 或空（⇒ **整值**即一個引用，`"A B"` 是一個不合規的名稱，
-/// 不是兩個引用）。ADR-0066 §2.1／§2.3：在單值位置切 token 會造出幽靈引用，
-/// 那正是修訂 1／2 被否證的機理。
+/// The source of truth is the pinned RelaxNG attribute type: `styleNameRefs`
+/// is defined as an `rng:list` of `NCName` (so whitespace splits it into
+/// multiple references), while `styleNameRef` is defined as a single
+/// `NCName` or empty (so the **whole value** is one reference — `"A B"` is
+/// one non-conformant name, not two references). Splitting on whitespace at
+/// a single-valued position manufactures phantom references, which is
+/// exactly the bug an earlier version of this function had.
 ///
-/// 三份釘選 schema（1.2／1.3／1.4）的 `styleNameRefs` 屬性集合**完全相同**，
-/// 恰為下列四個；由 `adr0066_list_valued恰為釘選schema的style_name_refs屬性`
-/// **動態解析三份 schema** 斷言，不是手抄清單。
+/// The `styleNameRefs` attribute set is **identical** across the three
+/// pinned schema versions (1.2/1.3/1.4) and is exactly the four attributes
+/// checked below; `list_valued_matches_pinned_schema_style_name_refs_attributes`
+/// asserts this by **dynamically parsing all three schemas**, not by
+/// transcribing a list by hand.
 ///
-/// **無 OASIS 型別者（含 `loext:*` 擴充屬性）一律取整值**——那是 ADR-0066
-/// §3.2.1 的明文裁定，不是 schema 推論（ADR-0066 §6 第 9 項）。
+/// **Attributes with no OASIS type (including `loext:*` extension
+/// attributes) always take the whole value** — that's a deliberate ruling,
+/// not something derived from the schema.
 pub(crate) const fn list_valued(attribute: (&str, &str)) -> bool {
-    // `const fn` 內不能用 `matches!` 比對 `&str`，逐項展開。
+    // `matches!` can't compare `&str` inside a `const fn`, so this is spelled out by hand.
     let (namespace, local) = attribute;
     matches_ns_local(namespace, local, TEXT_NAMESPACE, "class-names")
         || matches_ns_local(namespace, local, DRAW_NAMESPACE, "class-names")
@@ -1745,23 +1776,25 @@ const fn const_str_eq(left: &str, right: &str) -> bool {
     true
 }
 
-/// ADR-0066 §3.2.4：一個已分類位置**可能指涉**哪些 family 的 automatic style。
+/// Which style families a classified position **could** reference as an automatic style.
 ///
-/// - `Some(families)` ＝ 由**既有資產**判定：[`NODE_SPECS`] 的 `StyleRef.family`
-///   直接攜帶該位置算哪個 family。這涵蓋 `RefClass::NodeRef` 的 6 個位置
-///   （ADR-0035 §2.5 的 `node-ref` 類**逐項等於** `NODE_SPECS` 的 refs）。
-/// - `None` ＝ **無現成真值來源**。`RefClass::Chain`（1）與
-///   `RefClass::KnownUnread`（**ADR-0083 補列後為 56**；ADR-0082 補列後 33、其前 28）
-///   兩類在分類表中**不攜帶 family 標註**，
-///   本 repo 也沒有別的資產可導出它。依 ADR-0066 §3.2.4 一律
-///   **fail-closed**：視為可指涉任何 family。
+/// - `Some(families)` = determined from an **existing asset**:
+///   [`NODE_SPECS`]'s `StyleRef.family` directly carries which family a
+///   position counts as. This covers the `RefClass::NodeRef` positions
+///   (the `node-ref` class matches [`NODE_SPECS`]'s refs exactly).
+/// - `None` = **no source of truth exists**. The `RefClass::Chain` and
+///   `RefClass::KnownUnread` rows carry no family annotation in the
+///   classification table, and nothing else in this repo can derive one.
+///   These are treated as **fail-closed**: able to reference any family.
 ///
-/// **fail-closed 的方向**：對第 9 款這道拒絕型閘門，`None` ⇒ 多計入 ⇒ 多拒。
-/// ADR-0066 §2.2 已寫明「多拒 ＝ 安全」為假，故這是**保守而非正確**——
-/// 正解是讓分類表攜帶 family，那要動 ADR-0035（ADR-0066 §6 第 13 項）。
+/// **Direction of the fail-closed default**: for the rejection-style gate
+/// this feeds, `None` means "counted in" means "more likely to be rejected".
+/// That is conservative rather than precise — the correct fix would be
+/// having the classification table carry a family for every row, which is a
+/// larger change than this function makes on its own.
 ///
-/// 由 `adr0066_family可指涉性對照涵蓋閘門域且與node_specs一致` 釘住
-/// （量詞取 content 側閘門域全部 **63** 列；ADR-0082 補列後 40、其前 35）。
+/// Pinned by `family_referenceability_covers_gate_domain_and_matches_node_specs`
+/// (quantified over all content-side gate-domain rows).
 pub(crate) fn referenceable_families(
     element: (&str, &str),
     attribute: (&str, &str),
@@ -1772,9 +1805,9 @@ pub(crate) fn referenceable_families(
         .map(|style_ref| std::slice::from_ref(&style_ref.family))
 }
 
-/// ADR-0066 §3.2.4 的過濾述詞：該位置是否可能指涉 `family` 的 automatic style。
+/// Filter predicate: whether this position could reference an automatic style of `family`.
 ///
-/// 無法判定者回 `true`（fail-closed，見 [`referenceable_families`]）。
+/// Indeterminate positions return `true` (fail-closed, see [`referenceable_families`]).
 pub(crate) fn position_may_reference_family(
     element: (&str, &str),
     attribute: (&str, &str),
@@ -1786,12 +1819,11 @@ pub(crate) fn position_may_reference_family(
     }
 }
 
-/// ADR-0066 §3.2.4／§3.2.1 的閘門位置表：content 側
-/// `NodeRef ∪ Chain ∪ KnownUnread` 中**可指涉 `family`** 者，
-/// 附各自的值形狀。
+/// The gate position table: content-side `NodeRef ∪ Chain ∪ KnownUnread`
+/// rows that **could reference `family`**, each with its value shape.
 ///
-/// 回的是 `((元素 ns, 元素 local), (屬性 ns, 屬性 local), 是否清單值)`。
-/// 呼叫端以此做**單次**走訪的查表（ADR-0066 §3.2.5）。
+/// Returns `((element ns, element local), (attribute ns, attribute local), is list-valued)`.
+/// Callers use this as a lookup table for a **single** tree walk.
 pub(crate) fn gate_positions(
     family: &str,
 ) -> BTreeSet<(
@@ -1819,11 +1851,14 @@ pub(crate) fn gate_positions(
         .collect()
 }
 
-/// 宣告樣式名的元素——`style:name` 在這些元素上是**宣告**，不是引用。
+/// Elements that declare a style name — `style:name` on these elements is a
+/// **declaration**, not a reference.
 ///
-/// ADR-0035 §2.5.2：取廣義（含 list style 與 `number:*` 資料樣式）。取窄義
-/// （只認 `style:style`）會使指向 list style 的引用比對不到任何名字、整批不可見，
-/// 而那正是原分類表漏掉三個三元組的成因。
+/// This is deliberately broad (including list styles and `number:*` data
+/// styles). A narrower definition (only `style:style`) would make references
+/// to list styles match no declared name at all and become invisible to the
+/// scan, which is exactly how the classification table originally missed
+/// three triples.
 fn declares_style_name(namespace: &str, local: &str) -> bool {
     match namespace {
         STYLE_NAMESPACE => matches!(local, "style" | "page-layout" | "master-page"),
@@ -1859,11 +1894,12 @@ pub(crate) fn classify_reference(
         .map(|source| source.class)
 }
 
-/// ADR-0035 §2.5 的掃描：未分類的樣式引用即拒絕整份投影。
+/// Scan: an unclassified style reference rejects the whole projection.
 ///
-/// **`style:name` 本身不是候選**——依 ODF 定義它恆為樣式自身的名稱宣告、
-/// 永不為引用，且它正是 `names` 的來源。不排除的話全部宣告站點（本 corpus
-/// 逾 13,000 處）都會成為「未分類引用」。
+/// **`style:name` itself is never a candidate** — by ODF definition it is
+/// always a style's own name declaration, never a reference, and it is
+/// exactly where `names` comes from. Without this exclusion, every
+/// declaration site would itself show up as an "unclassified reference".
 fn reject_unclassified_style_references(
     xot: &Xot,
     document: Node,
@@ -1878,7 +1914,7 @@ fn reject_unclassified_style_references(
         for (name, value) in xot.attributes(node).iter() {
             let (attribute_local, attribute_namespace) = xot.name_ns_str(name);
             if attribute_namespace == STYLE_NAMESPACE && attribute_local == "name" {
-                continue; // 宣告站點，非引用
+                continue; // A declaration site, not a reference.
             }
             if !value.split_whitespace().any(|token| names.contains(token)) {
                 continue;
@@ -1892,7 +1928,8 @@ fn reject_unclassified_style_references(
             {
                 continue;
             }
-            // §2.5.1：多個未分類三元組時取字典序最小者一則，使拒絕為決定性。
+            // With multiple unclassified triples, keep the lexicographically
+            // smallest one so the rejection is deterministic.
             let locator = format!(
                 "{}@{}",
                 qualified(&element_namespace, &element_local),
@@ -1907,8 +1944,8 @@ fn reject_unclassified_style_references(
     }
 }
 
-/// 以 canonical prefix 表示的 QName；prefix 表外的 namespace 保留完整 URI，
-/// 因為那正是我們要指名的東西。
+/// A QName expressed with its canonical prefix; a namespace outside the
+/// prefix table keeps its full URI, since that's exactly what needs naming.
 fn qualified(namespace: &str, local: &str) -> String {
     match canonical_prefix(namespace) {
         Some(prefix) => format!("{prefix}:{local}"),
@@ -1960,12 +1997,12 @@ impl Walker<'_> {
         if let Some(name) = style_name.as_deref()
             && !is_semantic_name(name)
         {
-            // 無法作為消費端 `expectedStyleName` 的名稱：不產生誤導性位址。
+            // Not representable as the consumer's `expectedStyleName`: don't produce a misleading address.
             return Err(projection_error("PROJECTION_STYLE_NAME_UNREPRESENTABLE"));
         }
 
-        // ADR-0035 §2.2：family 由規格表攜帶，此處沒有 `if let Some(family)`
-        // 這條分支——「有節點卻沒有 computed 集合」在型別上不可表達。
+        // The family comes from the spec table, so there's no `if let Some(family)`
+        // branch here — "a node with no computed set" isn't representable in the type.
         let mut computed: BTreeMap<String, ComputedStyleProperty> = BTreeMap::new();
         let chain = resolve_chain(
             self.db,
@@ -1976,7 +2013,7 @@ impl Walker<'_> {
         for (level, chain_level) in chain.iter().enumerate() {
             for (props_name, attr_name, value) in &chain_level.properties {
                 let key = format!("{props_name}/{attr_name}");
-                // 鏈上較近者先寫入即勝出（覆蓋規則）。
+                // Whichever entry closer in the chain is inserted first wins (override rule).
                 computed
                     .entry(key.clone())
                     .or_insert_with(|| ComputedStyleProperty {
@@ -2013,17 +2050,22 @@ fn parse_part(bytes: &[u8], control: &ExecutionControl) -> Result<(Xot, Node)> {
     Ok((xot, document))
 }
 
-/// 投影一份 text family（ODT）文件。
+/// Project a text-family (ODT) document.
 ///
-/// 只讀不寫。`content_xml` 提供結構與 automatic style，`styles_xml` 提供
-/// common style 與 default-style。輸出的節點依文件順序、屬性依 key 字典序，
-/// 相同輸入必定產生相同輸出。
-/// ADR-0034 §2.4：`table:table-column`／`table:table-row` 可用
-/// `table:default-cell-style-name` 為其下儲存格指定預設樣式。那是一條與
-/// `resolve_chain()`（純 parent 鏈）形狀不同的繼承來源，本版**不實作**。
+/// Read-only. `content_xml` supplies structure and automatic styles;
+/// `styles_xml` supplies common styles and default-styles. Output nodes
+/// follow document order and properties are sorted lexicographically by key,
+/// so the same input always produces the same output.
 ///
-/// 不實作而**照樣投影**會產生遺漏繼承來源的 computed style，
-/// 而 `P-2`／`Q-2` 會以那個錯誤基準通過——故出現即拒絕整個投影。
+/// `table:table-column`/`table:table-row` can use
+/// `table:default-cell-style-name` to give their cells a default style. That
+/// is an inheritance source shaped differently from `resolve_chain()`'s pure
+/// parent chain, and this version **does not implement it**.
+///
+/// Projecting anyway without implementing it would produce a computed style
+/// that's silently missing an inheritance source, and downstream consumers
+/// could pass their checks against that wrong baseline — so its presence
+/// rejects the whole projection instead.
 fn reject_cell_default_styles(xot: &Xot, document: Node) -> Result<()> {
     for node in xot.descendants(document) {
         let Some((namespace, local)) = element_name(xot, node) else {
@@ -2055,8 +2097,10 @@ pub fn project_text_document(
 
     reject_cell_default_styles(&content_xot, content_document)?;
 
-    // ADR-0035 §2.5：未分類的樣式引用即拒絕整份投影。在建立 StyleDb 之前做，
-    // 因為它問的是「這份文件有沒有我們沒處理的引用來源」，與解析結果無關。
+    // An unclassified style reference rejects the whole projection. This runs
+    // before building the StyleDb, because the question it asks — "does this
+    // document have a reference source we don't handle?" — is independent of
+    // how resolution turns out.
     let mut declared: BTreeSet<String> = BTreeSet::new();
     collect_declared_names(&content_xot, content_document, &mut declared);
     collect_declared_names(&styles_xot, styles_document, &mut declared);
@@ -2139,7 +2183,7 @@ mod tests {
     }
 
     fn fixture_parts(name: &str) -> (Vec<u8>, Vec<u8>) {
-        // ADR-0034 的 fixture 位於 `fixtures/p7/projection/`，其餘在 corpus。
+        // Some fixtures live in `fixtures/p7/projection/`; the rest are in the corpus.
         let directory = if name.starts_with("P7-PROJ-") {
             "fixtures/p7/projection"
         } else {
@@ -2176,19 +2220,20 @@ mod tests {
         "P7-ODT-STYLE-CHAIN.odt",
     ];
 
-    // ---- ADR-0034：投影 family 擴張 ----
+    // ---- Projection family expansion ----
 
     fn try_project(name: &str) -> Result<DocumentProjection> {
         let (content, styles) = fixture_parts(name);
         project_text_document(&content, &styles, &control())
     }
 
-    // ---- ADR-0069 `K-2`：三桶的登錄域、勝出規則與跨桶查找序的釘住測試 ----
+    // ---- Pinning tests for the three buckets' registration domain, win rule, and cross-bucket lookup order ----
     //
-    // 這三根釘的是 `K-1` 立為契約的解析規則。在此之前這個選擇**沒有任何測試**
-    // ——repo 的 101 份可剖析 fixture 內重複鍵為 0（獨立掃描複驗），所以
-    // 「403 個測試全綠」從來不是「這個選擇沒有契約後果」的證據，只是沒有輸入
-    // 走到那裡。每一根都附紅路徑，見 `probes/2026-08-23-adr-0069-pinning/`。
+    // These pin the resolution rules that were established as a contract.
+    // Before that, this choice had **no test coverage at all** — the repo's
+    // parseable fixtures had zero duplicate keys, so "every test passes" was
+    // never evidence that this choice had no contractual consequences; it
+    // just meant no input had ever exercised it.
 
     const K2_NS: &str = concat!(
         r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#,
@@ -2222,16 +2267,15 @@ mod tests {
             .collect()
     }
 
-    /// `K-2` 第 1 根：**同 part 同鍵重複，文件序後者勝**；且該輸入上
-    /// `autoContentStyles` 為 **distinct 鍵數**，不是 `style:style` 元素數。
+    /// **Same-part, same-key duplicates: the later definition in document
+    /// order wins**; and on such input `autoContentStyles` counts
+    /// **distinct keys**, not `style:style` elements.
     ///
-    /// 這一根同時釘 `K-1` (ii) 與 `K-4` 的計數語意。計數語意此前**在任何有重複
-    /// 的輸入上都沒有釘子**，因為 repo 的 fixture 重複鍵是 0／101。
-    ///
-    /// 紅路徑：`db.auto_content.insert(...)` 改為 `.entry(...).or_insert(...)`
-    /// （留底 `probes/2026-08-22-adr-0068-probes/first-wins-mutation.patch`）。
+    /// This pins both the win rule and the counting semantics. Neither had
+    /// any test coverage on inputs with duplicate keys before this, since
+    /// the repo's fixtures never contained one.
     #[test]
-    fn adr0069_k2_同part同鍵重複取文件序後者且計數為distinct鍵數() {
+    fn duplicate_key_same_part_last_in_document_order_wins_and_counts_distinct_keys() {
         let styles = k2_styles("<office:styles/><office:automatic-styles/>");
         let content = k2_content(
             r#"
@@ -2250,30 +2294,35 @@ mod tests {
         assert_eq!(
             k2_text_align(&projection),
             vec!["end"],
-            "`K-1` (ii)：同 part 同鍵重複由文件序**後者**勝；取到 start 即 first-wins"
+            "same-part, same-key duplicates: the **later** one in document order wins; getting `start` means it's first-wins instead"
         );
         assert_eq!(
             projection.stats.auto_content_styles, 1,
-            "`K-4`：計的是 distinct (family, name) 鍵數，不是 style:style 元素數。\
-             兩個元素、一個鍵 ⇒ 1"
+            "this counts distinct (family, name) keys, not style:style elements. \
+             Two elements, one key => 1"
         );
     }
 
-    /// `K-4` description 的**否定全稱**：重複定義不被任何其他欄位回報。
+    /// The **universal negative** half of the counting contract: duplicate
+    /// definitions are not reported by *any* other field, not just left out
+    /// of the count.
     ///
-    /// description 的末句是對**整份投影**的否定全稱——「duplicate definitions are
-    /// neither counted separately **nor reported by any other field**」——而
-    /// `K-2` 第 1 根只斷言 `stats.autoContentStyles == 1`。「沒有別的欄位報告了
-    /// 重複」在落地批次內**沒有任何釘子**（`adr-0069-rev1-review.md` 的 `B6`）。
+    /// The duplicate-key test above only asserts
+    /// `stats.autoContentStyles == 1`; it says nothing about whether some
+    /// *other* field leaks the fact that a duplicate existed.
     ///
-    /// 釘法：一份含重複鍵的文件與它的**去重孿生檔**（保留勝出的那一份定義），
-    /// 兩者的投影必須逐欄相同。任何日後新增的欄位若洩漏了重複的存在，這裡就紅——
-    /// 這是對「任何其他欄位」的檢查，不是對某個具名欄位的檢查。
+    /// The way to pin this: a document with a duplicate key and its
+    /// **deduplicated twin** (keeping only the winning definition) must
+    /// project to identical output in every field. Any future field that
+    /// leaks the existence of the duplicate makes this fail — this checks
+    /// "no other field", not some specific named field.
     ///
-    /// **上限如實**：它比對的是 `Projection` 這個型別的全部欄位；投影之外的邊界
-    /// 欄位（`source.*` 等輸入自身的性質）不在此，那些本來就會因輸入不同而不同。
+    /// **Scope, stated plainly**: this compares every field of the
+    /// `Projection` type. Boundary fields outside the projection itself
+    /// (properties of the input, such as `source.*`) are out of scope —
+    /// those are expected to differ because the inputs differ.
     #[test]
-    fn adr0069_k4_重複定義不被任何其他欄位回報() {
+    fn duplicate_definitions_are_not_reported_by_any_other_field() {
         let styles = k2_styles("<office:styles/><office:automatic-styles/>");
         let duplicated = k2_content(
             r#"
@@ -2287,7 +2336,7 @@ mod tests {
  </office:automatic-styles>
  <office:body><office:text><text:p text:style-name="P1">x</text:p></office:text></office:body>"#,
         );
-        // 去重孿生檔：只留**勝出**的那一份（文件序後者，依 `K-1` (ii)）。
+        // Deduplicated twin: keep only the **winning** definition (the later one in document order).
         let deduplicated = k2_content(
             r#"
  <office:automatic-styles>
@@ -2304,20 +2353,19 @@ mod tests {
         assert_eq!(
             format!("{with_duplicate:#?}"),
             format!("{without:#?}"),
-            "`K-4`：重複定義的存在洩漏到了投影的某個欄位——description 的末句\
-             「nor reported by any other field」是規範，不是描述"
+            "the existence of the duplicate definition leaked into some field of the projection \
+             — 'not reported by any other field' is a requirement, not just a description"
         );
     }
 
-    /// `K-2` 第 2 根：**跨 part `common` 同鍵，`content.xml` 側勝**。
+    /// **Cross-part `common` duplicates: the `content.xml` side wins.**
     ///
-    /// 攝取序是先 `styles.xml` 後 `content.xml`，故後者覆蓋。`content.xml` 內
-    /// 出現 `office:styles` 是不合規輸入——`K-1` 明文本條買到的是決定性與變更
-    /// 訊號，不是對輸入合法性的背書。
-    ///
-    /// 紅路徑：對調兩次 `collect_styles()` 的呼叫序。
+    /// Ingestion order is `styles.xml` first, then `content.xml`, so the
+    /// latter overrides. `office:styles` inside `content.xml` is
+    /// non-conformant input — this test only buys determinism and a change
+    /// signal, not an endorsement that the input is valid.
     #[test]
-    fn adr0069_k2_跨part同鍵common由content側勝() {
+    fn duplicate_common_key_across_parts_content_side_wins() {
         let styles = k2_styles(
             r#"
  <office:styles>
@@ -2342,16 +2390,14 @@ mod tests {
         assert_eq!(
             k2_text_align(&projection),
             vec!["justify"],
-            "`K-1` (ii)：攝取序先 styles.xml 後 content.xml ⇒ content 側勝"
+            "ingestion order is styles.xml then content.xml, so content.xml wins"
         );
-        assert_eq!(projection.stats.common_styles, 1, "同鍵跨 part 仍是一個鍵");
+        assert_eq!(projection.stats.common_styles, 1, "the same key across parts is still one key");
     }
 
-    /// `K-2` 第 3 根：**跨桶查找序——`auto_content` 先於 `common`**。
-    ///
-    /// 紅路徑：對調 `resolve_chain()` 內 `or_else` 的查找序。
+    /// **Cross-bucket lookup order: `auto_content` before `common`.**
     #[test]
-    fn adr0069_k2_跨桶查找序auto先於common() {
+    fn bucket_lookup_order_prefers_automatic_over_common() {
         let styles = k2_styles(
             r#"
  <office:styles>
@@ -2375,22 +2421,24 @@ mod tests {
         assert_eq!(
             k2_text_align(&projection),
             vec!["center"],
-            "`K-1` (iii)：具名查找先 auto_content 後 common；取到 start 即查找序相反"
+            "named lookup checks auto_content before common; getting `start` means the order is reversed"
         );
     }
 
-    /// ADR-0035 §4 gate 3：本版每列**只有主引用**。
+    /// Every [`NodeSpec`] row has **only a primary reference** in this version.
     ///
-    /// `secondary` 非空即代表一個節點有多個樣式引用，而 §2.3 列出的三個問題
-    /// （相同 `propertyKey` 誰勝出、`computedProperties[]` 如何表達來自哪一個
-    /// ref、既有 `project` 回應內容如何改變）在本版**尚未回答**。解除這條約束
-    /// 必須先有回答那三個問題的 ADR。
+    /// A non-empty `secondary` would mean a node has multiple style
+    /// references, which raises three unanswered questions: which reference
+    /// wins for the same `propertyKey`, how `computedProperties[]` would
+    /// express which reference a value came from, and how the existing
+    /// `project` response shape would need to change. Lifting this
+    /// constraint requires answering those first.
     #[test]
-    fn adr0035_本版每列只有主引用() {
+    fn every_node_spec_row_has_only_a_primary_reference() {
         for spec in NODE_SPECS {
             assert!(
                 spec.secondary.is_empty(),
-                "kind `{}` 有 {} 個次要引用；ADR-0035 §2.3 要求本版恆為空",
+                "kind `{}` has {} secondary references; this version requires it to always be empty",
                 spec.kind,
                 spec.secondary.len()
             );
@@ -2399,18 +2447,21 @@ mod tests {
         }
     }
 
-    /// ADR-0032 §2.4.6 的承載物：**automatic style 的 scope 即其所在 part**。
+    /// Gives a concrete, triggerable test to the invariant that
+    /// **an automatic style's scope is the part it lives in**.
     ///
-    /// 該 ADR 把第 6 款（跨 part 使用者）判為**結構上恆假**，並據此
-    /// **不**實作為執行期檢查——理由是加一個永遠不觸發的檢查等於加一段永遠
-    /// 沒有 fixture 的路徑。第三審接受該判斷，但指出「恆假」這個性質本身
-    /// 當時**沒有被任何東西釘住**：它靠的是 `collect_styles()` 的一行註解。
+    /// Cross-part use of an automatic style is structurally impossible and
+    /// is therefore not implemented as a runtime check — adding a check that
+    /// can never fire would just be a code path with no fixture ever
+    /// exercising it. But "structurally impossible" itself was previously
+    /// backed by nothing but a one-line comment in `collect_styles()`.
     ///
-    /// 本測試給它承載物，且**可以觸發**：在 `styles.xml` 的
-    /// `office:automatic-styles` 放一個與 `content.xml` 同名的 automatic
-    /// style，斷言 content 節點的鏈解析**不**取到它。
+    /// This test makes it triggerable: put an automatic style in
+    /// `styles.xml`'s `office:automatic-styles` with the same name as one in
+    /// `content.xml`, and assert that a content node's chain resolution does
+    /// **not** pick it up.
     #[test]
-    fn adr0032_styles內的同名automatic_style不參與content的鏈解析() {
+    fn automatic_style_in_styles_xml_does_not_participate_in_content_chain_resolution() {
         const NS: &str = concat!(
             r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#,
             r#" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0""#,
@@ -2430,7 +2481,7 @@ mod tests {
 </office:document-styles>"#
         );
 
-        // 情境 A：content.xml 自己也定義 P1。取到的必須是 content 那一份。
+        // Scenario A: content.xml also defines P1 itself. Resolution must pick the content.xml one.
         let with_own = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <office:document-content{NS}>
@@ -2454,12 +2505,13 @@ mod tests {
         assert_eq!(
             aligns,
             vec!["start"],
-            "必須取 content.xml 的 P1；取到 center 即代表 styles.xml 的 \
-             automatic style 進了登錄範圍"
+            "must resolve to content.xml's P1; getting `center` means the styles.xml \
+             automatic style leaked into scope"
         );
 
-        // 情境 B：content.xml **沒有** P1。styles.xml 的同名者不得被取用——
-        // 該引用應維持未解析，而不是靜默借用另一個 part 的定義。
+        // Scenario B: content.xml has **no** P1. The same-named one in
+        // styles.xml must not be used — the reference should stay
+        // unresolved rather than silently borrowing another part's definition.
         let without_own = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <office:document-content{NS}>
@@ -2471,43 +2523,44 @@ mod tests {
             project_text_document(without_own.as_bytes(), styles.as_bytes(), &control()).unwrap();
         assert!(
             projection.nodes[0].computed_properties.is_empty(),
-            "styles.xml 的 automatic style 不得被 content 的鏈解析取用"
+            "content's chain resolution must not pick up styles.xml's automatic style"
         );
         assert_eq!(
             projection.stats.unresolved_style_refs,
             vec!["P1".to_owned()],
-            "應如實回報為未解析，而非靜默略過"
+            "must be honestly reported as unresolved, not silently skipped"
         );
     }
 
-    /// ADR-0035 §4 gate 6：未分類的樣式引用使整份投影 fail closed，
-    /// 且診斷**指名是哪一個三元組**。
+    /// An unclassified style reference fails the whole projection closed,
+    /// and the diagnostic **names which triple** triggered it.
     ///
-    /// 一個不說是哪一個的碼，只完成了「讓文件自己說有一個你沒處理的引用」
-    /// 的前半——呼叫端知道有，卻不知道是什麼。這是 ADR-0027／ADR-0031／
-    /// ADR-0034 §2.7.1 第 5 項處理過三次的同一種資訊缺失（§2.5.1）。
+    /// A code that doesn't say which triple only does half the job of
+    /// letting the document say "there's a reference you don't handle" — the
+    /// caller knows something's wrong but not what. Losing that locator is
+    /// the same information gap that has bitten this codebase more than once.
     #[test]
-    fn adr0035_未分類的樣式引用使投影fail_closed且指名三元組() {
+    fn unclassified_style_reference_fails_closed_and_names_the_triple() {
         let error = try_project("P7-PROJ-UNCLASSIFIED-REF.odt")
-            .expect_err("未分類的樣式引用必須拒絕整份投影");
+            .expect_err("an unclassified style reference must reject the whole projection");
         let diagnostic = error.diagnostic();
         assert_eq!(diagnostic.code, "PROJECTION_UNCLASSIFIED_STYLE_REFERENCE");
         assert_eq!(diagnostic.part.as_deref(), Some("content.xml"));
         assert_eq!(
             diagnostic.detail.as_deref(),
             Some("draw:rect@{urn:x-odf-rs:test:unclassified:1.0}style-ref"),
-            "cause 必須指名觸發拒絕的 (元素, 屬性)"
+            "the cause must name the (element, attribute) that triggered the rejection"
         );
 
-        // 同一份 fixture 若把該三元組分類掉就會通過——確認拒絕的成因**是**
-        // 分類表，不是那份文件的其他構造。
+        // The same fixture passes if that triple is added to the
+        // classification table — confirming the rejection's cause **is**
+        // the classification table, not some other construct in the document.
         //
-        // **載體是外來命名空間的合成屬性，不是真實 ODF 載體。** 本 fixture 原用
-        // `draw:rect@draw:style-name`，其「未分類」是**語料條件式**的，ADR-0083 §2.1
-        // 把它收進表後這道 gate 就量不到東西了（該次落地即由下面這條守衛擋下）。
-        // 分類表按定義會長到任何「值可能是樣式名」的真實三元組上，故沒有真實三元組
-        // 能長期擔任「恆未分類」；外來命名空間的屬性可以。見
-        // `tools/build_projection_fixtures.py` 的 `unclassified_reference()`。
+        // **The carrier is a synthetic attribute in a foreign namespace, not
+        // a real ODF carrier.** A real ODF attribute can't be relied on to
+        // stay unclassified forever, since the classification table is
+        // meant to grow to cover every real triple whose value could
+        // plausibly be a style name — but a foreign-namespace attribute can.
         assert!(
             classify_reference(
                 CONTENT,
@@ -2515,18 +2568,21 @@ mod tests {
                 ("urn:x-odf-rs:test:unclassified:1.0", "style-ref"),
             )
             .is_none(),
-            "本測試假設該三元組未分類；若日後將其分類，須改用另一個未分類者"
+            "this test assumes this triple is unclassified; if it's ever classified, switch to a different unclassified one"
         );
     }
 
-    /// ADR-0035 §4 gate 8：分類表的 `node-ref` 類與 `NODE_SPECS` 的 refs
-    /// **逐項相等**。
+    /// The classification table's `node-ref` class **matches** `NODE_SPECS`'s
+    /// refs **exactly**.
     ///
-    /// 兩張表各自可改，這條斷言使它們不能分歧：新增一個 kind 卻沒把它的引用
-    /// 屬性列為 `node-ref`，掃描就會把該屬性當成「未分類」而拒絕整份投影；
-    /// 反之則是分類表宣稱投影讀某個屬性、實際沒讀。
+    /// Both tables can be edited independently, so this assertion is what
+    /// keeps them from diverging: add a kind without listing its reference
+    /// attribute as `node-ref`, and the scan treats that attribute as
+    /// "unclassified" and rejects the whole projection; get it backwards and
+    /// the classification table claims the projection reads an attribute it
+    /// doesn't actually read.
     #[test]
-    fn adr0035_node_ref類逐項等於規格表() {
+    fn node_ref_class_matches_node_specs_exactly() {
         let mut from_table: Vec<(&str, &str, &str, &str)> = STYLE_REFERENCE_SOURCES
             .iter()
             .filter(|source| source.class == RefClass::NodeRef)
@@ -2556,30 +2612,33 @@ mod tests {
         from_specs.sort_unstable();
         assert_eq!(
             from_table, from_specs,
-            "分類表的 node-ref 類與 NODE_SPECS 的 refs 不一致"
+            "the classification table's node-ref class doesn't match NODE_SPECS's refs"
         );
 
-        // `node-ref` 皆位於 content.xml——ADR-0030 §2.3.2 的 part scope。
+        // `node-ref` rows are always in content.xml (that's the part scope for automatic styles).
         for source in STYLE_REFERENCE_SOURCES {
             if source.class == RefClass::NodeRef {
-                assert_eq!(source.part, CONTENT, "node-ref 只在 content.xml");
+                assert_eq!(source.part, CONTENT, "node-ref only ever applies to content.xml");
             }
         }
     }
 
-    /// ADR-0066 §3.2.2：`list_valued()` **恰為**釘選 schema 中
-    /// `styleNameRefs` 型的屬性——三份 schema（1.2／1.3／1.4）各自動態解析。
+    /// `list_valued()` is **exactly** the set of attributes typed
+    /// `styleNameRefs` in the pinned schemas — each of the three schema
+    /// versions (1.2/1.3/1.4) is parsed dynamically.
     ///
-    /// 這條測試釘的是「與釘選 schema 同步」，不是鍵的形狀
-    /// （ADR-0066 §3.2.2 已證：在三份 schema 中 `styleNameRefs` ⟺
-    /// local name ∈ {`class-names`, `stroke-dash-names`}，故以 local name 為鍵
-    /// 與以 `(namespace, local)` 為鍵**外延相同**，任何變異都分辨不出。
-    /// 選 `(namespace, local)` 只為與表的其餘部分同形）。
+    /// This test pins staying in sync with the pinned schema, not the shape
+    /// of the key (in all three schemas, `styleNameRefs` corresponds exactly
+    /// to local name ∈ {`class-names`, `stroke-dash-names`}, so keying on
+    /// local name alone or on `(namespace, local)` are extensionally
+    /// identical here and no mutation could tell them apart — `(namespace,
+    /// local)` is used only to match the shape of the rest of the table).
     ///
-    /// 解析方式與 `adr0038_命名空間清單與schema_lock各版本雙向相等` 同形：
-    /// 走 `SchemaCatalog` 的**已驗 SHA-256** 資產，不是直接讀檔。
+    /// Parsed the same way as the analogous dynamically-enumerated version
+    /// assertion elsewhere in the crate: through `SchemaCatalog`'s
+    /// **SHA-256-verified** assets, not by reading the file directly.
     #[test]
-    fn adr0066_list_valued恰為釘選schema的style_name_refs屬性() {
+    fn list_valued_matches_pinned_schema_style_name_refs_attributes() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let catalog = SchemaCatalog::load_from_repository_root(&root).unwrap();
 
@@ -2590,8 +2649,9 @@ mod tests {
                 .unwrap();
             versions += 1;
 
-            // RelaxNG 文法本身是 XML；以 xot 解析，找出內容為
-            // `<ref name="styleNameRefs"/>` 的 `<attribute name="prefix:local">`。
+            // The RelaxNG grammar is itself XML; parse it with xot and find
+            // every `<attribute name="prefix:local">` whose content is
+            // `<ref name="styleNameRefs"/>`.
             let mut xot = Xot::new();
             let document = xot.parse(&text).unwrap();
             let prefixes = schema_prefix_bindings(&text);
@@ -2624,24 +2684,25 @@ mod tests {
                 }
                 let (prefix, attribute_local) = qualified
                     .split_once(':')
-                    .expect("ODF schema 的屬性名皆有前綴");
+                    .expect("every attribute name in the ODF schema has a prefix");
                 let namespace = prefixes
                     .get(prefix)
-                    .unwrap_or_else(|| panic!("schema 未宣告前綴 `{prefix}`"));
+                    .unwrap_or_else(|| panic!("schema does not declare prefix `{prefix}`"));
                 from_schema.insert((namespace.clone(), attribute_local.to_owned()));
             }
 
-            // 正控制：若解析出 0 個，這條測試就是空的。
+            // Positive control: if parsing found 0, this test is vacuous.
             assert!(
                 !from_schema.is_empty(),
-                "自 ODF schema 解析出 0 個 styleNameRefs 屬性——解析壞了"
+                "parsed 0 styleNameRefs attributes out of the ODF schema — parsing is broken"
             );
-            // 反平凡：每份 schema 各恰有這四個（1.1 亦然）。少解析到一個也會紅，
-            // 否則「解析壞了但還剩一個」仍會通過。
+            // Anti-triviality: each schema has exactly these four (1.1 included too).
+            // Parsing one fewer would also fail here, otherwise "parsing is
+            // broken but one is still left" would pass.
             assert_eq!(
                 from_schema.len(),
                 4,
-                "釘選 schema 的 styleNameRefs 屬性應為 4 個，實得 {from_schema:?}"
+                "the pinned schema should have 4 styleNameRefs attributes, got {from_schema:?}"
             );
 
             let from_code: BTreeSet<(String, String)> = from_schema
@@ -2651,19 +2712,19 @@ mod tests {
                 .collect();
             assert_eq!(
                 from_code, from_schema,
-                "有 styleNameRefs 屬性未被 list_valued() 認出"
+                "some styleNameRefs attribute was not recognized by list_valued()"
             );
         }
         assert_eq!(
             versions,
             OdfVersion::ALL.len(),
-            "每一份釘選 document schema 都要跑（ADR-0090 後為 {} 份）",
+            "every pinned document schema must be exercised ({} versions)",
             OdfVersion::ALL.len()
         );
 
-        // 反向：`list_valued()` 為真者**恰為**那四個，不多不少。
-        // 量詞取 `STYLE_REFERENCE_SOURCES` 全表（172 列）——ADR-0066 §3.2.2。
-        // 本註解在 ADR-0082 落地時漏改（當時已是 86），ADR-0083 落地時一併更正。
+        // Reverse direction: the attributes `list_valued()` calls true are
+        // **exactly** those four, no more, no less. Quantified over the
+        // full `STYLE_REFERENCE_SOURCES` table.
         let list_rows: BTreeSet<(&str, &str)> = STYLE_REFERENCE_SOURCES
             .iter()
             .filter(|source| list_valued(source.attribute))
@@ -2672,25 +2733,26 @@ mod tests {
         assert_eq!(
             list_rows,
             BTreeSet::from([(TEXT_NAMESPACE, "class-names")]),
-            "分類表與釘選 schema 的 styleNameRefs 交集恰為 text:class-names"
+            "the intersection of the classification table and the pinned schema's styleNameRefs must be exactly text:class-names"
         );
         assert!(list_valued((DRAW_NAMESPACE, "stroke-dash-names")));
         assert!(list_valued((DRAW_NAMESPACE, "class-names")));
         assert!(list_valued((PRESENTATION_NAMESPACE, "class-names")));
-        // 單值位置：`styleNameRef`（單一 NCName 或空），**不得**被判為清單。
+        // Single-valued position: `styleNameRef` (a single NCName or empty) must **not** be judged a list.
         assert!(!list_valued((TEXT_NAMESPACE, "style-name")));
         assert!(!list_valued((STYLE_NAMESPACE, "parent-style-name")));
-        // 無 OASIS 型別的 loext 擴充屬性：明文裁定取整值（ADR-0066 §3.2.1）。
+        // loext extension attributes have no OASIS type: they take the whole value, by explicit ruling.
         assert!(!list_valued((LOEXT_NAMESPACE, "marker-style-name")));
     }
 
     const RELAXNG_NAMESPACE: &str = "http://relaxng.org/ns/structure/1.0";
 
-    /// 自 RelaxNG 文法原文取 `xmlns:prefix="..."` 綁定。
+    /// Extract `xmlns:prefix="..."` bindings from the raw RelaxNG grammar text.
     ///
-    /// 與 `foreign_content.rs` 的同名解析同形（ODF 的三份 schema 都把全部
-    /// 前綴宣告在根元素上；1.2 的 `<attribute>` 沒有 `rng:` 前綴，
-    /// 故元素比對走命名空間而非前綴）。
+    /// Shaped the same as the equivalent parsing in `foreign_content.rs`
+    /// (all three ODF schemas declare every prefix on the root element; 1.2's
+    /// `<attribute>` has no `rng:` prefix, so element comparison goes by
+    /// namespace rather than prefix).
     fn schema_prefix_bindings(text: &str) -> BTreeMap<String, String> {
         let mut declared = BTreeMap::new();
         let mut rest = text;
@@ -2708,30 +2770,29 @@ mod tests {
         declared
     }
 
-    /// ADR-0066 §3.2.4：family 可指涉性對照**涵蓋** content 側閘門域全部 63 列，
-    /// 且可判定的那 8 列與 `NODE_SPECS` 逐項一致。
+    /// The family-referenceability lookup **covers** all 63 rows of the
+    /// content-side gate domain, and the 8 determinate rows match
+    /// `NODE_SPECS` exactly.
     ///
-    /// 這條測試同時把閘門域的分佈（**可判定 8 ／無標註 55**）釘成
-    /// 回歸事實：日後若分類表加列、或 `NODE_SPECS` 改 family，數字對不上即紅。
+    /// This also pins the gate domain's distribution — **8 determinate / 55
+    /// unannotated** — as a regression fact: if the classification table
+    /// grows or `NODE_SPECS` changes a family, these numbers stop matching
+    /// and this fails.
     ///
-    /// **本測試於 ADR-0082 §2.1 補列時如設計般開火**（35 → 40），
-    /// **於 ADR-0083 補列時再次開火**（40 → 63）。
-    /// ADR-0066 §2.5 登錄的分佈（全表 55／content 側 36／`NotAReference` 1／
-    /// 閘門域 35／可判定 6／無標註 29）是最早的量測；
-    /// ADR-0082 補列後為全表 86／content 側 43／`NotAReference` 3／閘門域 40／
-    /// 可判定 6／無標註 34；**ADR-0083 補列後為全表 172／content 側 86／
-    /// `NotAReference` 23／閘門域 63／可判定 6／無標註 57**。
-    /// 兩次新增的閘門列皆 `KnownUnread`、皆無 family 標註，
-    /// 故一律 fail-closed 計入——閘門**變嚴**，這是 ADR-0082 §2.3 與
-    /// ADR-0083 §5.2 第 4 項判 `converge` 升版的機理。
-    /// **ADR-0091 §2.6 是第一次方向相反的變動**：不補列，而是把 content 側
-    /// `table:table-row`／`table:table-column` 兩列自 `KnownUnread` 翻為
-    /// `NodeRef`，故全表 172、閘門域 63 皆不變，只是**可判定 6 → 8、
-    /// 無標註 57 → 55**——閘門母域退出兩個位置，受理面擴大。
-    /// **它不是「24 列不可指涉 paragraph」的證明**——那是 ODF 語意判讀，
-    /// 本 repo 沒有可導出它的資產（ADR-0066 §6 第 13 項）。
+    /// Note the direction of change so far: growing the classification table
+    /// only ever adds `KnownUnread` rows with no family annotation, so it
+    /// makes the gate **stricter** (more counted as "could reference any
+    /// family", never fewer). The one exception was flipping the
+    /// content-side `table:table-row`/`table:table-column` rows from
+    /// `KnownUnread` to `NodeRef`, which left the table size and gate domain
+    /// unchanged but moved two rows from "unannotated" to "determinate" (6 →
+    /// 8), shrinking the gate's fail-closed surface instead of growing it.
+    /// **This is not proof that the other rows can never reference
+    /// `paragraph`** — that would require ODF semantic interpretation this
+    /// repo has no way to derive; it's just a lookup gap that's covered by
+    /// failing closed.
     #[test]
-    fn adr0066_family可指涉性對照涵蓋閘門域且與node_specs一致() {
+    fn family_referenceability_covers_gate_domain_and_matches_node_specs() {
         let gate_domain: Vec<&RefSource> = STYLE_REFERENCE_SOURCES
             .iter()
             .filter(|source| {
@@ -2742,7 +2803,7 @@ mod tests {
                     )
             })
             .collect();
-        assert_eq!(gate_domain.len(), 63, "ADR-0083 補列後的閘門域為 63 列");
+        assert_eq!(gate_domain.len(), 63, "the gate domain should have 63 rows");
 
         let mut determinate = 0usize;
         let mut fail_closed = 0usize;
@@ -2753,11 +2814,11 @@ mod tests {
                     assert_eq!(
                         source.class,
                         RefClass::NodeRef,
-                        "只有 node-ref 類可由 NODE_SPECS 判定 family：{:?}",
+                        "only the node-ref class can have its family determined by NODE_SPECS: {:?}",
                         (source.element, source.attribute)
                     );
                     let spec = node_spec(source.element.0, source.element.1)
-                        .expect("node-ref 類的元素必在 NODE_SPECS");
+                        .expect("a node-ref class element must be in NODE_SPECS");
                     let expected: Vec<&str> = spec
                         .refs()
                         .filter(|style_ref| style_ref.attr == source.attribute)
@@ -2769,16 +2830,16 @@ mod tests {
                     fail_closed += 1;
                     assert!(
                         matches!(source.class, RefClass::Chain | RefClass::KnownUnread),
-                        "node-ref 類不得無 family 標註：{:?}",
+                        "the node-ref class must not lack a family annotation: {:?}",
                         (source.element, source.attribute)
                     );
                 }
             }
         }
-        assert_eq!(determinate, 8, "ADR-0066 §2.5：family 可判定者為 8 列");
-        assert_eq!(fail_closed, 55, "ADR-0091 翻面後無 family 標註者為 55 列");
+        assert_eq!(determinate, 8, "8 rows should have a determinate family");
+        assert_eq!(fail_closed, 55, "55 rows should have no family annotation");
 
-        // 八個可判定位置逐項（ADR-0066 §2.5 明列六個，ADR-0091 §2.6 補後兩個）。
+        // The eight determinate positions, one by one.
         for (element, attribute, family) in [
             (
                 (TEXT_NAMESPACE, "p"),
@@ -2829,11 +2890,11 @@ mod tests {
             assert!(position_may_reference_family(element, attribute, family));
             assert!(
                 !position_may_reference_family(element, attribute, "no-such-family"),
-                "可判定的位置不得對任意 family 都回真"
+                "a determinate position must not return true for an arbitrary family"
             );
         }
 
-        // fail-closed 的方向：無標註者對**任何** family 都回真。
+        // Direction of the fail-closed default: an unannotated position returns true for **any** family.
         assert!(position_may_reference_family(
             (TEXT_NAMESPACE, "p"),
             (LOEXT_NAMESPACE, "marker-style-name"),
@@ -2845,7 +2906,7 @@ mod tests {
             "text"
         ));
 
-        // `draw:frame` 的兩個屬性分屬兩類，不得互相汙染。
+        // `draw:frame`'s two attributes belong to different classes and must not cross-contaminate.
         assert_eq!(
             referenceable_families((DRAW_NAMESPACE, "frame"), (DRAW_NAMESPACE, "style-name")),
             Some(["graphic"].as_slice())
@@ -2856,41 +2917,42 @@ mod tests {
                 (DRAW_NAMESPACE, "text-style-name")
             ),
             None,
-            "draw:frame@draw:text-style-name 是 KnownUnread，無 family 標註"
+            "draw:frame@draw:text-style-name is KnownUnread with no family annotation"
         );
     }
 
-    /// ADR-0066 §3.2.4：`gate_positions()` 對兩個圍欄 family 的過濾力。
+    /// How well `gate_positions()` filters node-ref positions for two fenced families.
     ///
-    /// `paragraph` 少掉 `text:span`／`table:table`／`table:table-cell`／
-    /// `table:table-row`／`table:table-column`／`draw:frame` 六個 node-ref
-    /// 位置（`R13`／`R2` 的機理即此）；`text` 少掉 `text:p`／`text:h` 與那五個。
+    /// `paragraph` excludes six node-ref positions: `text:span`,
+    /// `table:table`, `table:table-cell`, `table:table-row`,
+    /// `table:table-column`, and `draw:frame`; `text` excludes `text:p`,
+    /// `text:h`, and those same five others.
     ///
-    /// **被排除的個數只在 node-ref 類變動時改變。** 純粹的補列不動它——
-    /// ADR-0082 §2.1 補進閘門域的 5 列、ADR-0083 §2.2／§2.3 再補進的 23 列，
-    /// 全為 `KnownUnread` 且無 family 標註（其元素皆不在 `NODE_SPECS`），
-    /// 故只動 `all`。**ADR-0091 §2.6 是第一個反例**：它不補列（`all` 仍為 63），
-    /// 卻把 content 側 `table:table-row`／`table:table-column` 翻為 `NodeRef`，
-    /// 於是被排除者由 4／5 變為 **6／7**。先前寫在此處的
-    /// 「被排除的個數不隨補列改變」自 ADR-0091 起不成立，已改寫為上述形式。
+    /// **The excluded count only changes when the node-ref class itself
+    /// changes.** Purely adding rows to the classification table doesn't
+    /// move it, since new rows are always `KnownUnread` with no family
+    /// annotation (their elements aren't in `NODE_SPECS`) — that only moves
+    /// `all`. Flipping `table:table-row`/`table:table-column` from
+    /// `KnownUnread` to `NodeRef` is the one case that changed the excluded
+    /// count itself, from 4/5 to 6/7.
     #[test]
-    fn adr0066_gate_positions依family過濾node_ref位置() {
+    fn gate_positions_filters_node_ref_positions_by_family() {
         let all = 63usize;
         let paragraph = gate_positions("paragraph");
         let text = gate_positions("text");
         assert_eq!(
             paragraph.len(),
             all - 6,
-            "paragraph 應排除 6 個 node-ref 位置"
+            "paragraph should exclude 6 node-ref positions"
         );
-        assert_eq!(text.len(), all - 7, "text 應排除 7 個 node-ref 位置");
+        assert_eq!(text.len(), all - 7, "text should exclude 7 node-ref positions");
 
         let span = (
             (TEXT_NAMESPACE, "span"),
             (TEXT_NAMESPACE, "style-name"),
             false,
         );
-        assert!(!paragraph.contains(&span), "R2：span 不可指涉 paragraph");
+        assert!(!paragraph.contains(&span), "span cannot reference paragraph");
         assert!(text.contains(&span));
 
         let cell = (
@@ -2900,41 +2962,43 @@ mod tests {
         );
         assert!(
             !paragraph.contains(&cell),
-            "R13：table-cell 不可指涉 paragraph"
+            "table-cell cannot reference paragraph"
         );
         assert!(!text.contains(&cell));
 
-        // 清單臂：`text:class-names` 在兩個 family 都保留（KnownUnread，fail-closed），
-        // 且其值形狀為清單。
+        // List-valued arm: `text:class-names` stays in both families
+        // (KnownUnread, fail-closed), and its value shape is a list.
         for family in ["paragraph", "text"] {
             let positions = gate_positions(family);
             let class_names: Vec<_> = positions
                 .iter()
                 .filter(|(_, attribute, _)| *attribute == (TEXT_NAMESPACE, "class-names"))
                 .collect();
-            assert_eq!(class_names.len(), 3, "content 側 class-names 有 3 列");
+            assert_eq!(class_names.len(), 3, "the content side has 3 class-names rows");
             assert!(
                 class_names.iter().all(|(_, _, is_list)| *is_list),
-                "class-names 必須是清單臂"
+                "class-names must be a list-valued arm"
             );
         }
 
-        // `NotAReference` 永不入閘門域（`K10` 的精確度保證）。
+        // `NotAReference` never enters the gate domain (this is what keeps the gate precise).
         assert!(
             !paragraph.iter().any(
                 |(element, attribute, _)| *element == (TABLE_NAMESPACE, "table")
                     && *attribute == (TABLE_NAMESPACE, "name")
             ),
-            "table:table@table:name 是 NotAReference，不得入閘門域"
+            "table:table@table:name is NotAReference and must not enter the gate domain"
         );
     }
 
-    /// ADR-0035 §2.5：分類表本身無重複三元組。
+    /// The classification table itself has no duplicate triples.
     ///
-    /// 重複列會使 `classify_reference()` 的線性查找靜默取到第一筆，
-    /// 兩列若分類不同就成了「看起來已分類、實際看的是哪一列不確定」。
+    /// A duplicate row would make `classify_reference()`'s linear lookup
+    /// silently take the first match; if the two rows disagreed on
+    /// classification, it would become "looks classified, but which row
+    /// actually applies is unclear".
     #[test]
-    fn adr0035_分類表無重複三元組() {
+    fn reference_source_table_has_no_duplicate_triples() {
         let mut triples: Vec<_> = STYLE_REFERENCE_SOURCES
             .iter()
             .map(|source| (source.part, source.element, source.attribute))
@@ -2942,24 +3006,26 @@ mod tests {
         let count = triples.len();
         triples.sort_unstable();
         triples.dedup();
-        assert_eq!(triples.len(), count, "STYLE_REFERENCE_SOURCES 有重複三元組");
+        assert_eq!(triples.len(), count, "STYLE_REFERENCE_SOURCES has duplicate triples");
         assert_eq!(
             count, 172,
-            "ADR-0035 §2.5.2 的 55 列加 ADR-0082 的 31 列加 ADR-0083 的 74 ＋ 12 列"
+            "the table should have 172 triples"
         );
     }
 
-    /// ADR-0082 §2.1 判準 1：分類表在 part 交換下**封閉**。
+    /// The classification table is **closed** under swapping `part`.
     ///
-    /// 對表中每一列 `(part, element, attribute)`，`(另一 part, element, attribute)`
-    /// 亦在表中。量化域是 `STYLE_REFERENCE_SOURCES` 自身——成員資格只能靠編輯
-    /// 該常數改變，故本判準是工具封閉的枚舉，不是手工清單的鏡像。
+    /// For every row `(part, element, attribute)` in the table, `(the other
+    /// part, element, attribute)` must also be in the table. The
+    /// quantification domain is `STYLE_REFERENCE_SOURCES` itself — membership
+    /// can only change by editing that constant, so this criterion is a
+    /// tool-closed enumeration, not a hand-maintained mirror.
     ///
-    /// **這條取代了「逐列檢查有沒有漏補」**：先前表的 part 鍵化缺口
-    /// （`probes/2026-08-29i-g7-operation-shape/README.md` §2.5.1 登錄過其中一個）
-    /// 在本測試之下不能存在，補列時只補一個 part 會立刻轉紅。
+    /// **This replaces manually checking each row for a missing twin**,
+    /// which is exactly the kind of gap this table has had before: under
+    /// this test, adding a row for only one part fails immediately.
     #[test]
-    fn adr0082_分類表在part交換下封閉() {
+    fn reference_source_table_is_closed_under_part_swap() {
         let triples: BTreeSet<(&str, (&str, &str), (&str, &str))> = STYLE_REFERENCE_SOURCES
             .iter()
             .map(|source| (source.part, source.element, source.attribute))
@@ -2974,31 +3040,32 @@ mod tests {
             .collect();
         assert!(
             missing.is_empty(),
-            "分類表在 part 交換下不封閉，缺這些孿生列：{missing:?}"
+            "the classification table is not closed under part swap, missing these twin rows: {missing:?}"
         );
     }
 
-    /// ADR-0082 §2.2 判準 2：孿生列的 class 由一條**全函式**決定，
-    /// 該全函式寫成**自 content 側 class 到 styles 側 class 的映射**：
+    /// A twin row's class is determined by a **total function** from the
+    /// content-side class to the styles-side class:
     ///
-    /// | content 側 | styles 側 |
+    /// | content side | styles side |
     /// | --- | --- |
     /// | `NodeRef` | `KnownUnread` |
     /// | `KnownUnread` | `KnownUnread` |
     /// | `NotAReference` | `NotAReference` |
     /// | `Chain` | `Chain` |
     ///
-    /// 第一列的依據：投影的節點走訪只在 `content.xml` 的樹上進行
-    /// （`adr0035_node_ref類逐項等於規格表` 末段釘住該 part scope），
-    /// 故 `styles.xml` 側的同一載體**是**樣式引用而**不被投影讀取**
-    /// ——那正是 `KnownUnread` 的定義。
+    /// The rationale for the first row: the projection only walks nodes in
+    /// the `content.xml` tree (pinned by the tail of
+    /// `node_ref_class_matches_node_specs_exactly`), so the same carrier on
+    /// the `styles.xml` side **is** a style reference but **isn't read** by
+    /// the projection — which is exactly the definition of `KnownUnread`.
     ///
-    /// **本註解的前一版寫的是「兩者相等，或恰為 …」，那個述詞已被否決**：
-    /// 「相等」臂會把 `(NodeRef, NodeRef)` 一併放行，而那正是上一段禁止的構型。
-    /// ADR-0082 首輪兩位覆核者各自以實跑指出它不會轉紅（`A-1`）。
-    /// 註解本身在治癒時漏改，由確認輪覆核者 `c` 的 `R2-C1` 指出。
+    /// **This is deliberately not "the two sides are equal, except for the
+    /// following special cases"**: an "equal" arm would also let
+    /// `(NodeRef, NodeRef)` through, which is exactly the shape the previous
+    /// paragraph forbids.
     #[test]
-    fn adr0082_孿生列的class遵守全函式() {
+    fn twin_row_class_follows_a_total_function() {
         let by_triple: BTreeMap<(&str, (&str, &str), (&str, &str)), RefClass> =
             STYLE_REFERENCE_SOURCES
                 .iter()
@@ -3009,11 +3076,12 @@ mod tests {
                     )
                 })
                 .collect();
-        // 全函式寫成**自 content 側 class 到 styles 側 class 的映射**，
-        // 不是「兩側相等，或以下特例」。後者的「相等」臂會把
-        // `(NodeRef, NodeRef)` 一併放行——那正是本測試要擋的東西，
-        // 而 ADR-0082 首輪覆核（reviewer `b` 的 `A-1`）以實跑指出它沒擋。
-        // `match` 的窮盡性使 `RefClass` 新增變體時作者必須在此表態。
+        // Written as **a mapping from the content-side class to the
+        // styles-side class**, not "the two sides are equal, or one of the
+        // following special cases" — the latter's "equal" arm would also let
+        // `(NodeRef, NodeRef)` through, which is exactly what this test is
+        // meant to catch. The exhaustiveness of this `match` forces this
+        // function to be updated whenever `RefClass` gains a variant.
         let expected_styles_side = |content: RefClass| match content {
             RefClass::NodeRef => RefClass::KnownUnread,
             RefClass::KnownUnread => RefClass::KnownUnread,
@@ -3022,46 +3090,51 @@ mod tests {
         };
         for ((part, element, attribute), class) in &by_triple {
             if *part != CONTENT {
-                continue; // 每個載體只判一次，自 content 側判
+                continue; // Judge each carrier once, from the content side.
             }
             let twin = *by_triple
                 .get(&(STYLES, *element, *attribute))
-                .expect("封閉性由 adr0082_分類表在part交換下封閉 保證");
+                .expect("closure is guaranteed by reference_source_table_is_closed_under_part_swap");
             let expected = expected_styles_side(*class);
             assert_eq!(
                 twin, expected,
-                "{element:?}@{attribute:?}：content 側為 {class:?}，styles 側應為 {expected:?} 而實為 {twin:?}（ADR-0082 §2.2）"
+                "{element:?}@{attribute:?}: content side is {class:?}, styles side should be {expected:?} but is {twin:?}"
             );
         }
     }
 
-    /// ADR-0082 §2.1 判準 3：載體集合是**凍結期望**，且每個載體恰出現在兩個 part。
+    /// The carrier set is a **frozen expectation**, and every carrier
+    /// appears in exactly two parts.
     ///
-    /// **兩層，強度不同，分開講**：
+    /// **This checks three things of different strength, kept separate**:
     ///
-    /// 1. **算術恆等** `172 == 2 × 86`——由表自身導出，任何只動一邊的編輯即紅。
-    /// 2. **載體身分的凍結期望**——下表 86 列是 ADR-0083 落地時的載體集合。
-    /// 3. **class 欄的凍結期望**（ADR-0083 首輪覆核 `B-1` 補入）——同一份清單另帶
-    ///    content 側與 styles 側的 class；保列數的 class 對調在第 3 層之前**什麼都不會轉紅**。
-    ///    它是**回歸釘樁**，不是自表導出的性質：真值源在
-    ///    `STYLE_REFERENCE_SOURCES`，本清單是它的鏡像，分岔即為警報。
-    ///    日後合法新增載體者必須同時改這裡與 `expected_carriers` 的長度，
-    ///    那正是要它可見。
+    /// 1. **An arithmetic identity**, `172 == 2 × 86` — derived from the
+    ///    table itself, so an edit to only one side fails immediately.
+    /// 2. **A frozen expectation of carrier identity** — the 86-row list
+    ///    below is the exact carrier set as of the current table.
+    /// 3. **A frozen expectation of the class column** — the same list also
+    ///    carries the content-side and styles-side class for each carrier;
+    ///    swapping two classes while keeping the row count the same would
+    ///    pass layers 1 and 2 without this layer. This is a **regression
+    ///    pin**, not a property derived from the table itself: the source of
+    ///    truth is `STYLE_REFERENCE_SOURCES`, and this list is a mirror of
+    ///    it — any divergence is the alarm. Anyone legitimately adding a
+    ///    carrier must update both this list and `expected_carriers`'s
+    ///    length, which is exactly what makes the change visible.
     ///
-    /// **為什麼需要第 2 層**：ADR-0082 首輪覆核 reviewer `a` 的 `B-1` 實測——
-    /// 只釘基數時，把一個載體**換掉**（刪 `text:index-title-template@text:style-name`
-    /// 的兩列、加 `draw:polyline@draw:style-name` 的兩列）維持 43 與 86，
-    /// 全 workspace 507 passed／0 failed，**沒有任何東西轉紅**。
-    /// （該實驗所加的 `draw:polyline@draw:style-name` 已於 ADR-0083 §2.1 正式入表，
-    /// 故日後重演該實驗須另選一個表外載體；記述保留原樣不改寫。）
+    /// **Why layer 2 is needed**: pinning only the cardinality (layer 1) was
+    /// tested against a mutation that *swapped* one carrier for another
+    /// (removing one carrier's two rows, adding a different carrier's two
+    /// rows) while keeping the counts the same — the whole workspace's test
+    /// suite still passed. **Nothing caught it.** Layer 2 closes that gap by
+    /// naming the actual carriers, not just their count.
     ///
-    /// **本測試不宣稱**「與補列前的載體集合相同」——那是版本間的宣稱，
-    /// 執行期看不到補列前的表，其查證在
-    /// `probes/2026-08-30i-adr-0082-landing/table-diff.json`（ADR-0082）與
-    /// `probes/2026-08-31b-adr-0083-projected-payoff/project-out.json`（ADR-0083 的
-    /// `carrierOverlapWithBase` 與 `newRowsAlreadyInBase` 皆空）。
+    /// **This test does not claim** "the carrier set is identical to what it
+    /// was before the table grew" — that would be a claim about history that
+    /// the running code has no way to check; it only claims the set matches
+    /// what's listed here, now.
     #[test]
-    fn adr0082_載體集合為凍結期望且每個載體恰兩個part() {
+    fn carrier_set_matches_frozen_expectations_with_exactly_two_parts_each() {
         let expected_carriers: [(&str, &str, &str, &str, &str, &str); 86] = [
             (TEXT_NAMESPACE, "a", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
             (TEXT_NAMESPACE, "a", TEXT_NAMESPACE, "visited-style-name", "KnownUnread", "KnownUnread"),
@@ -3158,30 +3231,35 @@ mod tests {
             .iter()
             .map(|(ens, el, ans, at, _, _)| ((*ens, *el), (*ans, *at)))
             .collect();
-        assert_eq!(frozen.len(), expected_carriers.len(), "凍結清單自身有重複");
+        assert_eq!(frozen.len(), expected_carriers.len(), "the frozen list itself has duplicates");
         let added: Vec<_> = actual.difference(&frozen).collect();
         let removed: Vec<_> = frozen.difference(&actual).collect();
         assert!(
             added.is_empty() && removed.is_empty(),
-            "載體集合與凍結期望分岔——新增 {added:?}／消失 {removed:?}。             若這是有意的變更，改本清單並在 ADR 內登錄。"
+            "the carrier set has diverged from the frozen expectation — added {added:?} / removed {removed:?}. \
+             If this is intentional, update this list."
         );
         assert_eq!(
             STYLE_REFERENCE_SOURCES.len(),
             2 * actual.len(),
-            "每個載體恰出現在兩個 part"
+            "every carrier should appear in exactly two parts"
         );
 
-        // **第 3 層：class 欄也釘住。** ADR-0083 首輪覆核 reviewer `a` 的 `B-1` 實測——
-        // 只釘載體身分時，把兩列的 class **對調而保持列數**（例如 §2.3 的十二列之內），
-        // 全 workspace 綠、`landing.py` 的 `L1`–`L6` 亦全 `True`；
-        // 落地表的 class 欄當時**沒有任何機械承擔者**。
+        // **Layer 3: the class column is pinned too.** Pinning only carrier
+        // identity (layer 2) does not catch swapping two rows' classes while
+        // keeping the row count the same — that mutation left the whole
+        // workspace's test suite green, because the class column had
+        // **no other mechanical owner** at the time.
         //
-        // 與第 2 層同性質：這是**回歸釘樁**，不是自表導出的性質。
-        // `NodeRef` 那 6 列另由 `adr0035_node_ref類逐項等於規格表` 逐項釘住，
-        // 孿生列的 class 另由 `adr0082_孿生列的class遵守全函式` 釘住；
-        // 本層補的是**兩者都涵蓋不到的那一半**——同一個載體該是 `KnownUnread`
-        // 還是 `NotAReference`。那是 ODF 語意判定，本 repo 沒有可導出它的資產，
-        // 故只能以清單釘住（ADR-0083 §4.11 已將該項登錄為形式三的例外）。
+        // Same nature as layer 2: this is a **regression pin**, not a
+        // property derived from the table itself. The 6 `NodeRef` rows are
+        // separately pinned, row by row, by
+        // `node_ref_class_matches_node_specs_exactly`; a twin row's class is
+        // separately pinned by `twin_row_class_follows_a_total_function`.
+        // This layer covers the half neither of those reaches: whether a
+        // given carrier should be `KnownUnread` or `NotAReference`, which is
+        // an ODF semantic judgment this repo has no way to derive — so it
+        // can only be pinned by an explicit list.
         let actual_classes: BTreeSet<((&str, &str), (&str, &str), &str, &str)> =
             STYLE_REFERENCE_SOURCES
                 .iter()
@@ -3194,7 +3272,7 @@ mod tests {
                                 && other.element == source.element
                                 && other.attribute == source.attribute
                         })
-                        .expect("封閉性由 adr0082_分類表在part交換下封閉 保證");
+                        .expect("closure is guaranteed by reference_source_table_is_closed_under_part_swap");
                     (
                         source.element,
                         source.attribute,
@@ -3213,8 +3291,8 @@ mod tests {
         let class_removed: Vec<_> = frozen_classes.difference(&actual_classes).collect();
         assert!(
             class_added.is_empty() && class_removed.is_empty(),
-            "載體的 class 與凍結期望分岔——實際 {class_added:?}／期望 {class_removed:?}。\
-             若這是有意的變更，改本清單並在 ADR 內登錄。"
+            "a carrier's class has diverged from the frozen expectation — actual {class_added:?} / expected {class_removed:?}. \
+             If this is intentional, update this list."
         );
     }
 
@@ -3227,49 +3305,51 @@ mod tests {
         }
     }
 
-    /// ADR-0035 §2.1：規格表的三個鍵——元素、kind、樣式引用屬性——皆唯一。
+    /// The spec table's keys — element, kind, and style-reference attribute — are all unique.
     ///
-    /// 重複的 `element` 會使 `node_spec()` 的線性查找靜默取到第一列；
-    /// 重複的 `kind` 會使 response schema enum 的比對（gate 4）失去意義。
+    /// A duplicate `element` would make `node_spec()`'s linear lookup
+    /// silently take the first row; a duplicate `kind` would make the
+    /// response schema enum comparison meaningless.
     #[test]
-    fn adr0035_規格表的元素與kind皆唯一() {
+    fn node_specs_elements_and_kinds_are_unique() {
         let mut elements: Vec<_> = NODE_SPECS.iter().map(|spec| spec.element).collect();
         let count = elements.len();
         elements.sort_unstable();
         elements.dedup();
-        assert_eq!(elements.len(), count, "NODE_SPECS 有重複的 element");
+        assert_eq!(elements.len(), count, "NODE_SPECS has a duplicate element");
 
         let mut kinds: Vec<_> = NODE_SPECS.iter().map(|spec| spec.kind).collect();
         kinds.sort_unstable();
         kinds.dedup();
-        assert_eq!(kinds.len(), count, "NODE_SPECS 有重複的 kind");
+        assert_eq!(kinds.len(), count, "NODE_SPECS has a duplicate kind");
     }
 
-    /// ADR-0035 §2.1：`node_spec()` 對表內每一列都查得到、且查到的是那一列。
+    /// `node_spec()` finds every row in the table by its element, and finds the right row.
     ///
-    /// 這取代了 ADR-0034 §4 gate 6 的手寫鏡像測試——那個測試已被實測否證
-    /// （加一個 kind 而不給 family，248 個測試全過），因為它列舉的是
-    /// `NODE_KINDS` 這張**不被正式程式碼消費**的鏡像，而不是 `node_kind()`
-    /// 自身。現在 family 由 `NodeSpec.primary` 攜帶，
-    /// 「有節點卻沒有 family」在型別上不可表達，不需要測試去釘。
+    /// This replaces an earlier hand-written mirror test that was
+    /// experimentally disproven — adding a kind without giving it a family
+    /// still passed every existing test, because the mirror it checked
+    /// against was **never consumed by production code**, unlike
+    /// `node_spec()` itself. Now that family is carried by
+    /// `NodeSpec.primary`, "a node with no family" isn't representable in
+    /// the type, so no test needs to pin it separately.
     #[test]
-    fn adr0035_每列都可由元素查回自身() {
+    fn every_node_spec_row_is_found_by_its_own_element() {
         for spec in NODE_SPECS {
             let (namespace, local) = spec.element;
-            let found = node_spec(namespace, local).expect("表內元素必查得到");
+            let found = node_spec(namespace, local).expect("an element in the table must be found");
             assert_eq!(found.kind, spec.kind);
             assert_eq!(found.primary.attr, spec.primary.attr);
             assert_eq!(found.primary.family, spec.primary.family);
         }
         assert!(node_spec(TABLE_NAMESPACE, "covered-table-cell").is_none());
-        // ADR-0091 §2.1／§3：`table:table-row` 與 `table:table-column` 自本 ADR
-        // 起**產生節點**，故先前的 `is_none()` 斷言翻為正向查回。
-        // `covered-table-cell` 與 `custom-shape` 的負向斷言不變（§2.12）。
+        // `table:table-row` and `table:table-column` produce nodes;
+        // `covered-table-cell` and `custom-shape` still do not.
         for (local, kind, family) in [
             ("table-row", "table-row", "table-row"),
             ("table-column", "table-column", "table-column"),
         ] {
-            let spec = node_spec(TABLE_NAMESPACE, local).expect("ADR-0091 §2.1 補入的兩列必查得到");
+            let spec = node_spec(TABLE_NAMESPACE, local).expect("table-row/table-column must be found");
             assert_eq!(spec.kind, kind);
             assert_eq!(spec.primary.family, family);
             assert_eq!(spec.primary.attr, (TABLE_NAMESPACE, "style-name"));
@@ -3277,36 +3357,35 @@ mod tests {
         assert!(node_spec(DRAW_NAMESPACE, "custom-shape").is_none());
     }
 
-    /// gate 1／2／7：`table:table-cell` 與 `table:table` 讀 `table:style-name`，
-    /// 且 computed 集合**非空**。
+    /// `table:table-cell` and `table:table` read `table:style-name`, with a **non-empty** computed set.
     #[test]
-    fn adr0034_table與cell讀table_style_name且computed非空() {
+    fn table_and_cell_read_table_style_name_with_nonempty_computed() {
         let projection = project("P7-PROJ-STYLED-TABLE.odt");
         let cells: Vec<_> = projection
             .nodes
             .iter()
             .filter(|node| node.kind == "table-cell")
             .collect();
-        // 基底 fixture 本身有一個 4 格表格（皆無 table:style-name），
-        // 本 fixture 另注入 2 格（其一帶 CELLA）。
-        assert_eq!(cells.len(), 6, "table:table-cell 節點數");
+        // The base fixture has one 4-cell table (none with table:style-name);
+        // this fixture injects 2 more cells (one carrying CELLA).
+        assert_eq!(cells.len(), 6, "table:table-cell node count");
         assert_eq!(
             cells
                 .iter()
                 .filter(|node| node.style_name.as_deref() == Some("CELLA"))
                 .count(),
             1,
-            "恰一格帶 CELLA"
+            "exactly one cell should carry CELLA"
         );
         let styled = cells
             .iter()
             .find(|node| node.style_name.as_deref() == Some("CELLA"))
-            .expect("帶 table:style-name 的儲存格");
+            .expect("a cell with table:style-name");
         assert!(
             styled.computed_properties.iter().any(|p| p.property_key
                 == "style:table-cell-properties/fo:background-color"
                 && p.value == "#ffff00"),
-            "cell 的 computed 集合必須帶得到 table-cell-properties：{:?}",
+            "the cell's computed set must include table-cell-properties: {:?}",
             styled.computed_properties
         );
 
@@ -3314,36 +3393,35 @@ mod tests {
             .nodes
             .iter()
             .find(|node| node.kind == "table" && node.style_name.as_deref() == Some("TBLA"))
-            .expect("帶 table:style-name 的 table 節點");
+            .expect("a table node with table:style-name");
         assert!(
             !table.computed_properties.is_empty(),
-            "ADR-0034 §2.6：table 節點的 computed 集合不得為空"
+            "a table node's computed set must not be empty"
         );
     }
 
-    /// gate 7：`draw:frame` 讀 `draw:style-name`，family 為 `graphic`。
+    /// `draw:frame` reads `draw:style-name`, with family `graphic`.
     #[test]
-    fn adr0034_frame讀draw_style_name且computed非空() {
+    fn frame_reads_draw_style_name_with_nonempty_computed() {
         let projection = project("P7-PROJ-STYLED-FRAME.odt");
         let frame = projection
             .nodes
             .iter()
             .find(|node| node.kind == "frame" && node.style_name.as_deref() == Some("GRA"))
-            .expect("帶 draw:style-name 的 frame");
+            .expect("a frame with draw:style-name");
         assert!(
             frame
                 .computed_properties
                 .iter()
                 .any(|p| p.property_key == "style:graphic-properties/style:vertical-pos"),
-            "frame 的 computed 集合必須帶得到 graphic-properties：{:?}",
+            "the frame's computed set must include graphic-properties: {:?}",
             frame.computed_properties
         );
     }
 
-    /// gate 4：`table:covered-table-cell` **不**產生節點（ADR-0034 §2.3），
-    /// 即使它帶著 `table:style-name`。
+    /// `table:covered-table-cell` **does not** produce a node, even if it carries `table:style-name`.
     #[test]
-    fn adr0034_covered_cell不產生節點() {
+    fn covered_table_cell_does_not_produce_a_node() {
         let plain = project("P7-PROJ-STYLED-TABLE.odt");
         let covered = project("P7-PROJ-COVERED-CELL.odt");
         let count = |projection: &DocumentProjection| {
@@ -3356,21 +3434,22 @@ mod tests {
         assert_eq!(
             count(&covered),
             count(&plain),
-            "covered-table-cell 不得增加節點數"
+            "covered-table-cell must not increase the node count"
         );
         assert!(
             !covered
                 .nodes
                 .iter()
                 .any(|node| node.kind == "covered-table-cell"),
-            "不得出現 covered-table-cell kind"
+            "no node should ever have kind covered-table-cell"
         );
     }
 
-    /// gate 3：column／row 的 `table:default-cell-style-name` 使**整份投影**被拒
-    /// （ADR-0034 §2.4：未實作的繼承來源不得被靜默忽略）。
+    /// A column/row's `table:default-cell-style-name` fails the **whole
+    /// projection** closed, since that inheritance source isn't implemented
+    /// and must not be silently ignored.
     #[test]
-    fn adr0034_預設儲存格樣式使投影fail_closed() {
+    fn default_cell_style_reference_fails_the_projection_closed() {
         for name in ["P7-PROJ-COLUMN-DEFAULT.odt", "P7-PROJ-ROW-DEFAULT.odt"] {
             let error = try_project(name).unwrap_err();
             assert_eq!(
@@ -3382,7 +3461,7 @@ mod tests {
     }
 
     #[test]
-    fn 投影對相同輸入為決定性() {
+    fn projection_is_deterministic_for_the_same_input() {
         for name in FIXTURES {
             let first = project(name);
             let second = project(name);
@@ -3391,7 +3470,7 @@ mod tests {
     }
 
     #[test]
-    fn 屬性依key字典序且節點依文件順序() {
+    fn properties_are_sorted_by_key_and_nodes_by_document_order() {
         for name in FIXTURES {
             let projection = project(name);
             for node in &projection.nodes {
@@ -3408,7 +3487,7 @@ mod tests {
     }
 
     #[test]
-    fn 位址與樣式名皆為消費端可接受的形態() {
+    fn addresses_and_style_names_are_shapes_the_consumer_accepts() {
         for name in FIXTURES {
             let projection = project(name);
             for node in &projection.nodes {
@@ -3426,7 +3505,7 @@ mod tests {
     }
 
     #[test]
-    fn 結構標記無樣式且帶樣式節點解析出鏈() {
+    fn structural_markers_have_no_style_while_styled_nodes_resolve_a_chain() {
         let projection = project("P7-ODT-AUTOMATIC.odt");
         let mut saw_marker = false;
         let mut saw_styled = false;
@@ -3446,7 +3525,7 @@ mod tests {
     }
 
     #[test]
-    fn provenance欄位值域受限且level自零起算() {
+    fn provenance_fields_are_constrained_and_level_starts_at_zero() {
         for name in FIXTURES {
             let projection = project(name);
             for node in &projection.nodes {
@@ -3469,15 +3548,19 @@ mod tests {
     }
 
     #[test]
-    fn 三個fixture的統計與封存實驗一致() {
-        // EXP-P7-002 derived/summary.json 的 projection 區塊（節點數、auto style 數）。
+    fn stats_for_three_fixtures_match_recorded_baseline_counts() {
+        // Recorded baseline node counts and automatic-style counts for these
+        // three fixtures.
         //
-        // ADR-0034 起 `table:table-cell` 也產生節點，**ADR-0091 §2.1 起
-        // `table:table-row`／`table:table-column` 亦然**，故 `nodeCount` 不再等於
-        // 封存值：第三欄是**封存值**，其後三欄各是一次 kind 擴張所新增的節點數
-        // （table-cell／table-row／table-column）。封存證據不改寫
-        // （ADR-0034 §3、ADR-0091 §3 皆已登錄此為預期），此處以「封存值 ＋ 新增數」
-        // 明文對照，使每一筆差額**必須被說明**而不是被覆蓋掉。
+        // `table:table-cell`, and later `table:table-row`/`table:table-column`,
+        // started producing nodes after these fixtures were first recorded,
+        // so `nodeCount` no longer equals the original baseline value: the
+        // third column below is the **original baseline**, and the three
+        // columns after it are the extra nodes each later kind expansion
+        // added (table-cell/table-row/table-column). The recorded baseline
+        // is not rewritten; instead "baseline + added" is spelled out
+        // explicitly here, so every difference has to be accounted for
+        // rather than silently absorbed into a new baseline number.
         let expected: [(&str, usize, usize, usize, usize, usize); 3] = [
             ("P7-ODT-AUTOMATIC.odt", 9, 6, 0, 0, 0),
             ("P7-ODT-CONVERTED-LIKE.odt", 18, 19, 0, 0, 0),
@@ -3499,7 +3582,7 @@ mod tests {
                         .filter(|node| node.kind == kind)
                         .count(),
                     added,
-                    "{name} {kind} 節點數"
+                    "{name} {kind} node count"
                 );
             }
             assert_eq!(projection.stats.node_count, node_count, "{name} nodeCount");
@@ -3514,7 +3597,7 @@ mod tests {
     }
 
     #[test]
-    fn 非text_family文件被拒絕() {
+    fn non_text_family_document_is_rejected() {
         let content = br#"<?xml version="1.0"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"><office:body><office:spreadsheet/></office:body></office:document-content>"#;
         let styles = br#"<?xml version="1.0"?><office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"><office:styles/></office:document-styles>"#;
         let error = project_text_document(content, styles, &control()).unwrap_err();
