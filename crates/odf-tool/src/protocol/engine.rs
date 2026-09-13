@@ -693,7 +693,7 @@ fn prepare_apply(
         "output": output_path.as_str(),
         "protocolSchemaSha256": assets.provenance.protocol_schema_sha256,
         "protocolVersion": PROTOCOL_VERSION,
-        "resourceProfile": "experimental-default-v1",
+        "resourceProfile": "default-v1",
         "resolvedOdfVersion": validation.odf_version.clone(),
         "schemaLockSha256": assets.provenance.schema_lock_sha256,
         "source": source_path.as_str(),
@@ -1098,8 +1098,8 @@ fn inspect_success(
         "operations": active_capabilities(),
         "repairOperations": active_repair_capabilities(),
         "odfVersions": odf_core::ValidationOdfVersion::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
-        "validationProfiles": ["strict-odf", "preservation-lab", "extended-odf"],
-        "resourceProfile": "experimental-default-v1",
+        "validationProfiles": ["strict-odf", "extended-odf"],
+        "resourceProfile": "default-v1",
         // Each of the three read-only kinds has its own read contract channel. Because
         // the version is carried as a schema `const`, bumping it necessarily changes the
         // response schema bytes, which rotates the bundle hash and forces the stamps in
@@ -1264,7 +1264,7 @@ fn repair_success(
         "output": output_path.as_str(),
         "odfVersion": odf_version,
         "validationProfile": request.options.validation_profile,
-        "resourceProfile": "experimental-default-v1",
+        "resourceProfile": "default-v1",
         "operations": [normalized],
         "protocolSchemaSha256": env!("ODF_RS_PROTOCOL_SCHEMA_SHA256"),
         "operationRegistrySha256": env!("ODF_RS_OPERATION_REGISTRY_SHA256"),
@@ -1784,7 +1784,6 @@ fn validation_summary(report: &PackageValidationReport) -> Value {
         "toolFailure": false,
         "profile": report.profile,
         "schemaValid": report.schema_valid,
-        "preservationAssertionsPassed": report.preservation_assertions_passed,
         "diagnosticCount": report.diagnostics.len(),
         // Always present. Zero under a non-extended profile — omitting it would make
         // "does not exist" and "filtered zero" indistinguishable to a consumer that does
@@ -2091,7 +2090,7 @@ mod tests {
     fn request(action: &str, sha256: &str) -> Vec<u8> {
         serde_json::to_vec(&json!({
             "protocolVersion": 1,
-            "requestId": "p4-stdio",
+            "requestId": "stdio",
             "action": action,
             "source": "sample.odt",
             "expectedSourceSha256": sha256,
@@ -2134,7 +2133,7 @@ mod tests {
         );
         assert_eq!(exit, 3);
         let value: Value = serde_json::from_slice(&stdout).unwrap();
-        assert_eq!(value["requestId"], "p4-stdio");
+        assert_eq!(value["requestId"], "stdio");
         assert_eq!(value["error"]["code"], "SOURCE_HASH_MISMATCH");
 
         let (exit, stdout) = run_protocol(&root, &repository_root(), b"{bad");
@@ -3548,7 +3547,7 @@ mod tests {
             let (exit, stdout) = run_protocol_test_fault(&repository_root(), &request, fault);
             assert_eq!(exit, expected_exit);
             let value: Value = serde_json::from_slice(&stdout).unwrap();
-            assert_eq!(value["requestId"], "p4-stdio");
+            assert_eq!(value["requestId"], "stdio");
             assert_eq!(value["action"], "inspect");
             assert_eq!(value["error"]["code"], expected_code);
             assert!(!String::from_utf8_lossy(&stdout).contains("/home/"));

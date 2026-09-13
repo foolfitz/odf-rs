@@ -20,6 +20,27 @@ assets are recorded here.
   replaced is summarized under [Operation version history](#operation-version-history).
 - **The `phase` field is removed** from every registry row.
 - Rotated `operationRegistrySha256` (the registry file changed).
+- **Breaking: the `preservation-lab` validation profile is removed.** It
+  never changed `valid`; its only effect was reporting
+  `preservationAssertionsPassed`. Requests naming it are rejected by the
+  request schema, the `odf-tool validate --profile` CLI option accepts
+  `strict-odf` or `extended-odf`, and `capabilities.validationProfiles` is
+  now `["strict-odf", "extended-odf"]`.
+- **Breaking: `preservationAssertionsPassed` is removed** from every
+  validation summary (`validate` results, and the output validation
+  reported by `apply`/`repair`) and from the CLI validation report.
+  Because this changes the `validate` result shape,
+  `capabilities.readContracts.validate` and `validate`'s
+  `readContractVersion` are bumped from 2 to 3.
+- **Breaking: the resource profile identifier `experimental-default-v1` is
+  renamed `default-v1`** (`capabilities.resourceProfile`, the `inspect`
+  report's `resourceProfile`). The limit values are unchanged. The
+  identifier is part of the canonical plan, so `planSha256` values for
+  otherwise identical requests change.
+- **Breaking: the CLI validation report's `protocolVersion` value
+  `phase3-validation-v1` is renamed `validation-v1`.**
+- Rotated `protocolSchemaSha256` (the request and response schemas
+  changed).
 
 ## Operation version history
 

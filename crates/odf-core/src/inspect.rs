@@ -135,7 +135,7 @@ pub fn inspect_package<R: Read + Seek>(
 
     Ok(InspectReport {
         verdict: "PASS".to_owned(),
-        resource_profile: "experimental-default-v1".to_owned(),
+        resource_profile: "default-v1".to_owned(),
         package_media_type,
         source_sha256,
         source_bytes,

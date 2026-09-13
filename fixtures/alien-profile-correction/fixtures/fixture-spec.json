@@ -15,8 +15,7 @@
       "bytes": 8976,
       "sha256": "ec136eb543215a6e6712e68d22eb59c20cc020521b05ce69c55e65c544e932d0",
       "alienNamespace": "urn:oxodf:phase0:alien:1",
-      "expectedSchemaVerdict": "VALID",
-      "expectedPreservationAssertion": true
+      "expectedSchemaVerdict": "VALID"
     },
     {
       "id": "ALIEN-DISALLOWED",
@@ -24,8 +23,7 @@
       "bytes": 8951,
       "sha256": "a5c7c076dbfc0751aaf65fed25033ee3c4d352d92b292187237ff018ceb0582d",
       "alienNamespace": "urn:oxodf:phase0:alien:1",
-      "expectedSchemaVerdict": "INVALID",
-      "expectedPreservationAssertion": true
+      "expectedSchemaVerdict": "INVALID"
     }
   ]
 }

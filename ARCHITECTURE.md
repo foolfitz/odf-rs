@@ -42,7 +42,7 @@ that the protocol calls into:
   error/diagnostic type. Every other module reports failures through
   this type; it is designed to be parsed stably by callers without
   leaking a host path or document content.
-- **`limits`** — `ResourceLimits` (the fixed `experimental-default-v1`
+- **`limits`** — `ResourceLimits` (the fixed `default-v1`
   resource profile: byte, entry-count, XML-depth, and time limits) and
   `ExecutionControl` (deadline and cancellation checking). See
   [`docs/protocol.md`](docs/protocol.md) for the concrete values.

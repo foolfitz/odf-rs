@@ -87,9 +87,9 @@ def main() -> int:
                 "repairOperations": [],
                 "operations": [],
                 "odfVersions": ["1.1", "1.2", "1.3", "1.4"],
-                "validationProfiles": ["strict-odf", "preservation-lab", "extended-odf"],
-                "resourceProfile": "experimental-default-v1",
-                "readContracts": {"inspect": 2, "project": 3, "validate": 2},
+                "validationProfiles": ["strict-odf", "extended-odf"],
+                "resourceProfile": "default-v1",
+                "readContracts": {"inspect": 2, "project": 3, "validate": 3},
             },
         },
         "diagnostics": [],
@@ -131,7 +131,6 @@ def main() -> int:
                     "toolFailure": False,
                     "profile": "strict-odf",
                     "schemaValid": True,
-                    "preservationAssertionsPassed": None,
                     "diagnosticCount": 0,
                     # Always present; zero-valued outside the extended profile.
                     "filteredForeign": {

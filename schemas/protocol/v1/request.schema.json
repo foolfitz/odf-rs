@@ -67,7 +67,6 @@
     "validationProfile": {
      "enum": [
       "strict-odf",
-      "preservation-lab",
       "extended-odf"
      ]
     },
@@ -92,7 +91,6 @@
     "validationProfile": {
      "enum": [
       "strict-odf",
-      "preservation-lab",
       "extended-odf"
      ]
     },
@@ -120,7 +118,6 @@
     "validationProfile": {
      "enum": [
       "strict-odf",
-      "preservation-lab",
       "extended-odf"
      ]
     },
@@ -875,7 +872,6 @@
     "validationProfile": {
      "enum": [
       "strict-odf",
-      "preservation-lab",
       "extended-odf"
      ]
     },
@@ -903,7 +899,6 @@
     "validationProfile": {
      "enum": [
       "strict-odf",
-      "preservation-lab",
       "extended-odf"
      ]
     },

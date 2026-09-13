@@ -2,13 +2,12 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::str::FromStr;
 
-pub const VALIDATION_PROTOCOL_VERSION: &str = "phase3-validation-v1";
+pub const VALIDATION_PROTOCOL_VERSION: &str = "validation-v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ValidationProfile {
     StrictOdf,
-    PreservationLab,
     /// The **second conformance class** ODF has defined since 1.2.
     ///
     /// Determined by asking: "with elements and attributes in foreign
@@ -17,9 +16,8 @@ pub enum ValidationProfile {
     /// a required field, so callers must explicitly say which
     /// conformance class they want checked.
     ///
-    /// **This is the first profile that can change `valid`**
-    /// (`preservation-lab` only adds to `preservation_assertions_passed`),
-    /// so it should not be treated as just another flag field.
+    /// Unlike `strict-odf`, this profile can change `valid`, so it should
+    /// not be treated as just another flag field.
     ExtendedOdf,
 }
 
@@ -28,7 +26,6 @@ impl ValidationProfile {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::StrictOdf => "strict-odf",
-            Self::PreservationLab => "preservation-lab",
             Self::ExtendedOdf => "extended-odf",
         }
     }
@@ -47,7 +44,6 @@ impl FromStr for ValidationProfile {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "strict-odf" => Ok(Self::StrictOdf),
-            "preservation-lab" => Ok(Self::PreservationLab),
             "extended-odf" => Ok(Self::ExtendedOdf),
             _ => Err(()),
         }
@@ -224,7 +220,6 @@ pub struct PackageValidationReport {
     pub profile: ValidationProfile,
     pub valid: bool,
     pub schema_valid: bool,
-    pub preservation_assertions_passed: Option<bool>,
     pub odf_version: String,
     pub package_media_type: String,
     pub source_sha256: String,
@@ -403,7 +398,6 @@ mod tests {
             profile: ValidationProfile::StrictOdf,
             valid,
             schema_valid,
-            preservation_assertions_passed: None,
             odf_version: "1.4".to_owned(),
             package_media_type: "application/vnd.oasis.opendocument.text".to_owned(),
             source_sha256: "00".repeat(32),

@@ -35,8 +35,7 @@ const STYLE_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:style:1.0";
 const SVG_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
 const TABLE_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:table:1.0";
 const TEXT_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:text:1.0";
-const REGISTERED_ALIEN_NAMESPACE: &str = "urn:oxodf:phase0:alien:1";
-/// **`STANDARD_PARTS` backs six independent domains, and there's no reason
+/// **`STANDARD_PARTS` backs five independent domains, and there's no reason
 /// they should stay equal forever.**
 ///
 /// This constant is the easiest thing in this file to change by mistake:
@@ -51,20 +50,19 @@ const REGISTERED_ALIEN_NAMESPACE: &str = "urn:oxodf:phase0:alien:1";
 /// The `PARTS_FOR_*` constants below are **named aliases for the same
 /// list**. The point of splitting them out is to make "which domain gets
 /// relaxed" a decision that can only be made one at a time, instead of one
-/// constant edit silently moving all seven.
+/// constant edit silently moving all six.
 ///
 /// | Domain | Alias | Current value |
 /// | --- | --- | --- |
 /// | part reading | [`PARTS_FOR_READING`] | the five standard parts |
 /// | well-formedness diagnostics | [`PARTS_FOR_WELL_FORMEDNESS`] | same |
-/// | alien-namespace detection | [`PARTS_FOR_ALIEN_NAMESPACE`] | same |
 /// | `office:version` declaration | [`PARTS_FOR_VERSION_DECLARATION`] | same |
 /// | schema validation | [`PARTS_FOR_SCHEMA_VALIDATION`] | same |
 /// | verdict-budget accounting (consumed in `package_update.rs`) | [`PARTS_FOR_VERDICT_BUDGET`] | same |
 ///
-/// **The `xlink` reference scan (domain 5) has already been relaxed and
+/// **The `xlink` reference scan (domain 4) has already been relaxed and
 /// removed from this table** — its source domain is now decided by
-/// `reference_scan_entries()` instead of this constant. The six domains that
+/// `reference_scan_entries()` instead of this constant. The five domains that
 /// remain unrelaxed are pinned equal to each other by
 /// `unrelaxed_scan_domains_match_standard_parts`.
 pub(crate) const STANDARD_PARTS: [(XmlPart, &str); 5] = [
@@ -77,7 +75,7 @@ pub(crate) const STANDARD_PARTS: [(XmlPart, &str); 5] = [
 
 /// Whether a given part falls within a specified domain.
 ///
-/// All six domains currently have the same value, so this returns `true` for
+/// All five domains currently have the same value, so this returns `true` for
 /// any of them today. It exists as a **type-level reminder**: every call
 /// site must name which domain it's using, rather than sharing one constant.
 fn in_domain(domain: [(XmlPart, &str); 5], part: XmlPart) -> bool {
@@ -90,10 +88,7 @@ pub(crate) const PARTS_FOR_READING: [(XmlPart, &str); 5] = STANDARD_PARTS;
 /// Domain 2: which parts get well-formedness diagnostics (`ODF_XML_MALFORMED`).
 pub(crate) const PARTS_FOR_WELL_FORMEDNESS: [(XmlPart, &str); 5] = STANDARD_PARTS;
 
-/// Domain 3: which parts get scanned for an alien namespace.
-pub(crate) const PARTS_FOR_ALIEN_NAMESPACE: [(XmlPart, &str); 5] = STANDARD_PARTS;
-
-/// Domain 4: which parts get read for an `office:version` declaration. A
+/// Domain 3: which parts get read for an `office:version` declaration. A
 /// part that's absent produces no declaration and no diagnostic; an
 /// unaccepted declared value still emits `ODF_VERSION_UNSUPPORTED`, and
 /// multiple conflicting values still emit `ODF_VERSION_CONFLICT`.
@@ -105,15 +100,15 @@ pub(crate) const PARTS_FOR_ALIEN_NAMESPACE: [(XmlPart, &str); 5] = STANDARD_PART
 /// diagnostic, but relaxing the domain itself is a separate decision.
 pub(crate) const PARTS_FOR_VERSION_DECLARATION: [(XmlPart, &str); 5] = STANDARD_PARTS;
 
-// Domain 5 (the `xlink:href` scan) **has already been relaxed**, so there is
+// Domain 4 (the `xlink:href` scan) **has already been relaxed**, so there is
 // no constant alias for it here: its source domain is now "every ZIP entry
 // in the package whose content is well-formed XML", decided by
 // `reference_scan_entries()`.
 
-/// Domain 6: which parts get RelaxNG schema validation.
+/// Domain 5: which parts get RelaxNG schema validation.
 pub(crate) const PARTS_FOR_SCHEMA_VALIDATION: [(XmlPart, &str); 5] = STANDARD_PARTS;
 
-/// Domain 7 (outside this module): which entries' uncompressed bytes count
+/// Domain 6 (outside this module): which entries' uncompressed bytes count
 /// toward the verdict-budget measurement.
 ///
 /// Relaxing any validation domain would inflate this measurement, and its
@@ -370,7 +365,7 @@ fn version_attribute(
     None
 }
 
-/// For domain 4: a part's version declaration (the manifest uses the root
+/// For domain 3: a part's version declaration (the manifest uses the root
 /// element's `manifest:version`; everything else uses the office-document rule).
 fn part_version_declaration(bytes: &[u8], part: XmlPart) -> Option<String> {
     if part == XmlPart::Manifest {
@@ -470,7 +465,7 @@ pub fn validate_package<R: Read + Seek>(
         return ValidationResponse::tool_failure(vec![package_error_diagnostic(error)]);
     }
 
-    // Domain 1 (`PARTS_FOR_READING`): only an entry that gets read here can enter any of the five domains that follow.
+    // Domain 1 (`PARTS_FOR_READING`): only an entry that gets read here can enter any of the four domains that follow.
     let mut part_bytes = BTreeMap::new();
     for (part, name) in PARTS_FOR_READING {
         if !archive_names.contains(name) {
@@ -488,7 +483,6 @@ pub fn validate_package<R: Read + Seek>(
 
     let mut well_formed = BTreeSet::new();
     let mut declared_versions = Vec::new();
-    let mut alien_namespace_seen = false;
     for (part, bytes) in &part_bytes {
         // Domain 2 (`PARTS_FOR_WELL_FORMEDNESS`). Domain 1 already filtered,
         // so this check is currently always true; it's written out so that
@@ -501,12 +495,8 @@ pub fn validate_package<R: Read + Seek>(
             Ok(_) => {
                 well_formed.insert(*part);
                 match std::str::from_utf8(bytes) {
-                    Ok(xml) => {
-                        // Domain 3 (`PARTS_FOR_ALIEN_NAMESPACE`).
-                        if in_domain(PARTS_FOR_ALIEN_NAMESPACE, *part) {
-                            alien_namespace_seen |= xml.contains(REGISTERED_ALIEN_NAMESPACE);
-                        }
-                        // Domain 4 (`PARTS_FOR_VERSION_DECLARATION`): a part
+                    Ok(_) => {
+                        // Domain 3 (`PARTS_FOR_VERSION_DECLARATION`): a part
                         // that's absent produces no declaration and no
                         // diagnostic; well-formedness was already decided by
                         // the preflight check above, so this only collects
@@ -546,16 +536,16 @@ pub fn validate_package<R: Read + Seek>(
         expected_version,
         &mut diagnostics,
     );
-    // Domain 5: the source domain is "every ZIP entry in the package whose
+    // Domain 4: the source domain is "every ZIP entry in the package whose
     // content is well-formed XML" — **not** the five standard parts. A
     // dangling `onLoad` reference inside a sub-document (such as `Object
     // 1/content.xml`) would otherwise go unscanned and the whole document
     // would wrongly be judged `valid` — that's not a missing warning, that's
     // a flipped verdict.
     //
-    // **Domains 1-4 and 6 are unaffected by this relaxation**: they still
+    // **Domains 1-3 and 5 are unaffected by this relaxation**: they still
     // only look at `part_bytes` (the five standard parts). This decoupling
-    // is deliberate — letting `manifest.rdf` into domain 4 would make it
+    // is deliberate — letting `manifest.rdf` into domain 3 would make it
     // emit `ODF_VERSION_UNSUPPORTED`, which was measured to flip a large
     // share of currently-valid documents.
     match reference_scan_entries(reader, &inspection, &part_bytes, limits, control) {
@@ -591,7 +581,7 @@ pub fn validate_package<R: Read + Seek>(
                 Ok(schema) => schema,
                 Err(diagnostic) => return ValidationResponse::tool_failure(vec![diagnostic]),
             };
-        // Domain 6 (`PARTS_FOR_SCHEMA_VALIDATION`).
+        // Domain 5 (`PARTS_FOR_SCHEMA_VALIDATION`).
         for (part, _) in PARTS_FOR_SCHEMA_VALIDATION {
             let Some(bytes) = part_bytes.get(&part) else {
                 continue;
@@ -668,18 +658,10 @@ pub fn validate_package<R: Read + Seek>(
     let has_error = diagnostics
         .iter()
         .any(|diagnostic| diagnostic.severity == ValidationSeverity::Error);
-    let preservation_assertions_passed = match profile {
-        // `extended-odf` makes no preservation assertion — it changes which
-        // conformance class compliance is judged against, not preservation itself.
-        ValidationProfile::StrictOdf | ValidationProfile::ExtendedOdf => None,
-        ValidationProfile::PreservationLab if alien_namespace_seen => Some(true),
-        ValidationProfile::PreservationLab => None,
-    };
     ValidationResponse::completed(PackageValidationReport {
         profile,
         valid: schema_valid && !has_error,
         schema_valid,
-        preservation_assertions_passed,
         odf_version: selected_version
             .map(OdfVersion::as_str)
             .unwrap_or("")
@@ -714,7 +696,6 @@ fn inspection_failure<R: Read + Seek>(
         profile,
         valid: false,
         schema_valid: false,
-        preservation_assertions_passed: None,
         odf_version: String::new(),
         package_media_type: String::new(),
         source_sha256,
@@ -835,7 +816,7 @@ fn check_required_parts(
     }
 }
 
-/// The source domain for domain 5 (the `xlink:href` scan).
+/// The source domain for domain 4 (the `xlink:href` scan).
 ///
 /// **"Every ZIP entry in the package whose content is well-formed XML."**
 ///
@@ -2245,7 +2226,7 @@ mod tests {
         );
     }
 
-    /// Content sniffing (for domain 5) **doesn't look at the file extension**.
+    /// Content sniffing (for domain 4) **doesn't look at the file extension**.
     ///
     /// `manifest.rdf` is a real "not `.xml`, but is XML" case — observed to
     /// exist in a large share of the fixture corpus and in freshly-saved
@@ -2269,22 +2250,21 @@ mod tests {
     /// This test is a **relaxation gate**, not tidiness for its own sake:
     /// growing any domain still in this table fails this test, forcing
     /// whoever makes that change to deliberately decide to relax that one
-    /// domain, rather than silently relaxing all seven at once.
+    /// domain, rather than silently relaxing all six at once.
     ///
     /// On failure, **don't just change this test** — first confirm the
     /// relaxation of that domain has been deliberately decided, then remove
     /// that domain from this table.
     ///
     /// **Already relaxed and removed from this table**:
-    /// - Domain 5 (the `xlink:href` scan) — now `reference_scan_entries()`
+    /// - Domain 4 (the `xlink:href` scan) — now `reference_scan_entries()`
     ///   (every XML entry that sniffing and preflight accept; the five named
     ///   exclusions are documented on that function).
     #[test]
     fn unrelaxed_scan_domains_match_standard_parts() {
-        let domains: [(&str, [(XmlPart, &str); 5]); 6] = [
+        let domains: [(&str, [(XmlPart, &str); 5]); 5] = [
             ("PARTS_FOR_READING", PARTS_FOR_READING),
             ("PARTS_FOR_WELL_FORMEDNESS", PARTS_FOR_WELL_FORMEDNESS),
-            ("PARTS_FOR_ALIEN_NAMESPACE", PARTS_FOR_ALIEN_NAMESPACE),
             (
                 "PARTS_FOR_VERSION_DECLARATION",
                 PARTS_FOR_VERSION_DECLARATION,
@@ -2897,44 +2877,29 @@ mod tests {
         for case in spec["cases"].as_array().unwrap() {
             let bytes = std::fs::read(root.join(case["path"].as_str().unwrap())).unwrap();
             let expected_valid = case["expectedSchemaVerdict"] == "VALID";
-            let mut observed = Vec::new();
-            for profile in [
-                ValidationProfile::StrictOdf,
-                ValidationProfile::PreservationLab,
-            ] {
-                let response = validate_package(
-                    &mut Cursor::new(bytes.as_slice()),
-                    Path::new(REPOSITORY_ROOT),
-                    profile,
-                    Some(OdfVersion::V1_4),
-                    &ResourceLimits::default(),
-                    &ExecutionControl::default(),
-                );
-                assert!(response.ok);
-                let report = response.report.unwrap();
-                assert_eq!(report.schema_valid, expected_valid, "{}", case["id"]);
-                assert_eq!(report.valid, expected_valid, "{}", case["id"]);
-                let expected_assertion = match profile {
-                    ValidationProfile::StrictOdf | ValidationProfile::ExtendedOdf => None,
-                    ValidationProfile::PreservationLab => Some(true),
-                };
-                assert_eq!(
-                    report.preservation_assertions_passed, expected_assertion,
-                    "{}",
-                    case["id"]
-                );
-                observed.push(serde_json::json!({
-                    "profile": profile.as_str(),
-                    "schemaValid": report.schema_valid,
-                    "valid": report.valid,
-                    "preservationAssertionsPassed": report.preservation_assertions_passed,
-                    "sourceSha256": report.source_sha256,
-                }));
-            }
-            rows.push(serde_json::json!({"id": case["id"], "profiles": observed}));
+            let profile = ValidationProfile::StrictOdf;
+            let response = validate_package(
+                &mut Cursor::new(bytes.as_slice()),
+                Path::new(REPOSITORY_ROOT),
+                profile,
+                Some(OdfVersion::V1_4),
+                &ResourceLimits::default(),
+                &ExecutionControl::default(),
+            );
+            assert!(response.ok);
+            let report = response.report.unwrap();
+            assert_eq!(report.schema_valid, expected_valid, "{}", case["id"]);
+            assert_eq!(report.valid, expected_valid, "{}", case["id"]);
+            let observed = serde_json::json!({
+                "profile": profile.as_str(),
+                "schemaValid": report.schema_valid,
+                "valid": report.valid,
+                "sourceSha256": report.source_sha256,
+            });
+            rows.push(serde_json::json!({"id": case["id"], "profiles": [observed]}));
         }
         println!(
-            "P3_ALIEN_PROFILE_JSON={}",
+            "ALIEN_PROFILE_JSON={}",
             serde_json::json!({"schemaVersion": 1, "cases": rows})
         );
     }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// `experimental-default-v1` limit profile; these values are fixed by
+/// `default-v1` limit profile; these values are fixed by
 /// specification, not derived at runtime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResourceLimits {
@@ -159,8 +159,7 @@ mod tests {
         assert_eq!(limits.max_total_uncompressed_bytes, 1_073_741_824);
         // 100 -> 1000. This assertion guards against the limit profile
         // silently drifting; changing it requires a deliberate, reviewed
-        // change. The `experimental-default-v1` identifier itself stays
-        // unchanged.
+        // change. The `default-v1` identifier itself stays unchanged.
         assert_eq!(limits.max_compression_ratio, 1000);
         assert_eq!(limits.max_xml_depth, 256);
         assert_eq!(limits.max_xml_attributes_per_element, 1_024);
@@ -172,10 +171,10 @@ mod tests {
         // deliberate, reviewed change.
         assert_eq!(limits.verdict_attempt_max_xml_bytes, 524_288);
         println!(
-            "P3_RESOURCE_PROFILE_JSON={}",
+            "RESOURCE_PROFILE_JSON={}",
             serde_json::json!({
                 "schemaVersion": 1,
-                "profile": "experimental-default-v1",
+                "profile": "default-v1",
                 "maxSourceBytes": limits.max_source_bytes,
                 "maxEntries": limits.max_entries,
                 "maxEntryUncompressedBytes": limits.max_entry_uncompressed_bytes,

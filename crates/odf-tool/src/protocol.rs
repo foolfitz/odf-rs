@@ -29,9 +29,13 @@ pub const PROTOCOL_VERSION: u64 = 1;
 /// `resolvedOdfVersion` value space. Since that change does not admit a clean
 /// difference-set description, all three read contract versions were bumped out of
 /// caution (1 → 2).
+///
+/// Removing a validation profile together with the assertion field only it populated
+/// changed `validate`'s result shape, so the `validate` read contract was bumped again
+/// (2 → 3).
 pub const READ_CONTRACT_INSPECT: u64 = 2;
 pub const READ_CONTRACT_PROJECT: u64 = 3;
-pub const READ_CONTRACT_VALIDATE: u64 = 2;
+pub const READ_CONTRACT_VALIDATE: u64 = 3;
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 pub const MAX_STDOUT_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_STDERR_BYTES: usize = 16 * 1024 * 1024;

@@ -20,7 +20,7 @@
       "mode": "UNO Hidden＋ReadOnly reopen"
     }
   },
-  "resourceProfile": "experimental-default-v1",
+  "resourceProfile": "default-v1",
   "cases": [
     {
       "id": "CORPUS-ODT-MIN",
@@ -124,7 +124,7 @@
       "allowExtensions": false,
       "allowedExtensions": [],
       "resourceProfile": {
-        "name": "experimental-default-v1",
+        "name": "default-v1",
         "checks": {
           "sourcePackageBytes": {
             "observed": 9007,
@@ -272,7 +272,7 @@
       "allowExtensions": false,
       "allowedExtensions": [],
       "resourceProfile": {
-        "name": "experimental-default-v1",
+        "name": "default-v1",
         "checks": {
           "sourcePackageBytes": {
             "observed": 9440,
@@ -413,7 +413,7 @@
       "allowExtensions": false,
       "allowedExtensions": [],
       "resourceProfile": {
-        "name": "experimental-default-v1",
+        "name": "default-v1",
         "checks": {
           "sourcePackageBytes": {
             "observed": 13125,
@@ -575,7 +575,7 @@
       "allowExtensions": false,
       "allowedExtensions": [],
       "resourceProfile": {
-        "name": "experimental-default-v1",
+        "name": "default-v1",
         "checks": {
           "sourcePackageBytes": {
             "observed": 8786,
@@ -697,7 +697,7 @@
         }
       ],
       "resourceProfile": {
-        "name": "experimental-default-v1",
+        "name": "default-v1",
         "checks": {
           "sourcePackageBytes": {
             "observed": 1112,
@@ -70776,7 +70776,7 @@
       "allowExtensions": false,
       "allowedExtensions": [],
       "resourceProfile": {
-        "name": "experimental-default-v1",
+        "name": "default-v1",
         "checks": {
           "sourcePackageBytes": {
             "observed": 2527763,

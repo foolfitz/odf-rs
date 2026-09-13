@@ -135,7 +135,7 @@
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.text",
-      "validationProfile": "preservation-lab",
+      "validationProfile": "strict-odf",
       "bytes": 9252,
       "sha256": "11ec386071160b97e71a0fa581ca5479cd852698b65515f1a0a0a551d34de689",
       "entries": [
@@ -528,7 +528,7 @@
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
-      "validationProfile": "preservation-lab",
+      "validationProfile": "strict-odf",
       "bytes": 9680,
       "sha256": "95648f183184ba1d14e9416436b295ca253ea11f8d8b74daee8dd38cdb259229",
       "entries": [
@@ -912,7 +912,7 @@
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
-      "validationProfile": "preservation-lab",
+      "validationProfile": "strict-odf",
       "bytes": 13431,
       "sha256": "fa89a5171f9bb39d0a0d0d3f6751fd756657ed1919e5aa5358d4741f49cf8013",
       "entries": [

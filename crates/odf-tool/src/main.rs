@@ -24,7 +24,7 @@ odf-tool — ODF package inspection and fixed-JSON protocol
 
 Usage:
   odf-tool protocol --workspace <trusted-root> --assets <trusted-assets-root>
-  odf-tool validate --workspace <trusted-root> --source <relative-path> --profile <strict-odf|preservation-lab> [--expected-version <1.1|1.2|1.3|1.4>]
+  odf-tool validate --workspace <trusted-root> --source <relative-path> --profile <strict-odf|extended-odf> [--expected-version <1.1|1.2|1.3|1.4>]
   odf-tool inspect --workspace <trusted-root> --source <relative-path>
   odf-tool round-trip --workspace <trusted-root> --source <relative-path> --output <relative-path>
 ";
@@ -35,7 +35,7 @@ odf-tool — ODF package inspection, safe raw round-trips, and experimental oper
 
 Usage:
   odf-tool protocol --workspace <trusted-root> --assets <trusted-assets-root>
-  odf-tool validate --workspace <trusted-root> --source <relative-path> --profile <strict-odf|preservation-lab> [--expected-version <1.1|1.2|1.3|1.4>]
+  odf-tool validate --workspace <trusted-root> --source <relative-path> --profile <strict-odf|extended-odf> [--expected-version <1.1|1.2|1.3|1.4>]
   odf-tool inspect --workspace <trusted-root> --source <relative-path>
   odf-tool round-trip --workspace <trusted-root> --source <relative-path> --output <relative-path>
   odf-tool experimental-replace-text --workspace <trusted-root> --case <relative-case.json>
@@ -404,7 +404,7 @@ fn print_validation_json(response: ValidationResponse) {
 
 fn bounded_validation_json(response: ValidationResponse, allowed: usize) -> Vec<u8> {
     let bytes = serde_json::to_vec(&response).unwrap_or_else(|_| {
-        br#"{"protocolVersion":"phase3-validation-v1","ok":false,"toolFailure":true,"report":null,"diagnostics":[]}"#.to_vec()
+        br#"{"protocolVersion":"validation-v1","ok":false,"toolFailure":true,"report":null,"diagnostics":[]}"#.to_vec()
     });
     if bytes.len() > allowed {
         let diagnostic = ValidationDiagnostic::new(

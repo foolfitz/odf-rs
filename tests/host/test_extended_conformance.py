@@ -93,7 +93,7 @@ class ExtendedConformanceTests(unittest.TestCase):
         to a consumer that does not know the profile.
         """
         source = P7_CORPUS / "P7-ODT-STYLE-CHAIN.odt"
-        for profile in ("strict-odf", "preservation-lab", "extended-odf"):
+        for profile in ("strict-odf", "extended-odf"):
             with self.subTest(profile=profile):
                 result = self.validate(source, profile)
                 self.assertEqual(result.exit_code, 0, result.response)
@@ -102,7 +102,7 @@ class ExtendedConformanceTests(unittest.TestCase):
                 self.assertEqual(
                     validation["filteredForeign"],
                     {"elements": 0, "attributes": 0, "namespaces": []},
-                    "a document with no foreign content should filter zero under all three profiles",
+                    "a document with no foreign content should filter zero under both profiles",
                 )
                 self.assertEqual(validation["profile"], profile)
 

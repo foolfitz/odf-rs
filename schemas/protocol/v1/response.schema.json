@@ -315,16 +315,15 @@
      "items": {
       "enum": [
        "strict-odf",
-       "preservation-lab",
        "extended-odf"
       ]
      },
-     "minItems": 3,
-     "maxItems": 3,
+     "minItems": 2,
+     "maxItems": 2,
      "uniqueItems": true
     },
     "resourceProfile": {
-     "const": "experimental-default-v1"
+     "const": "default-v1"
     },
     "readContracts": {
      "type": "object",
@@ -342,7 +341,7 @@
        "const": 3
       },
       "validate": {
-       "const": 2
+       "const": 3
       }
      }
     }
@@ -643,7 +642,6 @@
       "profile": {
        "enum": [
         "strict-odf",
-        "preservation-lab",
         "extended-odf"
        ]
       }
@@ -672,7 +670,6 @@
       "profile": {
        "enum": [
         "strict-odf",
-        "preservation-lab",
         "extended-odf"
        ]
       }
@@ -976,7 +973,6 @@
     "toolFailure",
     "profile",
     "schemaValid",
-    "preservationAssertionsPassed",
     "diagnosticCount",
     "filteredForeign",
     "validatedParts"
@@ -991,18 +987,11 @@
     "profile": {
      "enum": [
       "strict-odf",
-      "preservation-lab",
       "extended-odf"
      ]
     },
     "schemaValid": {
      "type": "boolean"
-    },
-    "preservationAssertionsPassed": {
-     "type": [
-      "boolean",
-      "null"
-     ]
     },
     "diagnosticCount": {
      "type": "integer",
@@ -1054,7 +1043,7 @@
      "$ref": "#/$defs/validationSummary"
     },
     "readContractVersion": {
-     "const": 2
+     "const": 3
     }
    }
   },

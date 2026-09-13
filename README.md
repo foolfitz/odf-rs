@@ -92,7 +92,7 @@ entry):
 {
   "ok": true,
   "report": {
-    "resourceProfile": "experimental-default-v1",
+    "resourceProfile": "default-v1",
     "packageMediaType": "application/vnd.oasis.opendocument.text",
     "sourceSha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa",
     "sourceBytes": 9007,
@@ -116,7 +116,7 @@ which reports, again trimmed:
 
 ```json
 {
-  "protocolVersion": "phase3-validation-v1",
+  "protocolVersion": "validation-v1",
   "ok": true,
   "toolFailure": false,
   "report": {

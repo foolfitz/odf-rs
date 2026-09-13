@@ -137,9 +137,9 @@ example, produced by running `odf-tool protocol` against the
         { "name": "delete_unused_converted_named_styles", "operationVersion": 4 }
       ],
       "odfVersions": ["1.1", "1.2", "1.3", "1.4"],
-      "validationProfiles": ["strict-odf", "preservation-lab", "extended-odf"],
-      "resourceProfile": "experimental-default-v1",
-      "readContracts": { "inspect": 2, "project": 3, "validate": 2 }
+      "validationProfiles": ["strict-odf", "extended-odf"],
+      "resourceProfile": "default-v1",
+      "readContracts": { "inspect": 2, "project": 3, "validate": 3 }
     }
   }
 }
@@ -179,8 +179,8 @@ too.
   with `PROJECTION_NODE_EXCEEDS_WINDOW_BUDGET` rather than truncating that
   node. Requires both `content.xml` and `styles.xml`.
 - **`validate`** — read-only. Runs RELAX NG validation (via `odf-relaxng`)
-  under the requested `validationProfile` (`strict-odf`,
-  `preservation-lab`, or `extended-odf`) and optional `odfVersion`
+  under the requested `validationProfile` (`strict-odf` or
+  `extended-odf`) and optional `odfVersion`
   expectation, and returns a `PackageValidationReport`-shaped result. This
   is the one action that still produces a (possibly `toolFailure`) result
   even when the package fails to open structurally.
@@ -364,7 +364,7 @@ Exit code by category: `protocol` → 2, `policy` → 2, `document` → 3,
 ## Resource limits
 
 `crates/odf-core/src/limits.rs`'s `ResourceLimits::default()` defines the
-fixed `experimental-default-v1` resource profile. None of these are
+fixed `default-v1` resource profile. None of these are
 configurable by a request — they are compiled-in constants.
 
 | Limit | Value | `cause` reported when exceeded |
