@@ -147,10 +147,11 @@ example, produced by running `odf-tool protocol` against the
 
 This is why an operation's version is part of its identity everywhere in
 the protocol: whenever the accepted-input surface of an operation
-changes, its version number changes too, its previous version moves to
-the registry's `supersededOperations` section, and the protocol rejects
-every request naming that older version outright (`OPERATION_UNSUPPORTED`
-for `apply`, or the equivalent rejection for `repair`). A caller that
+changes, its version number changes too, its previous version is removed
+from the registry (the reason is recorded in `CHANGELOG.md`), and the
+protocol rejects every request naming that older version outright
+(`OPERATION_UNSUPPORTED` for `apply`, or the equivalent rejection for
+`repair`). A caller that
 fetches capabilities before building a request, rather than hard-coding
 a version it saw once, will not silently start sending requests the tool
 no longer accepts.
@@ -222,19 +223,17 @@ too.
 ## The operation registry
 
 `schemas/operations/registry.json` is the single source of truth for
-every operation the tool has ever exposed. It has four top-level array
-sections:
+every operation the tool currently exposes. Only the current version of
+each operation is listed; earlier versions are removed and always
+rejected. It has three top-level array sections:
 
 - **`productionOperations`** — the operations `apply` currently accepts.
   Exactly one entry may have `production: true` per operation name.
-- **`supersededOperations`** — every earlier version of an `apply`
-  operation whose accepted-input surface has since changed. The protocol
-  always rejects these — including the immediately-previous version of a
-  still-current operation.
 - **`repairOperations`** — the `repair` action's own vocabulary,
-  versioned and superseded the same way, but kept in a separate section
-  (disjoint from the other three by name) rather than mixed into
-  `productionOperations`/`supersededOperations`.
+  versioned the same way, but kept in a separate section (disjoint from
+  the other two by name) rather than mixed into `productionOperations`.
+  Besides the production repair operations it holds one test-build-only
+  entry (`testBuildOnly: true`, `production: false`).
 - **`testOperations`** — operations that exist only to exercise the
   protocol machinery itself (`experimental_replace_text`); never
   advertised outside a build with the `protocol-test-operation` Cargo
@@ -336,7 +335,7 @@ Exit code by category: `protocol` → 2, `policy` → 2, `document` → 3,
 | `OPERATION_TARGET_MISSING` | operation | The requested operation target does not exist. |
 | `OPERATION_TARGET_OVERLAP` | operation | Multiple operations selected an overlapping target. |
 | `OPERATION_TARGET_UNSUPPORTED` | operation | The target contains a structure that the registered operation version does not support. |
-| `OPERATION_UNSUPPORTED` | operation | The requested operation is not registered (unknown name/version, or naming a superseded or repair-only operation from `apply`). |
+| `OPERATION_UNSUPPORTED` | operation | The requested operation is not registered (unknown name/version, or naming an earlier version or a repair-only operation from `apply`). |
 | `PLAN_HASH_MISMATCH` | document | Commit does not match the approved canonical plan. |
 | `PLAN_PRECONDITION_MISMATCH` | document | The provided plan fingerprint does not match the recomputed plan. |
 | `POLICY_PATH_REJECTED` | policy | A request path was rejected by policy. |

@@ -276,7 +276,7 @@ class ConvergeDuplicateStylesTests(unittest.TestCase):
             if entry.get("production")
         }
         self.assertIn("converge_duplicate_automatic_styles", names)
-        for section in ("productionOperations", "supersededOperations", "testOperations"):
+        for section in ("productionOperations", "testOperations"):
             others = {entry["name"] for entry in registry[section]}
             self.assertNotIn("converge_duplicate_automatic_styles", others)
 
@@ -298,49 +298,38 @@ class ConvergeDuplicateStylesTests(unittest.TestCase):
         }
         self.assertIn("converge_duplicate_automatic_styles", repairs)
 
-    def test_every_superseded_version_is_rejected(self) -> None:
-        """After a version bump, **every** superseded version is rejected by the protocol.
+    def test_every_earlier_version_is_rejected(self) -> None:
+        """**Every** version before the current one is rejected by the protocol.
 
-        Matches the treatment of `delete_unused_automatic_styles` v1. The
-        quantifier comes from the registry's actual contents, not a
-        hardcoded version number.
+        Earlier versions are not kept in the registry, so the population is
+        every version from 1 up to (excluding) the registry's production
+        version rather than a hardcoded list.
         """
         digest = self.stage(CONVERGE)
-        superseded = [
-            entry["operationVersion"]
-            for entry in REGISTRY["repairOperations"]
-            if entry["name"] == "converge_duplicate_automatic_styles"
-            and not entry.get("production")
-        ]
-        self.assertTrue(superseded, "there must be at least one superseded version")
-        for version in superseded:
+        earlier = range(1, CONVERGE_VERSION)
+        self.assertTrue(earlier, "there must be at least one earlier version")
+        for version in earlier:
             with self.subTest(version=version), self.assertRaises(ProtocolError):
                 self.host.invoke(
                     self.request(digest, "plan", operation_version=version)
                 )
 
-    def test_registry_records_both_the_production_version_and_every_superseded_version(self) -> None:
+    def test_registry_records_exactly_the_production_version(self) -> None:
         entries = [
             entry
             for entry in REGISTRY["repairOperations"]
             if entry["name"] == "converge_duplicate_automatic_styles"
         ]
-        versions = {entry["operationVersion"]: entry for entry in entries}
-        current = CONVERGE_VERSION
-        # Version numbers are consecutive, with no gaps.
-        self.assertEqual(set(versions), set(range(1, current + 1)))
-        self.assertTrue(versions[current]["production"])
-        for version in range(1, current):
-            self.assertFalse(versions[version]["production"], version)
-            self.assertEqual(versions[version]["supersededBy"], version + 1, version)
-            # The metric name is unchanged -- once an old version is
-            # rejected outright, there is no ambiguity from two meanings
-            # coexisting.
-            self.assertEqual(
-                versions[version]["metricName"], versions[current]["metricName"]
-            )
-        # A name in repairOperations must not appear in any of the other three sections.
-        for section in ("productionOperations", "supersededOperations", "testOperations"):
+        self.assertEqual(len(entries), 1, entries)
+        (entry,) = entries
+        self.assertIs(entry["production"], True)
+        self.assertEqual(entry["operationVersion"], CONVERGE_VERSION)
+        self.assertEqual(
+            entry["schemaPath"],
+            f"schemas/operations/converge_duplicate_automatic_styles-v{CONVERGE_VERSION}.schema.json",
+        )
+        # A name in repairOperations must not appear in either of the other two sections.
+        for section in ("productionOperations", "testOperations"):
             names = {entry["name"] for entry in REGISTRY[section]}
             self.assertNotIn("converge_duplicate_automatic_styles", names)
 

@@ -9,9 +9,8 @@ Three load-bearing cases:
 - `test_text_family_orphans_are_deleted_without_affecting_other_families`.
 - `test_families_outside_the_fence_are_rejected`: values such as `table-row`
   must not be accepted.
-- `test_a_superseded_v1_is_rejected`: v1 is superseded, and the protocol must
-  reject it (matching the existing precedent for `replace_text_frame_text`
-  v1).
+- `test_every_earlier_version_is_rejected`: every version before the current
+  one, starting at v1, must be rejected by the protocol.
 """
 import hashlib
 import json
@@ -133,29 +132,30 @@ class DeleteTextFamilyTests(unittest.TestCase):
                 with self.assertRaises(ProtocolError):
                     self.host.invoke(self.request("plan", style_family=family))
 
-    def test_a_superseded_v1_is_rejected(self) -> None:
-        with self.assertRaises(ProtocolError):
-            self.host.invoke(self.request("plan", operation_version=1))
+    def test_every_earlier_version_is_rejected(self) -> None:
+        earlier = range(1, DELETE_VERSION)
+        self.assertTrue(earlier, "there must be at least one earlier version")
+        for version in earlier:
+            with self.subTest(version=version), self.assertRaises(ProtocolError):
+                self.host.invoke(self.request("plan", operation_version=version))
 
-    def test_registry_records_both_the_production_version_and_every_superseded_version(self) -> None:
+    def test_registry_records_exactly_the_production_version(self) -> None:
         entries = [
             entry
             for entry in REGISTRY["repairOperations"]
             if entry["name"] == "delete_unused_automatic_styles"
         ]
-        versions = {entry["operationVersion"]: entry for entry in entries}
-        current = DELETE_VERSION
-        # Version numbers are consecutive, with no gaps.
-        self.assertEqual(set(versions), set(range(1, current + 1)))
-        self.assertTrue(versions[current]["production"])
-        for version in range(1, current):
-            self.assertFalse(versions[version]["production"], version)
-            self.assertEqual(versions[version]["supersededBy"], version + 1, version)
+        self.assertEqual(len(entries), 1, entries)
+        (entry,) = entries
+        self.assertIs(entry["production"], True)
+        self.assertEqual(entry["operationVersion"], DELETE_VERSION)
         self.assertEqual(
-            versions[current]["styleFamily"], ["paragraph", "text", "table-cell"]
+            entry["schemaPath"],
+            f"schemas/operations/delete_unused_automatic_styles-v{DELETE_VERSION}.schema.json",
         )
-        # A name in repairOperations must not appear in any of the other three sections.
-        for section in ("productionOperations", "supersededOperations", "testOperations"):
+        self.assertEqual(entry["styleFamily"], ["paragraph", "text", "table-cell"])
+        # A name in repairOperations must not appear in either of the other two sections.
+        for section in ("productionOperations", "testOperations"):
             names = {entry["name"] for entry in REGISTRY[section]}
             self.assertNotIn("delete_unused_automatic_styles", names)
 

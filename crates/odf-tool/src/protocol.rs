@@ -61,15 +61,9 @@ const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 2] = [
     ),
 ];
 
-/// The six `apply`-side production operations were each bumped once when header
-/// classification was relaxed (`DEFLATE_LEVEL_HINT_NORMALIZATION`); their previous
-/// versions moved into the registry's `supersededOperations`, which the protocol always
-/// rejects.
-///
-/// They were each bumped again when version routing was changed to follow odfvalidator,
-/// which turns a class of sources that used to be rejected as `SOURCE_DOCUMENT_INVALID`
-/// into accepted input; the previous versions again moved into
-/// `supersededOperations`.
+/// The six `apply`-side production operations, each at its current version. Earlier
+/// versions are not kept in the registry and the protocol always rejects them; why each
+/// one was replaced is recorded in `CHANGELOG.md`.
 const OPERATION_SCHEMAS: [(&str, &str, &str, u64); 6] = [
     (
         "set_style_properties",
@@ -756,26 +750,14 @@ fn valid_repair_operation_request(operation: &Value) -> bool {
     let name = object.get("name").and_then(Value::as_str);
     let version = object.get("operationVersion").and_then(Value::as_u64);
     match (name, version) {
-        // Every earlier version of these two operations is superseded; the protocol must
-        // reject them (the same way it rejects replace_text_frame_text v1). Successive
-        // bumps reflect the family/header classification rules being widened over time
-        // and version routing being changed to follow odfvalidator, each time expanding
-        // the set of inputs the operations accept.
+        // Only the current version of each repair operation is accepted; every earlier
+        // version falls through to the rejecting arm below.
         (Some("delete_unused_automatic_styles"), Some(9)) => true,
         (Some("converge_duplicate_automatic_styles"), Some(12)) => true,
-        // v1 of this operation had a real defect: it could delete a style that was still
-        // referenced elsewhere. It was pulled from production and the protocol rejects
-        // it; v2 fixed the defect and later versions additionally track the same
-        // classification and routing changes as the two operations above. Every version
-        // before the current one is superseded and rejected.
         (Some("delete_unused_converted_named_styles"), Some(4)) => true,
-        (Some("delete_unused_converted_named_styles"), Some(1 | 2 | 3)) => false,
         (Some("experimental_drop_unused_paragraph_styles"), Some(0)) => {
             cfg!(feature = "protocol-test-operation")
         }
-        // Promoted from an experimental `testBuildOnly` prototype to a production repair
-        // operation; a later bump widened the rewrite domain, changing the artifacts it
-        // produces.
         (Some("rename_converted_named_styles"), Some(4)) => true,
         _ => false,
     }
@@ -1219,14 +1201,8 @@ fn verify_repair_operation_schemas(root: &Path, registry: &[u8]) -> Result<(), P
             .collect())
     };
     let repair = section("repairOperations")?;
-    // `repairOperations`'s names must not intersect the other three sections (the same
-    // name at different versions moving between production and superseded is an
-    // existing, intentional pattern, so it is not covered by this rule).
-    for other in [
-        "productionOperations",
-        "supersededOperations",
-        "testOperations",
-    ] {
+    // `repairOperations`'s names must not intersect the other two sections.
+    for other in ["productionOperations", "testOperations"] {
         let names = section(other)?;
         if repair.iter().any(|name| names.contains(name)) {
             return Err(schema_asset_failure());
@@ -1261,18 +1237,17 @@ fn verify_repair_operation_schemas(root: &Path, registry: &[u8]) -> Result<(), P
 
     // The loop above only covers the production records listed in
     // `REPAIR_OPERATION_SCHEMAS`, whose hashes are pinned into the binary at build time
-    // by `build.rs`. `repairOperations` also holds two other kinds of records: superseded
-    // old versions (which deliberately stay in this section rather than moving to
-    // `supersededOperations`, by design) and `testBuildOnly` experimental operations.
-    // Neither kind's `schemaSha256` was recomputed by anything — a field that looks like
-    // a guarantee but is not one is worse than not having the field at all.
+    // by `build.rs`. `repairOperations` also holds `testBuildOnly` experimental
+    // operations, whose `schemaSha256` would otherwise be recomputed by nothing — a field
+    // that looks like a guarantee but is not one is worse than not having the field at
+    // all.
     //
     // So: every record that declares both `schemaPath` and `schemaSha256` is verified
     // against the file's actual content. This is a weaker guarantee than for the
     // production records — it checks that the registry and the file agree, not a hash
     // pinned into the binary, so it catches a one-sided tamper but not a coordinated
-    // change to both sides. These records can never be dispatched in a production build,
-    // so no build-time constant is added for them either.
+    // change to both sides. Test-build-only records can never be dispatched in a
+    // production build, so no build-time constant is added for them either.
     for entry in entries {
         let (Some(path), Some(declared)) = (
             entry.get("schemaPath").and_then(Value::as_str),
@@ -1949,7 +1924,7 @@ mod tests {
         }
     }
 
-    /// **Registry invariants over all four sections.**
+    /// **Registry invariants over all three sections.**
     ///
     /// The registry has no schema of its own, and every consumer selects rows with
     /// `production == Value::Bool(true)` (or `as_bool()`). Three named errors pass that
@@ -1959,17 +1934,15 @@ mod tests {
     ///   production* to every filter, so the operation silently leaves the test
     ///   populations while the protocol still accepts it.
     /// - Two `production: true` rows for one `apply` name (a bump that adds a row and
-    ///   forgets to flip the old one) pass a check that only keys by name.
-    /// - A `production: true` row placed in `supersededOperations` or `testOperations`
-    ///   is read by nothing.
+    ///   forgets to remove the old one) pass a check that only keys by name.
+    /// - A `production: true` row placed in `testOperations` is read by nothing.
     ///
-    /// Rules, checked over `productionOperations`, `repairOperations`,
-    /// `supersededOperations` and `testOperations`:
+    /// Rules, checked over `productionOperations`, `repairOperations` and
+    /// `testOperations`:
     ///
     /// 1. every entry has `production` and it is a JSON boolean;
     /// 2. for each `name`, at most one entry across all sections has `production: true`;
-    /// 3. every entry in `supersededOperations` and in `testOperations` has
-    ///    `production: false`;
+    /// 3. every entry in `testOperations` has `production: false`;
     /// 4. `(name, operationVersion)` is unique across all sections.
     ///
     /// Pure over the parsed registry. **All** violations are collected and joined with
@@ -1981,13 +1954,8 @@ mod tests {
     /// is reported as `structure:` so that a renamed section cannot make the invariants
     /// vacuously true.
     fn check_registry_invariants(registry: &Value) -> Result<(), String> {
-        const SECTIONS: [&str; 4] = [
-            "productionOperations",
-            "repairOperations",
-            "supersededOperations",
-            "testOperations",
-        ];
-        const NEVER_PRODUCTION: [&str; 2] = ["supersededOperations", "testOperations"];
+        const SECTIONS: [&str; 3] = ["productionOperations", "repairOperations", "testOperations"];
+        const NEVER_PRODUCTION: [&str; 1] = ["testOperations"];
 
         let mut violations: Vec<String> = Vec::new();
         // rule 2：name → every `production: true` row as (section, version).
@@ -2124,12 +2092,7 @@ mod tests {
         if let Err(error) = check_registry_invariants(&registry) {
             panic!("{REGISTRY_PATH} violates the registry invariants:\n{error}");
         }
-        for section in [
-            "productionOperations",
-            "repairOperations",
-            "supersededOperations",
-            "testOperations",
-        ] {
+        for section in ["productionOperations", "repairOperations", "testOperations"] {
             assert!(
                 !registry[section].as_array().unwrap().is_empty(),
                 "{section} is empty — the invariants are vacuously true over an empty section"
@@ -2172,8 +2135,8 @@ mod tests {
     #[test]
     fn registry_invariants_rule2_duplicate_production_true_for_one_name() {
         // This case's shape on the `apply` side: a version bump adds the new row and
-        // forgets to flip the old one. Both rows are `true`, both in productionOperations,
-        // with distinct versions — only rule 2 is violated.
+        // forgets to remove the old one. Both rows are `true`, both in
+        // productionOperations, with distinct versions — only rule 2 is violated.
         let mut mutated = real_registry();
         let mut bumped = mutated["productionOperations"][0].clone();
         let version = bumped["operationVersion"].as_u64().unwrap();
@@ -2188,28 +2151,20 @@ mod tests {
             "productionOperations holds two `production: true` rows for one name",
         );
 
-        // Same shape on the repair side: a superseded version that stayed inside
-        // `repairOperations` is flipped back to `true` while the current version is
-        // still `true`. Still inside `repairOperations`, so rule 3 is not involved;
-        // distinct versions, so rule 4 is not involved.
+        // Same shape on the repair side: a bump adds the new row while the previous
+        // version's row is left in `repairOperations` as `production: true`. Still
+        // inside `repairOperations`, so rule 3 is not involved; distinct versions, so
+        // rule 4 is not involved.
         let mut mutated = real_registry();
-        let live_names: BTreeSet<String> = mutated["repairOperations"]
-            .as_array()
+        let index = first_index_with_production(&mutated, "repairOperations", true);
+        let mut previous = mutated["repairOperations"][index].clone();
+        let version = previous["operationVersion"].as_u64().unwrap();
+        assert!(version > 0, "the live repair row must have a previous version");
+        previous["operationVersion"] = json!(version - 1);
+        mutated["repairOperations"]
+            .as_array_mut()
             .unwrap()
-            .iter()
-            .filter(|entry| entry["production"] == Value::Bool(true))
-            .map(|entry| entry["name"].as_str().unwrap().to_owned())
-            .collect();
-        let index = mutated["repairOperations"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .position(|entry| {
-                entry["production"] == Value::Bool(false)
-                    && live_names.contains(entry["name"].as_str().unwrap())
-            })
-            .expect("a superseded row whose name also has a live row");
-        mutated["repairOperations"][index]["production"] = json!(true);
+            .push(previous);
         assert_exactly_rule(
             &mutated,
             "rule 2",
@@ -2217,21 +2172,19 @@ mod tests {
         );
     }
 
-    /// (b) rule 3 — `production: true` inside `supersededOperations` or
-    /// `testOperations`.
+    /// (b) rule 3 — `production: true` inside `testOperations`.
     #[test]
-    fn registry_invariants_rule3_superseded_and_test_sections_reject_production_true() {
-        // testOperations: its only row has a name that appears nowhere else, so flipping
-        // it violates rule 3 alone.
+    fn registry_invariants_rule3_test_section_rejects_production_true() {
+        // An existing testOperations row: its only row has a name that appears nowhere
+        // else, so flipping it violates rule 3 alone.
         let mut mutated = real_registry();
         mutated["testOperations"][0]["production"] = json!(true);
         assert_exactly_rule(&mutated, "rule 3", "testOperations row is `production: true`");
 
-        // supersededOperations: every existing row's name also has a live row, so
-        // flipping one would trip rule 2 as well; add a row with a fresh name instead so
-        // that exactly rule 3 is violated.
+        // A newly added testOperations row with a fresh name, so that exactly rule 3 is
+        // violated.
         let mut mutated = real_registry();
-        mutated["supersededOperations"]
+        mutated["testOperations"]
             .as_array_mut()
             .unwrap()
             .push(json!({
@@ -2242,20 +2195,28 @@ mod tests {
         assert_exactly_rule(
             &mutated,
             "rule 3",
-            "supersededOperations row is `production: true`",
+            "added testOperations row is `production: true`",
         );
     }
 
-    /// A superseded old version that keeps `production: true` is a true row in the
-    /// wrong section *and* two true rows for one name. The checker collects both
-    /// rather than stopping at whichever it meets first, so a real-file failure lists
-    /// everything wrong. Because it depends on two rules, this test goes red under a
-    /// mutation of either rule 2 or rule 3; the four per-rule tests above each depend
-    /// on exactly one.
+    /// A `production: true` row in `testOperations` whose name also has a live
+    /// production row is a true row in the wrong section *and* two true rows for one
+    /// name. The checker collects both rather than stopping at whichever it meets
+    /// first, so a real-file failure lists everything wrong. Because it depends on two
+    /// rules, this test goes red under a mutation of either rule 2 or rule 3; the four
+    /// per-rule tests above each depend on exactly one.
     #[test]
-    fn registry_invariants_superseded_row_kept_true_reports_rule2_and_rule3() {
+    fn registry_invariants_live_name_marked_production_in_test_section_reports_rule2_and_rule3()
+    {
         let mut mutated = real_registry();
-        mutated["supersededOperations"][0]["production"] = json!(true);
+        let mut stray = mutated["productionOperations"][0].clone();
+        let version = stray["operationVersion"].as_u64().unwrap();
+        // A distinct version, so rule 4 is not involved.
+        stray["operationVersion"] = json!(version + 1);
+        mutated["testOperations"]
+            .as_array_mut()
+            .unwrap()
+            .push(stray);
         let error = check_registry_invariants(&mutated).expect_err("must be rejected");
         assert!(
             error.contains("rule 3") && error.contains("rule 2"),
@@ -2266,13 +2227,13 @@ mod tests {
     /// (b) rule 4 — `(name, operationVersion)` duplicated, across and within sections.
     #[test]
     fn registry_invariants_rule4_name_version_pair_unique_across_sections() {
-        // Across sections: copy a live row into supersededOperations as `production:
-        // false` — rule 3 holds (false), rule 2 holds (still one true row), only the
-        // pair repeats.
+        // Across sections: copy a live row into testOperations as `production: false` —
+        // rule 3 holds (false), rule 2 holds (still one true row), only the pair
+        // repeats.
         let mut mutated = real_registry();
         let mut duplicate = mutated["productionOperations"][0].clone();
         duplicate["production"] = json!(false);
-        mutated["supersededOperations"]
+        mutated["testOperations"]
             .as_array_mut()
             .unwrap()
             .push(duplicate);
@@ -2282,10 +2243,13 @@ mod tests {
             "one (name, operationVersion) pair declared in two sections",
         );
 
-        // Within a section: duplicate a `production: false` repair row verbatim.
+        // Within a section: duplicate a live repair row as `production: false` — rule 2
+        // holds (still one true row), rule 3 does not apply to `repairOperations`, only
+        // the pair repeats.
         let mut mutated = real_registry();
-        let index = first_index_with_production(&mutated, "repairOperations", false);
-        let duplicate = mutated["repairOperations"][index].clone();
+        let index = first_index_with_production(&mutated, "repairOperations", true);
+        let mut duplicate = mutated["repairOperations"][index].clone();
+        duplicate["production"] = json!(false);
         mutated["repairOperations"]
             .as_array_mut()
             .unwrap()
@@ -2300,9 +2264,8 @@ mod tests {
     /// **Every** record in `repairOperations` that declares a `schemaSha256` is
     /// reverified.
     ///
-    /// Previously only the two current production records listed in
-    /// `REPAIR_OPERATION_SCHEMAS` were verified; superseded old versions (which
-    /// deliberately stay in this section) and `testBuildOnly` experimental operations
+    /// Previously only the production records listed in `REPAIR_OPERATION_SCHEMAS` were
+    /// verified; non-production records such as `testBuildOnly` experimental operations
     /// had their hash checked by **nothing** — the registry held a value nobody
     /// inspected, which looks like a guarantee without being one.
     ///
@@ -2322,22 +2285,11 @@ mod tests {
             .collect();
         assert_eq!(
             declaring.len(),
-            30,
-            "thirty records must declare a hash: delete v9 (current) / superseded delete \
-             v8 / converge v12 (current) / superseded converge v11 / \
-             delete_unused_converted_named_styles v4 (current) / \
-             rename_converted_named_styles v4 (current) / superseded converge v10 / \
-             superseded delete v7 / superseded converge v9 / superseded \
-             delete_unused_converted_named_styles v3 / superseded \
-             rename_converted_named_styles v3 / superseded delete v6 / superseded delete \
-             v5 / superseded converge v8 / superseded converge v7 / superseded delete v4 \
-             / superseded converge v6 / superseded delete v3 / superseded delete v2 / \
-             superseded delete v1 / superseded converge v5 / superseded \
-             delete_unused_converted_named_styles v2 / superseded \
-             delete_unused_converted_named_styles v1 / superseded converge v4 / \
-             superseded converge v3 / superseded converge v2 / superseded converge v1 / \
-             experimental v0 / superseded rename_converted_named_styles v2 / superseded \
-             rename_converted_named_styles v1"
+            5,
+            "five records must declare a hash: delete_unused_automatic_styles v9 / \
+             converge_duplicate_automatic_styles v12 / \
+             delete_unused_converted_named_styles v4 / rename_converted_named_styles v4 \
+             (all current) / experimental_drop_unused_paragraph_styles v0 (test build only)"
         );
         assert!(
             declaring

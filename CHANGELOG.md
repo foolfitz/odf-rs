@@ -1,0 +1,160 @@
+# Changelog
+
+All notable user-visible changes to the `odf-tool` protocol and its
+assets are recorded here.
+
+## Unreleased
+
+### Protocol freeze
+
+- **Operation registry has three sections.** `schemas/operations/registry.json`
+  now holds `productionOperations`, `repairOperations` and
+  `testOperations`. The `supersededOperations` section is removed.
+- **Superseded operation versions are removed.** Every row for an
+  operation version that is no longer accepted is gone from the registry,
+  together with its `supersededBy`/`reason` fields, and its schema file is
+  deleted from `schemas/operations/`. Only the current version of each
+  operation remains (plus the test-build-only
+  `experimental_drop_unused_paragraph_styles` v0). Requests naming an older
+  version were already rejected and still are. Why each old version was
+  replaced is summarized under [Operation version history](#operation-version-history).
+- **The `phase` field is removed** from every registry row.
+- Rotated `operationRegistrySha256` (the registry file changed).
+
+## Operation version history
+
+Each entry says why a version was replaced by the next one. The protocol
+accepts only the current version of each operation; every earlier version
+is rejected.
+
+Two changes bumped many operations at once:
+
+- <a id="deflate-header"></a>**Header classification.** Adding the
+  `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification turned a batch
+  of sources previously rejected at commit with
+  `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones, expanding the
+  accepted-input surface.
+- <a id="version-routing"></a>**Version routing.** Routing version
+  detection through odfvalidator turned a class of sources previously
+  rejected with `SOURCE_DOCUMENT_INVALID` (stripping `office:version` from
+  `content.xml` in any fixture demonstrates this) into each operation's own
+  outcome, expanding the accepted-input surface.
+
+### `apply` operations
+
+#### `replace_text_block` (current: v3)
+
+- v1 → v2: [header classification](#deflate-header).
+- v2 → v3: [version routing](#version-routing).
+
+#### `set_cell_range_values` (current: v3)
+
+- v1 → v2: [header classification](#deflate-header).
+- v2 → v3: [version routing](#version-routing).
+
+#### `replace_text_frame_text` (current: v4)
+
+- v1 → v2: the text length v1 allowed gets truncated by LibreOffice's
+  EditEngine on import, so v1 must be rejected.
+- v2 → v3: [header classification](#deflate-header).
+- v3 → v4: [version routing](#version-routing).
+
+#### `set_style_properties` (current: v7)
+
+- v1 → v2: [header classification](#deflate-header).
+- v2 → v3: [version routing](#version-routing).
+- v3 → v4: the `paragraph-path` mode adds a `table:table-cell` landing
+  point, turning requests previously rejected with
+  `OPERATION_STYLE_TARGET_INVALID` into the operation's own outcome
+  (accepted-input surface expanded).
+- v4 → v5: when a container holds more than one same-family, same-name
+  definition, the operation now returns `OPERATION_TARGET_AMBIGUOUS`
+  instead of its prior outcome (accepted-input surface contracted).
+- v5 → v6: the `paragraph-path` mode adds a `draw:frame` landing point,
+  turning requests previously rejected with
+  `OPERATION_STYLE_TARGET_INVALID` into the operation's own outcome
+  (accepted-input surface expanded).
+- v6 → v7: the `paragraph-path` mode adds a `table:table` landing point,
+  turning requests previously rejected with
+  `OPERATION_STYLE_TARGET_INVALID` into the operation's own outcome
+  (accepted-input surface expanded).
+
+#### `create_paragraph_style` (current: v3)
+
+- v1 → v2: [header classification](#deflate-header).
+- v2 → v3: [version routing](#version-routing).
+
+#### `reanchor_paragraph_style` (current: v3)
+
+- v1 → v2: [header classification](#deflate-header).
+- v2 → v3: [version routing](#version-routing).
+
+### `repair` operations
+
+#### `delete_unused_automatic_styles` (current: v9)
+
+- v1 → v2: the style-family fence widens to `paragraph | text`, and the
+  metric is renamed accordingly (`unreferencedParagraphAutomaticStyles` →
+  `unreferencedAutomaticStyles`).
+- v2 → v3: superseded by v3 (no reason recorded).
+- v3 → v4: the document-family criterion is now anchored to the direct
+  child of `office:body`, so a spreadsheet with a decoy `office:text` flips
+  from accepted to rejected (accepted-input surface contracted).
+- v4 → v5: completing the classification table to part symmetry (55 → 86
+  rows) lets the projection gate admit 39 more documents of the
+  measured corpus: `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into
+  acceptance (accepted-input surface expanded).
+- v5 → v6: extending the classification table to 172 rows lets the
+  projection gate admit a further 328 documents:
+  `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance
+  (accepted-input surface expanded).
+- v6 → v7: [header classification](#deflate-header).
+- v7 → v8: [version routing](#version-routing).
+- v8 → v9: `styleFamily` now accepts `table-cell` (accepted-input surface
+  expanded).
+
+#### `converge_duplicate_automatic_styles` (current: v12)
+
+- v1 → v2: the canonical serialization used for duplicate-group
+  fingerprints is now injective and covers every child node, changing
+  which groups are included and the metric's denominator.
+- v2 → v3: added a precondition gate: a bucket whose carrier has fewer
+  than 2 whole-value users but is referenced by 2 or more classified
+  locations that can denote this family now rejects the whole operation,
+  flipping a previously accepted input to rejected.
+- v3 → v4: superseded by v4 (no reason recorded).
+- v4 → v5: superseded by v5 (no reason recorded).
+- v5 → v6: same change as `delete_unused_automatic_styles` v3 → v4 (the
+  document-family criterion is anchored to the direct child of
+  `office:body`; accepted-input surface contracted).
+- v6 → v7: completing the classification table to part symmetry (55 → 86
+  rows) lets the projection gate admit 39 more documents of the
+  measured corpus: `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into
+  acceptance (accepted-input surface expanded).
+- v7 → v8: extending the classification table to 172 rows lets the
+  projection gate admit a further 328 documents:
+  `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance
+  (accepted-input surface expanded).
+- v8 → v9: [header classification](#deflate-header).
+- v9 → v10: [version routing](#version-routing).
+- v10 → v11: the parent domain of the precondition gate added in v3 drops
+  two positions, letting documents without a group bucket flip from
+  blocked to success (accepted-input surface expanded).
+- v11 → v12: `styleFamily` now accepts `table-cell` (accepted-input
+  surface expanded).
+
+#### `delete_unused_converted_named_styles` (current: v4)
+
+- v1 → v2: on the same input, v1 deletes a style that is still referenced;
+  v2 does not.
+- v2 → v3: [header classification](#deflate-header).
+- v3 → v4: [version routing](#version-routing).
+
+#### `rename_converted_named_styles` (current: v4)
+
+- v1 → v2: extending the classification table to 172 rows grows
+  `rewrite_renamed_part()`'s rewrite domain from 80 triples to 126, so for
+  the same input and byte-identical requests both versions' `plan` succeed
+  but the published output bytes differ.
+- v2 → v3: [header classification](#deflate-header).
+- v3 → v4: [version routing](#version-routing).

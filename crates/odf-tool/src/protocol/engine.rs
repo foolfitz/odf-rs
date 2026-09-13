@@ -1068,15 +1068,13 @@ fn operation_failure(error: &PackageError) -> ProtocolFailure {
 }
 
 fn registered_operation(name: &str, version: u64) -> bool {
-    // Every previous version of these six `apply`-side production operations is
-    // superseded and must be rejected as an unknown operation. Two-way agreement between
-    // this table, `active_capabilities()`, and the registry's `productionOperations` is
-    // pinned by a test below.
+    // Only the current version of each of the six `apply`-side production operations is
+    // accepted; every earlier version must be rejected as an unknown operation. Two-way
+    // agreement between this table, `active_capabilities()`, and the registry's
+    // `productionOperations` is pinned by a test below.
     matches!(
         (name, version),
         ("replace_text_block" | "set_cell_range_values", 3)
-            // Only the current version is accepted; every earlier version is superseded
-            // and must be rejected as an unknown operation.
             | ("replace_text_frame_text", 4)
             | ("set_style_properties", 7)
             | ("create_paragraph_style" | "reanchor_paragraph_style", 3)

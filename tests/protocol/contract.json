@@ -12,7 +12,7 @@
  "protocolSchemaSha256": "633ac58bc0006ca4fd057dc2db6de9f0900d201d882ac2800b8aad2bbff3c7e1",
  "operationRegistry": {
   "path": "schemas/operations/registry.json",
-  "sha256": "4bdd6cb7ba3d4dc749225c06328f613c9d5430e8ac159f75fbe4a6ab9d3c6744"
+  "sha256": "7173698b3ff7abe52a6878df54669783938f2c57aaa69a09215f092407d59d46"
  },
  "schemaLock": {
   "path": "schemas/schema-lock.json",
