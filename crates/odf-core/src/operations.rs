@@ -10,27 +10,26 @@ const OFFICE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0
 const STYLE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
 const TABLE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
 
-/// 各 operation 的註冊版本。`RepresentativeOperation::version()` 與 mutation report
-/// 都由此取值，避免兩處各自寫死而漂移。
+/// Registered version for each operation. `RepresentativeOperation::version()` and the
+/// mutation report both read from these constants so the two cannot drift by being
+/// hard-coded separately in two places.
 ///
-/// ADR-0089 §2.3：header 分類新增 `DEFLATE_LEVEL_HINT_NORMALIZATION`（§2.1）使一批
-/// 先前於 commit 被 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` 拒絕的來源轉為受理
-/// ⇒ **接受面擴張**（ADR-0067 §2.2，構造見證：`probes/2026-08-30b-fa-level-bits-corpus-reach/apply-witness.txt`）
-/// ⇒ 三個操作各加一（v1 → v2、v1 → v2、v2 → v3）。
-///
-/// ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被
-/// `SOURCE_DOCUMENT_INVALID` 拒絕的來源對每一個 production 操作翻為該操作自身之結局
-/// ⇒ **接受面擴張**（ADR-0067 §2.2）⇒ 三個操作再各加一（v2 → v3、v2 → v3、v3 → v4）。
+/// A version is bumped whenever the accepted-input surface for that operation changes,
+/// for example when a classification or validation change causes previously-rejected
+/// sources to be accepted instead.
 const REPLACE_TEXT_BLOCK_VERSION: u64 = 3;
 const SET_CELL_RANGE_VALUES_VERSION: u64 = 3;
-/// ADR-0013：ODP 契約因 EditEngine 段落上限與 autogrow 前置條件升為 v2。
+/// The ODP contract carries its own version because it additionally enforces an
+/// EditEngine paragraph-length limit and an autogrow precondition.
 const REPLACE_TEXT_FRAME_TEXT_VERSION: u64 = 4;
 
-/// ODT block 與 ODS scalar 字串的上限；Writer 與 Calc 不受 EditEngine 段落限制。
+/// Upper bound for ODT block and ODS scalar strings; Writer and Calc are not subject to
+/// the EditEngine paragraph limit that applies to ODP text frames.
 const TEXT_MAX_SCALARS: usize = 100_000;
-/// ADR-0013：ODP text frame 的上限。LibreOffice EditEngine 的 `MAXCHARSINPARA`
-/// （`0x3FFF - CHARPOSGROW` = 16,367）會在 import 時把更長的單一段落硬切成多段，
-/// 契約上限訂在其下並保留 headroom，避免綁死版本相依的內部常數。
+/// Upper bound for ODP text frame text. LibreOffice's EditEngine `MAXCHARSINPARA`
+/// (`0x3FFF - CHARPOSGROW` = 16,367) silently splits a single paragraph longer than that
+/// into several paragraphs on import, so the contract limit is set below it with some
+/// headroom instead of being pinned to that version-dependent internal constant.
 const FRAME_TEXT_MAX_SCALARS: usize = 16_000;
 
 pub const ODT_MIME: &str = "application/vnd.oasis.opendocument.text";
@@ -406,12 +405,14 @@ fn resolve_odp(
     })
 }
 
-/// ADR-0013 §8：目標 frame 必須在本文件 `content.xml` 的 `office:automatic-styles`
-/// 內，以自身 graphic style 直接宣告 `draw:auto-grow-height="false"`。
+/// The target frame must directly declare `draw:auto-grow-height="false"` on its own
+/// graphic style, inside this document's `content.xml` `office:automatic-styles`.
 ///
-/// 這是「解析後為 false」的保守子集——不跨 part 走 `style:parent-style-name` 繼承鏈，
-/// 因此可能拒絕本可支援的 frame，但不會誤接受 autogrow frame。autogrow frame 的
-/// 版面尺寸由 LibreOffice 在載入時重算，無法在不放寬 geometry 門檻的前提下驗證。
+/// This is a conservative subset of "resolves to false": it does not follow the
+/// `style:parent-style-name` inheritance chain across parts, so it may reject frames
+/// that would in fact be safe, but it never accepts an autogrow frame by mistake.
+/// An autogrow frame's layout size is recomputed by LibreOffice on load and cannot be
+/// verified without relaxing the geometry checks.
 fn require_auto_grow_height_disabled(xot: &Xot, document: Node, frame: Node) -> Result<()> {
     let unsupported = || operation_error("TARGET_AUTO_GROW_HEIGHT_NOT_DISABLED");
     let style_name = attribute(xot, frame, DRAW_NAMESPACE, "style-name").ok_or_else(unsupported)?;
@@ -1023,10 +1024,13 @@ fn validate_scalar_matrix(values: &[Vec<ScalarValue>]) -> Result<()> {
     Ok(())
 }
 
-/// 以最短可回讀的有限IEEE-754數值產生RFC 8785／ECMAScript數字表示。
+/// Produces an RFC 8785 / ECMAScript number representation from the shortest
+/// round-trippable finite IEEE-754 value.
 ///
-/// 輸入先經`f64`固定I-JSON數值域；`serde_json`提供最短round-trip digits，本函式再依
-/// ECMAScript的`1e-6`與`1e21`邊界固定十進位或指數表示。negative zero因語意模稜兩可而拒絕。
+/// The input is first parsed as `f64` to fix it within the I-JSON numeric domain;
+/// `serde_json` supplies the shortest round-trip digits, and this function then chooses
+/// decimal or exponential notation according to ECMAScript's `1e-6` and `1e21`
+/// boundaries. Negative zero is rejected because its sign is semantically ambiguous.
 pub fn canonical_finite_number(value: &str) -> Result<String> {
     let number = value
         .parse::<f64>()
@@ -1288,7 +1292,7 @@ mod tests {
     }
 
     #[test]
-    fn operations_rfc8785_number固定notation邊界並拒絕negative_zero() {
+    fn canonical_finite_number_fixes_notation_boundaries_and_rejects_negative_zero() {
         let cases = [
             ("333333333.33333329", "333333333.3333333"),
             ("1E30", "1e+30"),
@@ -1314,7 +1318,7 @@ mod tests {
     }
 
     #[test]
-    fn operations_odt_bookmark以canonical_value與expanded_name修改() {
+    fn replace_text_block_writes_canonical_whitespace_encoding() {
         let before = "原始執行摘要";
         let operation = RepresentativeOperation::ReplaceTextBlock(TextBlockOperation {
             anchor: "section-summary".to_owned(),
@@ -1337,7 +1341,7 @@ mod tests {
     }
 
     #[test]
-    fn operations_odp_slide與frame雙identifier且geometry受保護() {
+    fn replace_text_frame_text_resolves_by_slide_and_frame_name() {
         let operation = RepresentativeOperation::ReplaceTextFrameText(PresentationTextOperation {
             slide_name: "summary-slide".to_owned(),
             frame_name: "summary-text".to_owned(),
@@ -1361,7 +1365,7 @@ mod tests {
     }
 
     #[test]
-    fn operations_odp_frame額外結構placeholder與多段落皆fail_closed() {
+    fn replace_text_frame_text_rejects_unsupported_frame_structures() {
         let source = String::from_utf8(content("fixtures/phase5/corpus/P5-ODP-MIN.odp")).unwrap();
         let operation = RepresentativeOperation::ReplaceTextFrameText(PresentationTextOperation {
             slide_name: "summary-slide".to_owned(),
@@ -1419,9 +1423,10 @@ mod tests {
         })
     }
 
-    /// ADR-0013：ODP 上限 16,000；ODT 不受 EditEngine 段落限制，維持 100,000。
+    /// ODP's limit is 16,000; ODT is not subject to the EditEngine paragraph
+    /// limit and stays at 100,000.
     #[test]
-    fn operations_odp_v2文字上限16000且odt維持100000() {
+    fn text_length_limits_differ_between_odp_and_odt() {
         let source = content("fixtures/phase5/corpus/P5-ODP-MIN.odp");
         let accepted = mutate_representative_operations(
             &source,
@@ -1460,19 +1465,22 @@ mod tests {
         );
     }
 
-    /// ADR-0013 §8：未直接宣告 `auto-grow-height="false"` 的 frame 必須 fail closed。
+    /// A frame that does not directly declare `auto-grow-height="false"` must fail closed.
     #[test]
-    fn operations_odp_v2要求frame_style明確關閉auto_grow_height() {
+    fn replace_text_frame_text_requires_auto_grow_height_disabled() {
         let source = String::from_utf8(content("fixtures/phase5/corpus/P5-ODP-MIN.odp")).unwrap();
         let declaration = " draw:auto-grow-height=\"false\"";
         assert!(source.contains(declaration));
         let variants = [
-            // 完全未宣告：由 LibreOffice 內建預設決定，必須拒絕。
+            // Not declared at all: falls back to LibreOffice's built-in
+            // default, and must be rejected.
             source.replacen(declaration, "", 1),
-            // 明確宣告為 true。
+            // Explicitly declared as true.
             source.replacen(declaration, " draw:auto-grow-height=\"true\"", 1),
-            // 目標 frame 沒有 draw:style-name 可供解析（gr1 另有兩個非目標使用者，
-            // 因此必須以目標 frame 的 draw:name 為錨點，不能只換第一個出現）。
+            // The target frame has no `draw:style-name` to resolve (gr1 has
+            // two other non-target users, so the target frame's `draw:name`
+            // must be used as the anchor rather than replacing the first
+            // occurrence).
             source.replacen(
                 "draw:name=\"summary-text\" draw:style-name=\"gr1\"",
                 "draw:name=\"summary-text\"",
@@ -1494,10 +1502,11 @@ mod tests {
         }
     }
 
-    /// mutation report 的 operationVersion 必須與 `version()` 一致：Host 會逐欄比對
-    /// request 與 normalizedOperation，兩處若漂移會被 `HOST_OPERATION_RESULT_MISMATCH` 擋下。
+    /// The mutation report's `operationVersion` must match `version()`: the host
+    /// compares the request and the normalized operation field by field, and any
+    /// drift between the two is rejected with `HOST_OPERATION_RESULT_MISMATCH`.
     #[test]
-    fn operations_mutation_report版本與註冊版本一致() {
+    fn mutation_report_version_matches_registered_version() {
         let odp = mutate_representative_operations(
             &content("fixtures/phase5/corpus/P5-ODP-MIN.odp"),
             ODP_MIME,
@@ -1527,7 +1536,7 @@ mod tests {
     }
 
     #[test]
-    fn operations_registered_version每族分別記錄() {
+    fn registered_version_differs_per_operation_family() {
         assert_eq!(odp_operation("摘要".to_owned()).version(), 4);
         assert_eq!(
             RepresentativeOperation::ReplaceTextBlock(TextBlockOperation {
@@ -1544,7 +1553,7 @@ mod tests {
     }
 
     #[test]
-    fn operations_ods_typed_matrix且style與其他cell受保護() {
+    fn set_cell_range_values_preserves_typed_matrix_and_untouched_cells() {
         let current = vec![
             vec![
                 ScalarValue::String("甲".to_owned()),
@@ -1585,7 +1594,7 @@ mod tests {
     }
 
     #[test]
-    fn operations_batch第二筆stale時不產生candidate() {
+    fn stale_precondition_in_second_operation_aborts_batch() {
         let first = RepresentativeOperation::ReplaceTextBlock(TextBlockOperation {
             anchor: "section-summary".to_owned(),
             text: "第一筆".to_owned(),
@@ -1613,7 +1622,7 @@ mod tests {
     }
 
     #[test]
-    fn operations_ods一萬cell邊界仍是明確target且完整postcondition() {
+    fn set_cell_range_values_supports_ten_thousand_cell_boundary() {
         let source = content("fixtures/phase5/corpus/P5-ODS-RANGE-LIMIT-10000.ods");
         let current = vec![vec![ScalarValue::String(String::new()); 10_000]];
         let replacement = vec![vec![ScalarValue::String("界".to_owned()); 10_000]];
@@ -1638,7 +1647,7 @@ mod tests {
     }
 
     #[test]
-    fn operations_unsupported結構與非canonical_range都fail_closed() {
+    fn unsupported_structure_and_non_canonical_range_fail_closed() {
         let styled = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text><text:p><text:bookmark text:name="section-summary"/><text:span>不可刪除</text:span></text:p></office:text></office:body></office:document-content>"#;
         let odt = RepresentativeOperation::ReplaceTextBlock(TextBlockOperation {
             anchor: "section-summary".to_owned(),

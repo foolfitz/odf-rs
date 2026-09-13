@@ -10,10 +10,10 @@ use std::time::Instant;
 use xot::output::{NoopNormalizer, Output, TokenSerializeParameters};
 use xot::{Node, Xot};
 
-/// ADR-0061 §2.2.1 前置 2：第 3 步的參數必須與 `to_string()` 展開後逐欄相同。
-/// `to_string()` → `serialize_xml_string(Default::default(), …)`；
-/// `output::xml::Parameters::default()` 與 `TokenSerializeParameters::default()`
-/// 展開後皆為 `cdata_section_elements=[]`、`unescaped_gt=false`。
+/// Step 3's parameters must match what `to_string()` expands to, field for field.
+/// `to_string()` resolves to `serialize_xml_string(Default::default(), …)`; both
+/// `output::xml::Parameters::default()` and `TokenSerializeParameters::default()`
+/// expand to `cdata_section_elements=[]`, `unescaped_gt=false`.
 const TOKEN_PARAMETERS: TokenSerializeParameters = TokenSerializeParameters {
     cdata_section_elements: Vec::new(),
     unescaped_gt: false,
@@ -403,57 +403,69 @@ pub fn replace_bookmark_text(
     })
 }
 
-/// ADR-0061 §2.2：**已解析值保真**的序列化。
+/// Serialization that preserves already-parsed values exactly.
 ///
-/// `xot` 的序列化器把空白字元寫成**字面字元**而非字元參照
-/// （`entity::serialize_attribute` 只處理 `& < ' "`、`serialize_text` 只處理 `& < >`）。
-/// 依 XML 1.0 §3.3.3（屬性值正規化）與 §2.11（行尾處理），字面的
-/// `#x9`／`#xA`／`#xD` 在下一次 parse 時會被規範**要求**替換掉
-/// ⇒ 一次 round-trip 就使值改變。本函式修正之。
+/// `xot`'s serializer writes whitespace characters as **literal characters** rather
+/// than character references (`entity::serialize_attribute` only escapes `& < ' "`,
+/// `serialize_text` only escapes `& < >`). Per XML 1.0 §3.3.3 (attribute-value
+/// normalization) and §2.11 (end-of-line handling), a literal `#x9`/`#xA`/`#xD` is
+/// **required** to be replaced on the next parse ⇒ a single round trip changes the
+/// value. This function corrects that.
 ///
-/// # 三步式（ADR-0061 §2.2）
+/// # Three-step approach
 ///
-/// 1. 先呼 `to_string()`。回 `Err` 就原樣往上拋 ⇒ 呼叫端的錯誤映射逐字不變，
-///    且**沒有 panic 路徑**。
-/// 2. 掃樹偵測：任一屬性值含 `#x9`／`#xA`／`#xD`，或任一文字節點含 `#xD`？
-///    **若無 ⇒ 直接回第 1 步的字串，一個 byte 都不動**（構造性質）。
-/// 3. 只有偵測到才走 `tokens()` 重建，**同時**覆寫屬性與文字 token。
+/// 1. Call `to_string()` first. On `Err`, propagate it unchanged, so the caller's
+///    error mapping is untouched and **there is no panic path**.
+/// 2. Scan the tree: does any attribute value contain `#x9`/`#xA`/`#xD`, or any text
+///    node contain `#xD`? **If not, return step 1's string as-is, without touching a
+///    single byte** (this follows directly from how the check is built).
+/// 3. Only when something was detected, rebuild via `tokens()`, rewriting **both**
+///    attribute and text tokens.
 ///
-/// # 為什麼第 3 步不會 panic（ADR-0061 §2.2.1）
+/// # Why step 3 cannot panic
 ///
-/// `Xot::tokens()` 在 iterator 內對 `render_output()` 做 `.unwrap()`，而
-/// `to_string()` 回 `Result`。兩者走**同一個** `gen_outputs` 序列、
-/// **同一個** `XmlSerializer` 初始狀態、**同一個** `render_output`；
-/// `to_string` 額外的失敗源（`String::from_utf8`、io）皆不可能失敗。
-/// 故第 1 步 `Ok` ⇒ 第 3 步每一個 `.unwrap()` 必然成功。
+/// `Xot::tokens()` calls `.unwrap()` on `render_output()` inside its iterator, while
+/// `to_string()` returns a `Result`. Both go through **the same** `gen_outputs`
+/// sequence, **the same** initial `XmlSerializer` state, and **the same**
+/// `render_output`; the extra failure sources `to_string()` has on top of that
+/// (`String::from_utf8`, I/O) cannot fail here. So step 1 returning `Ok` implies every
+/// `.unwrap()` in step 3 must succeed.
 ///
-/// **這是 `xot =0.31.2` 內部實作的性質，不是公開契約。**
-/// 四個前置缺一則蘊含不成立：
-/// 1. 樹在兩步之間不得變動——本函式持 `&Xot`，由 borrow checker 保證；
-/// 2. 參數一致——第 3 步用 [`TOKEN_PARAMETERS`]，與 `to_string()` 展開值逐欄相同；
-/// 3. 同 normalizer（`NoopNormalizer`）；
-/// 4. **任何 `xot` 升版必須重驗此蘊含**（ADR-0061 §6 第 4 項）。
+/// **This relies on an internal implementation property of the pinned `xot` version,
+/// not a public contract.** All four of the following must hold, or the implication
+/// breaks:
+/// 1. The tree must not change between the two steps — guaranteed here by holding
+///    `&Xot`, which the borrow checker enforces;
+/// 2. The parameters must match — step 3 uses [`TOKEN_PARAMETERS`], which matches what
+///    `to_string()` expands to field for field;
+/// 3. Both use the same normalizer (`NoopNormalizer`);
+/// 4. **Any `xot` version upgrade must re-verify this implication.**
 ///
-/// # 不涵蓋的通道（ADR-0061 §2.6）
+/// # A channel this does not cover
 ///
-/// `Output::Prefix`（`xmlns:*` 宣告值）在 `xot` 是**零跳脫直寫**的。它不需要處理，
-/// **只因為 `xot 0.31.2` 在 parse 時不展開 xmlns 值裡的字元參照**——
-/// 該值逐 byte 原樣進出。這同樣是版本敏感的內部行為，由測試釘住。
+/// `Output::Prefix` (an `xmlns:*` declaration's value) is written by `xot` with
+/// **no escaping at all**. It needs no handling here **only because** the pinned
+/// `xot` version does not expand character references inside `xmlns` values during
+/// parsing — that value passes through byte-for-byte. This is likewise
+/// version-sensitive internal behavior, pinned down by a test.
 pub(crate) fn serialize_tree_to_string(
     xot: &Xot,
     document: Node,
 ) -> std::result::Result<String, xot::Error> {
-    // 第 1 步：可失敗的序列化。這一步同時是第 3 步的 panic-free gate。
+    // Step 1: the fallible serialization. This call also serves as the panic-free
+    // gate for step 3.
     let rendered = xot.to_string(document)?;
 
-    // 第 2 步：偵測。掃**樹**而非輸出字串——字面 `\t`／`\n` 在文字內容是合法且
-    // 應保留、在屬性值是缺陷，位置盲的字串掃描分不出來（ADR-0061 §2.2、裁決 B-4）。
+    // Step 2: detection. Scan the **tree**, not the output string — a literal `\t`/`\n`
+    // is legal and must be kept in text content but is a defect in an attribute value,
+    // and a position-blind string scan cannot tell the two cases apart.
     if !tree_needs_character_references(xot, document) {
         return Ok(rendered);
     }
 
-    // 第 3 步：token 後編輯。**不從 raw value 重組**——只在已渲染的 token 文字內
-    // 替換目標字元，使「替換不存在的字元」是 identity（ADR-0061 §2.2.2）。
+    // Step 3: post-token editing. **Does not rebuild from the raw value** — it only
+    // replaces the target characters within the already-rendered token text, so
+    // "replacing a character that isn't there" is a no-op.
     let mut out = String::with_capacity(rendered.len() + 16);
     for (_, output, token) in xot.tokens(document, TOKEN_PARAMETERS, NoopNormalizer) {
         if token.space {
@@ -468,9 +480,9 @@ pub(crate) fn serialize_tree_to_string(
     Ok(out)
 }
 
-/// 屬性 token 的形狀是 `fullname="escaped-value"`。**只替換第一個 `="` 之後**——
-/// XML Name 不可含 `=`、`"` 或空白，此舉是對**程式建構的名字**的縱深防禦
-/// （ADR-0061 §2.2.2）。
+/// An attribute token has the shape `fullname="escaped-value"`. **Only what follows
+/// the first `="` is replaced** — an XML Name cannot contain `=`, `"`, or whitespace,
+/// so this is defense in depth around a **programmatically constructed name**.
 fn escape_attribute_token(token: &str) -> String {
     let Some(split) = token.find("=\"") else {
         return token.to_owned();
@@ -489,8 +501,10 @@ fn escape_attribute_token(token: &str) -> String {
     out
 }
 
-/// ADR-0061 §1.2 的矩陣：屬性值查三個字元、文字節點只查 `#xD`。
-/// comment／PI 不查——字元參照在其中不被辨識，字面 `#xD` 在 parse 前已被 §2.11 消滅。
+/// Attribute values are checked against all three characters; text nodes are checked
+/// only for `#xD`. Comments and processing instructions are not checked at all —
+/// character references are not recognized inside them, and a literal `#xD` there is
+/// already eliminated by end-of-line handling before parsing.
 fn tree_needs_character_references(xot: &Xot, document: Node) -> bool {
     xot.descendants(document).any(|node| {
         if let Some(text) = xot.text(node) {
@@ -733,16 +747,16 @@ mod tests {
     use std::path::PathBuf;
     use zip::ZipArchive;
 
-    // ---- ADR-0061：已解析值的保真 ----
+    // ---- Fidelity of already-parsed values ----
 
-    /// 走 helper 序列化一份 XML，回傳輸出字串。
+    /// Serializes XML through the helper and returns the output string.
     fn adr0061_roundtrip(source: &str) -> String {
         let mut xot = Xot::new();
         let document = xot.parse(source).expect("parse");
         serialize_tree_to_string(&xot, document).expect("serialize")
     }
 
-    /// 讀出 `t:v` 屬性在 parse 之後的**值**（非拼法）。
+    /// Reads the parsed **value** of the `t:v` attribute (not its lexical spelling).
     fn adr0061_attribute_value(xml: &str) -> String {
         let mut xot = Xot::new();
         let document = xot.parse(xml).expect("parse");
@@ -763,37 +777,39 @@ mod tests {
             .collect()
     }
 
-    /// `T1`／`T1b`：屬性值的三個字元經 round-trip 後值逐字保住。
+    /// The three whitespace characters in an attribute value survive round trip
+    /// byte-for-byte.
     #[test]
-    fn adr0061_屬性值的空白字元參照保住原值() {
+    fn attribute_value_whitespace_character_references_survive_roundtrip() {
         for (reference, expected) in [("&#9;", '\t'), ("&#10;", '\n'), ("&#13;", '\r')] {
             let source = format!(r#"<r xmlns:t="urn:t" t:v="a{reference}b"/>"#);
             let output = adr0061_roundtrip(&source);
             assert!(
                 output.contains(reference),
-                "輸出必須保留 {reference}，實得 {output:?}"
+                "output must retain {reference}, got {output:?}"
             );
             assert_eq!(
                 adr0061_attribute_value(&output),
                 format!("a{expected}b"),
-                "round-trip 後的值必須與輸入相同"
+                "the value after round trip must equal the input"
             );
         }
     }
 
-    /// `T1c`：**文字內容**的 `&#13;` 同樣保住。
+    /// `&#13;` in **text content** likewise survives round trip.
     #[test]
-    fn adr0061_文字內容的cr參照保住原值() {
+    fn text_content_cr_reference_survives_roundtrip() {
         let source = r#"<r xmlns:t="urn:t">a&#13;b</r>"#;
         let output = adr0061_roundtrip(source);
-        assert!(output.contains("&#13;"), "實得 {output:?}");
+        assert!(output.contains("&#13;"), "got {output:?}");
         assert_eq!(adr0061_text_value(&output), "a\rb");
     }
 
-    /// `T1d`：**對照**——文字內容的 `&#9;`／`&#10;` 本來就保得住，
-    /// 故跳脫集合逐位置不同不是任意的（ADR-0061 §1.2 的矩陣）。
+    /// Control case: `&#9;`/`&#10;` in text content already survive round trip without
+    /// help, so the set of characters that need escaping differs by position rather
+    /// than being arbitrary.
     #[test]
-    fn adr0061_文字內容的tab與lf不需跳脫() {
+    fn text_content_tab_and_lf_need_no_escaping() {
         for (reference, expected) in [("&#9;", '\t'), ("&#10;", '\n')] {
             let source = format!(r#"<r xmlns:t="urn:t">a{reference}b</r>"#);
             let output = adr0061_roundtrip(&source);
@@ -801,34 +817,43 @@ mod tests {
         }
     }
 
-    /// `T2`：`serialize(parse(out)) == out`（現行實作為 false）。
+    /// `serialize(parse(out)) == out` — this does not hold without the fix.
     #[test]
-    fn adr0061_對受影響文件成為fixed_point() {
+    fn affected_documents_reach_a_serialization_fixed_point() {
         let source = r#"<r xmlns:t="urn:t" t:v="a&#10;b">c&#13;d</r>"#;
         let once = adr0061_roundtrip(source);
         let twice = adr0061_roundtrip(&once);
-        assert_eq!(once, twice, "第二次序列化必須逐 byte 相同");
+        assert_eq!(once, twice, "the second serialization must be byte-identical");
     }
 
-    /// `T2b`：多節點／mixed content——**全部**出現處都要處理，擋「只改第一個」。
+    /// Multiple nodes / mixed content — **every** occurrence must be rewritten, not
+    /// just the first one.
     #[test]
-    fn adr0061_多節點與mixed_content全部處理() {
+    fn all_occurrences_in_mixed_content_are_rewritten() {
         let source = concat!(
             r#"<r xmlns:t="urn:t" t:v="a&#10;b">"#,
             r#"x&#13;y<c t:v="p&#9;q">z&#13;w</c>tail&#13;"#,
             r#"</r>"#
         );
         let output = adr0061_roundtrip(source);
-        assert_eq!(output.matches("&#13;").count(), 3, "三處 CR：{output:?}");
+        assert_eq!(
+            output.matches("&#13;").count(),
+            3,
+            "expected three CR occurrences: {output:?}"
+        );
         assert_eq!(output.matches("&#10;").count(), 1, "{output:?}");
         assert_eq!(output.matches("&#9;").count(), 1, "{output:?}");
-        assert!(!output.contains('\r'), "不得留下字面 CR：{output:?}");
+        assert!(
+            !output.contains('\r'),
+            "must not leave a literal CR behind: {output:?}"
+        );
     }
 
-    /// `T5`：**error-path**——缺 prefix 的樹必須回 `Err`，**不 panic**
-    /// （ADR-0061 §2.2.1：第 1 步的 gate；擋「error 變 panic」的半套實作）。
+    /// Error path: a tree missing a prefix must return `Err`, **not panic** — this
+    /// guards step 1's gate against a half-finished implementation that turns an
+    /// error into a panic.
     #[test]
-    fn adr0061_缺prefix的樹回err而非panic() {
+    fn missing_prefix_tree_returns_err_not_panic() {
         let mut xot = Xot::new();
         let namespace = xot.add_namespace("urn:example");
         let name = xot.add_name_ns("e", namespace);
@@ -839,15 +864,16 @@ mod tests {
         let document = xot.new_document_with_element(root).unwrap();
         assert!(
             serialize_tree_to_string(&xot, document).is_err(),
-            "缺 prefix 必須回 Err"
+            "a tree missing a prefix must return Err"
         );
     }
 
-    /// `S2`：**property differential**——只要屬性不含 TAB/LF/CR 且文字不含 CR，
-    /// helper 的輸出必須與 `xot.to_string()` **逐 byte 相同**。
-    /// 這把 `S1` 的有限樣本升為性質（ADR-0061 §5.2）。
+    /// Property check: as long as no attribute contains TAB/LF/CR and no text node
+    /// contains CR, the helper's output must be **byte-identical** to
+    /// `xot.to_string()`. This generalizes a small set of fixed examples into a
+    /// property that holds for any input meeting that condition.
     #[test]
-    fn adr0061_無目標字元時與to_string逐byte相同() {
+    fn output_matches_to_string_byte_for_byte_without_target_characters() {
         let sources = [
             r#"<r xmlns:t="urn:t" t:a="1" t:b="x y"><c/>text<!--k--><?pi d?></r>"#,
             r#"<r xmlns:t="urn:t">a&#9;b&#10;c</r>"#,
@@ -859,16 +885,21 @@ mod tests {
             let document = xot.parse(source).expect("parse");
             let baseline = xot.to_string(document).expect("to_string");
             let helper = serialize_tree_to_string(&xot, document).expect("helper");
-            assert_eq!(helper, baseline, "來源 {source:?} 不得產生任何 byte 差異");
+            assert_eq!(
+                helper, baseline,
+                "source {source:?} must not produce any byte difference"
+            );
         }
     }
 
-    /// `S5`：**ADR-0061 §2.6 的承重前提**——`xot` 不展開 `xmlns:*` 值裡的字元參照。
+    /// Load-bearing precondition: `xot` does not expand character references inside
+    /// `xmlns:*` values.
     ///
-    /// 偵測器只掃屬性值與文字節點；`Output::Prefix` 是零跳脫直寫的第三個通道。
-    /// 它不需要處理**只因為**這個前提成立。**xot 升版必須重跑本測試。**
+    /// The detector only scans attribute values and text nodes; `Output::Prefix` is a
+    /// third, unescaped pass-through channel. It needs no handling **only because**
+    /// this precondition holds. **This test must be re-run on any `xot` upgrade.**
     #[test]
-    fn adr0061_xmlns宣告值的字元參照不被展開() {
+    fn xmlns_declaration_character_references_are_not_expanded() {
         let source = r#"<r xmlns:p="urn:x&#10;y" p:b="v&#10;w"><c/></r>"#;
         let mut xot = Xot::new();
         let document = xot.parse(source).expect("parse");
@@ -880,24 +911,24 @@ mod tests {
             .collect();
         assert!(
             stored.iter().any(|value| value == "urn:x&#10;y"),
-            "xmlns 值必須是未展開的原拼法，實得 {stored:?}"
+            "xmlns value must keep its unexpanded original spelling, got {stored:?}"
         );
         let output = serialize_tree_to_string(&xot, document).expect("serialize");
         assert!(
             output.contains(r#"xmlns:p="urn:x&#10;y""#),
-            "xmlns 值必須逐 byte 原樣回吐：{output:?}"
+            "xmlns value must be echoed back byte-for-byte: {output:?}"
         );
     }
 
-    /// `S3`：**結構性**——production source 內除本檔的中央 helper 外，
-    /// 不得有第二處直呼 `Xot::to_string()`。
+    /// Structural check: outside this file's central helper, production source must
+    /// not have a second direct call site for `Xot::to_string()`.
     ///
-    /// 本缺陷之所以有六份，正是因為那兩行被複製了六次；不釘住它，
-    /// 下一個新增的序列化點會再複製一次（ADR-0061 §2.4）。
-    /// **限定 production source**——`experiments/` 內的封存 probe 另有直呼，
-    /// 不在本斷言範圍（證據不可覆寫）。
+    /// A single unguarded call site tends to get copy-pasted; without pinning this
+    /// down, the next new serialization point would repeat the same mistake.
+    /// **Scoped to production source** — archived probes elsewhere may call it
+    /// directly and are outside this assertion.
     #[test]
-    fn adr0061_production內只有一處直呼to_string() {
+    fn production_code_has_a_single_call_site_for_to_string() {
         let source_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut offenders = Vec::new();
         let mut stack = vec![source_root.clone()];
@@ -912,15 +943,17 @@ mod tests {
                     continue;
                 }
                 let text = fs::read_to_string(&entry).expect("read");
-                // 只掃 production 區段：`#[cfg(test)]` 之後的測試模組不算
-                // （測試會刻意直呼 `to_string()` 當基準——`S2` 就是）。
+                // Scan only the production section — anything after `#[cfg(test)]`
+                // doesn't count (a test may deliberately call `to_string()` directly
+                // as a baseline, as one of the tests above does).
                 let production = text.split("\n#[cfg(test)]").next().unwrap_or(&text);
                 for (index, line) in production.lines().enumerate() {
                     if !line.contains(".to_string(") {
                         continue;
                     }
-                    // `to_string(<expr>)` 帶引數者才是 Xot 的序列化；
-                    // `x.to_string()` 是 Display，不算。
+                    // Only `to_string(<expr>)` calls that take an argument are Xot's
+                    // serializer; `x.to_string()` is the Display trait and doesn't
+                    // count.
                     let Some(rest) = line.split(".to_string(").nth(1) else {
                         continue;
                     };
@@ -935,11 +968,12 @@ mod tests {
         assert_eq!(
             offenders.len(),
             1,
-            "production 只應有中央 helper 一處直呼，實得 {offenders:?}"
+            "production code should have exactly one direct call site in the central \
+             helper, got {offenders:?}"
         );
         assert!(
             offenders[0].starts_with("xml.rs:"),
-            "唯一的直呼必須在 xml.rs 的 helper 內，實得 {offenders:?}"
+            "the sole call site must be inside the xml.rs helper, got {offenders:?}"
         );
     }
 
@@ -988,7 +1022,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_以expanded_qname定位並只改單一文字() {
+    fn replace_bookmark_text_locates_by_expanded_qname_and_edits_single_text() {
         let input = document("原文");
         let result = replace_bookmark_text(
             input.as_bytes(),
@@ -1005,7 +1039,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_named_frame唯一簡單target可改且錯誤形狀fail_closed() {
+    fn named_frame_unique_simple_target_editable_and_invalid_shapes_fail_closed() {
         let input = named_frame_document("<text:p>第二張投影片</text:p>");
         let result = replace_bookmark_text(
             input.as_bytes(),
@@ -1058,7 +1092,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_文字看似markup仍拒絕而非當raw_xml() {
+    fn replacement_text_resembling_markup_is_rejected_not_parsed_as_raw_xml() {
         let error = replace_bookmark_text(
             document("原文").as_bytes(),
             &case("原文", "<text:span>錯誤</text:span>"),
@@ -1069,7 +1103,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_security_dtd與外部輸入先於tree拒絕() {
+    fn dtd_and_external_input_are_rejected_before_tree_parsing() {
         let dtd = br#"<!DOCTYPE a [<!ENTITY e SYSTEM "file:///etc/passwd">]><a>&e;</a>"#;
         assert_eq!(
             preflight_xml(dtd, &ExecutionControl::default())
@@ -1087,7 +1121,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_security_未綁prefix與expanded_attribute重複拒絕() {
+    fn unbound_prefix_and_duplicate_expanded_attribute_are_rejected() {
         assert_eq!(
             preflight_xml(b"<p:root/>", &ExecutionControl::default())
                 .unwrap_err()
@@ -1104,7 +1138,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_security_非法qname字元與encoding固定拒絕() {
+    fn illegal_qname_characters_and_unsupported_encoding_are_rejected() {
         assert_eq!(
             preflight_xml(b"<1bad/>", &ExecutionControl::default())
                 .unwrap_err()
@@ -1141,7 +1175,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_security_深度邊界256接受而257拒絕() {
+    fn depth_boundary_256_is_accepted_and_257_is_rejected() {
         let boundary = format!("{}{}", "<a>".repeat(256), "</a>".repeat(256));
         assert_eq!(
             preflight_xml(boundary.as_bytes(), &ExecutionControl::default())
@@ -1159,7 +1193,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_resource_attribute與name邊界() {
+    fn attribute_count_and_name_length_boundaries_are_enforced() {
         let attributes = (0..MAX_XML_ATTRIBUTES_PER_ELEMENT)
             .map(|index| format!(" a{index}=\"\""))
             .collect::<String>();
@@ -1199,7 +1233,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_resource_縮放profile仍使用相同boundary比較() {
+    fn scaled_resource_limits_use_the_same_boundary_comparison() {
         let mut limits = ResourceLimits::default();
         limits.max_xml_depth = 2;
         limits.max_xml_attributes_per_element = 2;
@@ -1241,7 +1275,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_錯誤target全部fail_closed() {
+    fn invalid_targets_all_fail_closed() {
         let missing = document("原文").replace("p2-target", "other");
         assert_eq!(
             replace_bookmark_text(
@@ -1291,7 +1325,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_固定phase2_fixtures全數可精確修改() {
+    fn fixed_corpus_fixtures_are_all_precisely_editable() {
         let fixture_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join("fixtures/phase2");
@@ -1320,7 +1354,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_固定phase2_fixtures全數可未修改serialize_reload() {
+    fn fixed_corpus_fixtures_survive_unmodified_serialize_reload() {
         let fixture_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join("fixtures/phase2");
@@ -1348,7 +1382,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_security_fixed_seed一萬組不panic且只改正確document() {
+    fn fixed_seed_random_corpus_never_panics_and_edits_only_the_right_document() {
         let mut state = 0x6f78_6f64_665f_7032_u64;
         let samples = ["原文", "Cafe\u{301}", "😀", "שלום", "前綴文字"];
         for index in 0..10_000_u64 {
