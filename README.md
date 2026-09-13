@@ -1,0 +1,160 @@
+# odf-rs
+
+`odf-rs` is a preservation-first library and command-line tool for reading,
+validating, and carefully mutating OpenDocument Format (ODF) packages
+(`.odt`, `.ods`, `.odp`) in Rust.
+
+It started as a research prototype exploring whether a Rust ODF document
+model could be built without depending on the Java ODF Toolkit (ODFDOM); it
+is now being prepared for use as an independent library.
+
+## Overview
+
+`odf-rs` gives you:
+
+- **Structural inspection** of an ODF package: ZIP entries, the
+  `META-INF/manifest.xml` manifest, and the package media type, without
+  requiring the document to be schema-valid.
+- **Raw round-trip**: rewrite one XML part of a package while checking that
+  every other ZIP entry is preserved byte-for-byte.
+- **Namespace-aware XML handling**: a bounded, `quick-xml`-based reader for
+  read-only scans, and an `xot`-based tree model for the XML that is
+  actually mutated and re-serialized.
+- **RELAX NG validation** against the OASIS ODF 1.1, 1.2, 1.3, and 1.4
+  schemas, which are vendored under `schemas/odf/` and integrity-checked
+  against a lock file before use.
+- **A fixed JSON protocol** (see [`docs/protocol.md`](docs/protocol.md))
+  through which an untrusted or automated caller — for example, a host
+  process driven by a large language model — can inspect a document,
+  request a read-only computed-style projection, and apply a small,
+  versioned set of schema-validated operations, without being able to
+  choose arbitrary file paths or arbitrary XML mutations.
+
+The library is organized as three Rust crates plus a CLI; see the table
+below.
+
+## What it is not
+
+- It is **not** a port or reimplementation of the Java ODF Toolkit
+  (ODFDOM). It shares no code with it and does not depend on any Java
+  library or the JVM.
+- It does **not** do layout or rendering. There is no page-layout engine
+  and nothing in this repository produces a visual rendering of a
+  document.
+- It contains **no LLM or prompt-handling code**. The JSON protocol is
+  designed so that a caller of that kind can drive it safely, but the
+  protocol itself is a fixed, schema-validated request/response format
+  with no model-specific logic anywhere in the codebase.
+- It does not open a network connection at run time. Every schema and
+  operation asset it uses is a local file, integrity-checked by SHA-256
+  before use.
+
+## Crates
+
+| Crate | Description |
+| --- | --- |
+| [`odf-core`](crates/odf-core) | Fail-closed checks, raw round-trip, and safe-publish core for ODF packages. Owns package/manifest/ZIP handling, namespace-aware XML mutation, validation orchestration, the computed-style projection, and the operation and repair implementations. |
+| [`odf-relaxng`](crates/odf-relaxng) | RELAX NG schema lock, routing, and diagnostics adapter for ODF profiles. Responsible only for schema locking, ODF-version/role routing, and stable schema diagnostics; package lint, manifest, and cross-part checks live in `odf-core`. |
+| [`odf-tool`](crates/odf-tool) | Evidence and diagnostics CLI for `odf-core`. Exposes the `inspect`, `validate`, `round-trip`, and `protocol` subcommands described below. |
+
+None of the crates are published to crates.io yet (`publish = false` in
+`Cargo.toml`); consume them as path or git dependencies for now.
+
+## Build and test
+
+```bash
+cargo build --workspace
+cargo test --workspace --all-targets --locked
+```
+
+The workspace's minimum supported Rust version is declared as
+`rust-version = "1.88"` in the workspace `Cargo.toml`. See
+[`CONTRIBUTING.md`](CONTRIBUTING.md) for the full, order-sensitive test
+procedure (including the Python host-level test suite).
+
+## CLI quick start
+
+Build the tool, then point it at a workspace directory and a package
+inside it — `odf-tool` only ever opens paths that are relative to the
+`--workspace` root you give it:
+
+```bash
+cargo build -p odf-tool
+./target/debug/odf-tool inspect --workspace fixtures/corpus --source CORPUS-ODT-MIN.odt
+```
+
+This prints the structural inspection report as one JSON line. A trimmed
+excerpt of a real run against the checked-in `CORPUS-ODT-MIN.odt` fixture
+looks like this (the full report also lists every ZIP entry and manifest
+entry):
+
+```json
+{
+  "ok": true,
+  "report": {
+    "resourceProfile": "experimental-default-v1",
+    "packageMediaType": "application/vnd.oasis.opendocument.text",
+    "sourceSha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa",
+    "sourceBytes": 9007,
+    "declaredTotalUncompressedBytes": 35054,
+    "actualTotalUncompressedBytes": 35054,
+    "entries": ["...9 ZIP entries..."],
+    "manifest": { "fileEntries": ["...8 manifest entries..."] }
+  }
+}
+```
+
+To validate the same document against a locked OASIS schema:
+
+```bash
+./target/debug/odf-tool validate \
+  --workspace fixtures/corpus --source CORPUS-ODT-MIN.odt \
+  --profile strict-odf --expected-version 1.4
+```
+
+which reports, again trimmed:
+
+```json
+{
+  "protocolVersion": "phase3-validation-v1",
+  "ok": true,
+  "toolFailure": false,
+  "report": {
+    "profile": "strict-odf",
+    "valid": true,
+    "schemaValid": true,
+    "odfVersion": "1.4",
+    "packageMediaType": "application/vnd.oasis.opendocument.text",
+    "validatedParts": ["...5 parts, each with its schema asset ID..."],
+    "diagnostics": []
+  }
+}
+```
+
+Run `odf-tool --help` for the full list of subcommands, including
+`round-trip` (rewrite one part while preserving every other ZIP entry
+byte-for-byte) and `protocol` (the JSON protocol described next).
+
+## The JSON protocol
+
+`odf-tool protocol` reads one JSON request from stdin and writes one JSON
+response to stdout, against a fixed, versioned schema. This is the
+intended entry point for an automated or untrusted caller. See
+[`docs/protocol.md`](docs/protocol.md) for the request/response envelopes,
+the operation registry, and the full diagnostic-code and resource-limit
+reference.
+
+## License
+
+Licensed under either of
+
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+
+at your option.
+
+## Status
+
+Pre-1.0. The crates are not published to crates.io. The JSON protocol, the
+operation registry, and the Rust APIs of all three crates may still
+change without notice.
