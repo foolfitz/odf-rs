@@ -175,7 +175,7 @@ fn source_part_absent_failure(part: &str) -> ProtocolFailure {
     failure
 }
 
-/// ADR-0045 修訂 3：每個 action 只做一次 part 存在性前置檢查。
+/// Each action performs exactly one part-existence precondition check.
 fn require_source_parts(
     inspection: &InspectReport,
     requirement: SourcePartRequirement<'_>,
@@ -202,12 +202,13 @@ fn require_source_parts(
     }
 }
 
-/// 該 operation 是否需要 `styles.xml`。
+/// Whether this operation needs `styles.xml`.
 ///
-/// **判準是實際讀取行為，不是 registry 的 `part` 欄位**：後者是文件用、
-/// 無任何程式碼讀取，且已與行為分歧（`create_paragraph_style` 宣告
-/// `styles.xml`，但 `plan_style_operation_update()` 無條件讀取兩個 part）。
-/// 涵蓋性由 `adr0045_apply必要part分類涵蓋registry的每個production操作` 釘住。
+/// **The criterion is actual read behaviour, not the registry's `part` field**: the
+/// latter is documentation only, read by no code, and has already drifted from behaviour
+/// (`create_paragraph_style` declares `styles.xml`, but `plan_style_operation_update()`
+/// unconditionally reads both parts). Coverage of every production operation is pinned
+/// by a test below.
 fn operation_requires_styles(name: &str) -> bool {
     matches!(
         name,
@@ -253,9 +254,11 @@ fn execute(
     let source_identity = source.identity;
     let limits = ResourceLimits::default();
     let control = ExecutionControl::for_limits(&limits);
-    // ADR-0057 §3.2：**指紋比對先於結構判定**，對所有 action 一致。
-    // inspection 成功時沿用它已算出的值（零額外雜湊）；失敗時才獨立重算——
-    // 該路徑本來就要失敗，多一次雜湊只發生在失敗側。
+    // Fingerprint comparison always runs before structural validation, consistently
+    // across every action. When inspection succeeds, its already-computed value is
+    // reused (zero extra hashing); only on failure is the fingerprint recomputed
+    // independently — that path is going to fail anyway, so the extra hash only happens
+    // on the failing side.
     let inspection = inspect_package(&mut source.file, &limits, &control);
     let fingerprint = match &inspection {
         Ok(report) => report.source_sha256.clone(),
@@ -269,9 +272,9 @@ fn execute(
             "Source fingerprint does not match the request",
         )));
     }
-    // ADR-0057 §3.1：`validate` **不因結構失敗提前返回**——core 的
-    // `inspection_failure()` fallback（`validation.rs:171`）會產出完整判定。
-    // 其餘四個 action 確實需要一份可用的套件才能動工，維持原行為。
+    // `validate` does **not** return early on a structural failure — core's
+    // `inspection_failure()` fallback still produces a complete verdict. The other four
+    // actions do need a usable package to proceed, so they keep the original behaviour.
     let inspection = match inspection {
         Ok(report) => Some(report),
         Err(error) => {
@@ -375,10 +378,10 @@ fn apply_success(
         limits,
         control,
     )?;
-    // ADR-0045 §2.3：**文件真的 invalid 時的行為不在本 ADR 範圍內**。
-    // 故 part 前置檢查必須排在驗證 gate**之後**——排在前面會使
-    // 「既 schema-invalid 又缺 part」的文件改回 `SOURCE_PART_ABSENT`，
-    // 那是登錄範圍外的翻面（`EXP-P7-014` 首跑在 `CORPUS-ALIEN.odt` 上量到 2 格）。
+    // The part precondition check must run **after** the validation gate, not before.
+    // Running it first would flip a document that is both schema-invalid and missing a
+    // part over to `SOURCE_PART_ABSENT` instead, changing which code a caller sees for
+    // documents that fail both checks at once.
     require_source_parts(
         inspection,
         SourcePartRequirement::All(&apply_required_parts(request)),
@@ -639,7 +642,8 @@ fn prepare_apply(
     if !style_operations.is_empty()
         && (style_operations.len() != 1 || !representative.is_empty() || !cases.is_empty())
     {
-        // ADR-0020 v1：樣式操作每個 request 僅限單一，且不得與其他操作混批。
+        // A style operation must be the only operation in its request; it cannot be
+        // batched with other operations.
         return Err(ProtocolFailure::new(
             ProtocolCode::OperationUnsupported,
             "Style operations must be the only operation in a request",
@@ -742,7 +746,8 @@ fn style_assignment(arguments: StyleAssignmentArguments) -> StylePropertyAssignm
     }
 }
 
-/// ADR-0020：樣式操作的 request 解析（名稱不符時回 None 交給後續分派）。
+/// Parses a style operation request (returns `None` on a name mismatch, deferring to
+/// later dispatch).
 fn style_operation(
     operation: &super::OperationRequest,
 ) -> Result<Option<StyleOperation>, ProtocolFailure> {
@@ -751,8 +756,6 @@ fn style_operation(
         .as_ref()
         .ok_or_else(ProtocolFailure::invalid_request);
     match (operation.name.as_str(), operation.operation_version) {
-        // ADR-0089 §2.3：六個 `apply` 側 production 操作各加一（第八處：本解析表）。
-        // ADR-0090 §2.5：版本路由改依 odfvalidator ⇒ 接受面擴張 ⇒ 六個再各加一。
         ("set_style_properties", 7) => {
             let target: StyleOperationTarget = decode(&operation.target)?;
             let arguments: StyleAssignmentArguments = decode(&operation.arguments)?;
@@ -815,8 +818,9 @@ fn style_operation(
     }
 }
 
-/// 樣式操作的 status entry。current／replacement 兩個 sha256 欄位對樣式操作
-/// 定義為 audit hash：matched target 與 mode（含 CoW 名）——非文字內容比對。
+/// A style operation's status entry. For style operations the `current`/`replacement`
+/// sha256 fields are defined as audit hashes over the matched target and mode (including
+/// the copy-on-write name), not as a comparison of text content.
 fn style_operation_status(report: &StyleMutationReport, normalized: &Value, status: &str) -> Value {
     let replacement_token = match &report.cow_style_name {
         Some(name) => format!("{}:{name}", report.mode),
@@ -856,8 +860,6 @@ fn representative_operation(
         })
     };
     match (operation.name.as_str(), operation.operation_version) {
-        // ADR-0089 §2.3：三個 Phase 5 操作各加一（v1 → v2、v1 → v2、v2 → v3）。
-        // ADR-0090 §2.5：版本路由改依 odfvalidator ⇒ 再各加一（v2 → v3、v2 → v3、v3 → v4）。
         ("replace_text_block", 3) => {
             let target: TextBlockTarget = decode(&operation.target)?;
             let arguments: TextOperationArguments = decode(&operation.arguments)?;
@@ -954,10 +956,11 @@ fn validate_source_for_apply(
         );
         failure.result = Some(json!({
             "kind": "validate",
-            // `K-6`：唯讀 kind 的讀取契約版本戳。這是**第三個** `"kind": "validate"`
-            // 送出點——ADR-0069 落地時只改了 `validate_success()` 內的兩個，於是
-            // apply 拒絕路徑送出的 `validateResult` 缺 required 欄位，回應不合乎
-            // 本 repo 自己的凍結 response schema（`adr-0069-rev1-review.md` 的 `A1`）。
+            // The read contract version stamp for this read-only kind. This is the
+            // **third** `"kind": "validate"` emission site — an earlier fix only touched
+            // the two inside `validate_success()`, leaving the `validateResult` sent on
+            // this apply-rejection path without a required field, so the response did
+            // not conform to this repo's own frozen response schema.
             "readContractVersion": READ_CONTRACT_VALIDATE,
             "validation": validation_summary(&report)
         }));
@@ -1026,12 +1029,13 @@ fn operation_failure(error: &PackageError) -> ProtocolFailure {
             ProtocolCode::ToolIoFailure,
             "The platform could not provide atomic no-replace publish",
         ),
-        // ADR-0055 §3.4：原本三條與 `core_failure()` 逐字等價的內嵌臂，
-        // 收斂為共用分類。公開碼、訊息與診斷逐字不變（行為中性的去重）。
+        // Three arms that used to duplicate `core_failure()` verbatim have been
+        // consolidated into a shared classification. The public code, message, and
+        // diagnostics are unchanged — this is a behavior-neutral deduplication.
         code if classify_resource_code(code).is_some() => {
             resource_failure(classify_resource_code(code).expect("guard checked"), error)
         }
-        // ADR-0020：樣式操作的診斷碼原樣穿透（只增不改）。
+        // Style operation diagnostic codes pass through unchanged.
         "OPERATION_STYLE_PRECONDITION_MISMATCH" => ProtocolFailure::new(
             ProtocolCode::OperationStylePreconditionMismatch,
             "A style operation precondition did not match the source",
@@ -1064,18 +1068,16 @@ fn operation_failure(error: &PackageError) -> ProtocolFailure {
 }
 
 fn registered_operation(name: &str, version: u64) -> bool {
-    // ADR-0089 §2.3：六個 `apply` 側 production 操作因 header 分類放寬各加一；
-    // 舊版一律 superseded，必須以未知 operation 拒絕。本表與 `active_capabilities()`、
-    // registry `productionOperations` 之兩向一致由
-    // `adr0089_apply_capabilities綁定registry的每個production操作` 釘住。
-    // ADR-0090 §2.5：版本路由改依 odfvalidator ⇒ 接受面擴張 ⇒ 六個再各加一。
+    // Every previous version of these six `apply`-side production operations is
+    // superseded and must be rejected as an unknown operation. Two-way agreement between
+    // this table, `active_capabilities()`, and the registry's `productionOperations` is
+    // pinned by a test below.
     matches!(
         (name, version),
         ("replace_text_block" | "set_cell_range_values", 3)
-            // ADR-0013：ODP 只接受 v2；v1 已 superseded，必須以未知 operation 拒絕。
-            // ADR-0089：v2 → v3。ADR-0090：v3 → v4。
+            // Only the current version is accepted; every earlier version is superseded
+            // and must be rejected as an unknown operation.
             | ("replace_text_frame_text", 4)
-            // ADR-0020：樣式操作 graduation（v1）；ADR-0089：v1 → v2；ADR-0090：v2 → v3。
             | ("set_style_properties", 7)
             | ("create_paragraph_style" | "reanchor_paragraph_style", 3)
     ) || (cfg!(feature = "protocol-test-operation")
@@ -1100,9 +1102,11 @@ fn inspect_success(
         "odfVersions": odf_core::ValidationOdfVersion::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
         "validationProfiles": ["strict-odf", "preservation-lab", "extended-odf"],
         "resourceProfile": "experimental-default-v1",
-        // ADR-0069 `K-6`：三個唯讀 kind 各有一條讀取契約管道。以 `const` 承載，
-        // 故任何升版**必然**動 response schema bytes ⇒ bundle 雜湊轉動 ⇒
-        // `contract.json` 與歸類表戳記強制刷新。版本號焊在既有機器訊號上。
+        // Each of the three read-only kinds has its own read contract channel. Because
+        // the version is carried as a schema `const`, bumping it necessarily changes the
+        // response schema bytes, which rotates the bundle hash and forces the stamps in
+        // `contract.json` and the classification table to be refreshed. The version
+        // number is welded onto an existing, machine-checkable signal.
         "readContracts": {
             "inspect": READ_CONTRACT_INSPECT,
             "project": READ_CONTRACT_PROJECT,
@@ -1124,16 +1128,17 @@ fn inspect_success(
     })
 }
 
-/// ADR-0025：單一窗格內 `nodes` 陣列的序列化 byte 預算。
+/// The serialized byte budget for the `nodes` array within a single window.
 ///
-/// 與 [`MAX_STDOUT_BYTES`]（4 MiB）的差額留給 response envelope
-/// （`source`／`provenance`／`stats`／`window`／`diagnostics`）。
+/// The gap between this and [`MAX_STDOUT_BYTES`] (4 MiB) is left for the response
+/// envelope (`source`/`provenance`/`stats`/`window`/`diagnostics`).
 const PROJECTION_WINDOW_BUDGET_BYTES: usize = 3 * 1024 * 1024;
 
-/// 依 byte 預算自 `offset` 起切出一個窗格（ADR-0025 §2.1）。
+/// Cuts a window out of the projection starting at `offset`, within the byte budget.
 ///
-/// 回傳（窗格節點的 JSON、窗格序列化 bytes、`nextOffset`）。
-/// 單一節點自身即超過預算時 fail closed，不截斷該節點（§2.4）。
+/// Returns (the window's nodes as JSON, the window's serialized byte count,
+/// `nextOffset`). If a single node alone exceeds the budget, this fails closed rather
+/// than truncating that node.
 fn projection_window(
     nodes: &[odf_core::ProjectionNode],
     offset: usize,
@@ -1154,7 +1159,7 @@ fn projection_window(
                 "A single projection node exceeds the window byte budget",
             ));
         }
-        // `+ 1` 為陣列分隔符的保守估計。
+        // `+ 1` is a conservative estimate for the array separator.
         if !window.is_empty() && used + size + 1 > budget {
             break;
         }
@@ -1169,45 +1174,29 @@ fn projection_window(
     Ok((window, bytes, next_offset))
 }
 
-/// ADR-0029 §2.6：`repair` 的能力廣告，與 production 操作**分開列示**（`R-9`）。
+/// The `repair` action's capability advertisement, listed separately from production
+/// operations.
 fn active_repair_capabilities() -> Vec<Value> {
-    // ADR-0029 §2.6.1：測試操作**不**進 capabilities，無論 build。
+    // Test operations never appear in capabilities, regardless of the build.
     vec![
-        // ADR-0070 §4：帳本擴域使 `P-3` 的跨容器同鍵偽陽性拒絕轉為受理
-        // ⇒ 接受面擴張 ⇒ v3。
-        // ADR-0082 §2.3：分類表補成 part 對稱 ⇒ 接受面擴張 ⇒ v5。
-        // ADR-0083 §2.4：分類表補至 172 列 ⇒ 接受面再擴張 ⇒ v6。
-        // ADR-0089 §2.3：header 分類放寬（`DEFLATE_LEVEL_HINT_NORMALIZATION`）⇒ 接受面擴張 ⇒ v7。
-        // ADR-0090 §2.5：版本路由改依 odfvalidator（R-1／R-2）⇒ 接受面擴張 ⇒ v8。
         json!({ "name": "delete_unused_automatic_styles", "operationVersion": 9 }),
-        // ADR-0066 §3.4：第 9 款閘門使已接受的輸入轉為拒絕 ⇒ v3。
-        // ADR-0068 §3.3：第 10 款，依 ADR-0067 §2.5「存疑即升版」⇒ v4。
-        // ADR-0070 §3：帳本擴域使第二個以後容器內的巢狀載體改寫轉拒
-        // ⇒ 接受面收縮 ⇒ v5。
-        // ADR-0082 §2.3：同上，另加第 9 款閘門域自 35 列增為 40 列 ⇒ v7。
-        // ADR-0083 §2.4：同上，第 9 款閘門域再自 40 列增為 63 列 ⇒ v8。
-        // ADR-0089 §2.3：header 分類放寬 ⇒ 接受面擴張 ⇒ v9。
-        // ADR-0090 §2.5：版本路由改依 odfvalidator ⇒ 接受面擴張 ⇒ v10。
         json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 12 }),
-        // ADR-0079：第四個 production 修復操作，由 `testBuildOnly` 原型轉入。
-        // ADR-0083 §2.4：改寫域擴大使發布的 artifact 相異 ⇒ v2。
-        // ADR-0089 §2.3：header 分類放寬 ⇒ 接受面擴張 ⇒ v3。
-        // ADR-0090 §2.5：版本路由改依 odfvalidator ⇒ 接受面擴張 ⇒ v4。
         json!({ "name": "rename_converted_named_styles", "operationVersion": 4 }),
-        // ADR-0074 v1 於 2026-08-26 覆核後**撤下**；§2.5 於 2026-08-27 以 v2 復原
-        // （`cc5eada`）並標 `production: true`。ADR-0087：廣告 v2——protocol 接受而
-        // 未廣告，與廣告而不接受，同為不實陳述（ADR-0029 §2.6 `R-9`）；兩向一致由
-        // `adr0087_repair_capabilities綁定registry的每個production修復操作` 釘住。
-        // ADR-0089 §2.3：header 分類放寬 ⇒ 接受面擴張 ⇒ v3（§2.4 第 2 項：與升版同批更新）。
-        // ADR-0090 §2.5：版本路由改依 odfvalidator ⇒ 接受面擴張 ⇒ v4。
+        // This operation was pulled from production after a defect was found in an
+        // earlier version and later restored under a fixed version (see the version
+        // history in `valid_repair_operation_request()`). Advertising a version the
+        // protocol does not accept, or accepting a version that is not advertised, are
+        // both treated as false statements; two-way agreement with the registry is
+        // pinned by a test below.
         json!({ "name": "delete_unused_converted_named_styles", "operationVersion": 4 }),
     ]
 }
 
-/// ADR-0038 §2.5：判定**必須帶 profile**。
+/// A verdict **must carry its profile**.
 ///
-/// 三個 profile 並存後，`"verdict": "valid"` 若不說是依哪個一致性類別判定的，
-/// 就是一個有歧義的字——而 `repair` 的契約明說判定要如實回報。
+/// With three profiles coexisting, `"verdict": "valid"` without saying which conformance
+/// class it was judged against is an ambiguous word — and the `repair` contract requires
+/// the verdict to be reported honestly.
 fn repair_verdict_json(verdict: &ValidationVerdict, profile: ValidationProfile) -> Value {
     let profile = profile.as_str();
     match verdict {
@@ -1215,15 +1204,17 @@ fn repair_verdict_json(verdict: &ValidationVerdict, profile: ValidationProfile) 
         ValidationVerdict::Invalid { error_codes } => {
             json!({ "verdict": "invalid", "errorCodes": error_codes, "profile": profile })
         }
-        // ADR-0031 §2.2：`undetermined` 必帶 cause，「沒去驗」與「驗不完」可區分。
+        // `undetermined` must carry a cause, so "never attempted" and "attempted but
+        // could not finish" stay distinguishable.
         ValidationVerdict::Undetermined { cause } => {
             json!({ "verdict": "undetermined", "cause": cause.as_str(), "profile": profile })
         }
     }
 }
 
-/// ADR-0029：修復。前置**不含 schema 合規**；gate 為 `G-1`＋`G-2`；
-/// 驗證判定如實回報而非把關。
+/// Repair. Preconditions **do not include schema compliance**; it is gated on
+/// preservation and metric-improvement checks instead, and the validation verdict is
+/// reported honestly rather than used as a gate.
 #[allow(clippy::too_many_arguments)]
 fn repair_success(
     workspace: &Workspace,
@@ -1249,7 +1240,7 @@ fn repair_success(
     })?;
     let operation = parse_repair_operation(&request.operations[0])?;
 
-    // plan：dry-run，含 G-2；不建 staging。
+    // plan: a dry run that includes the preservation check, without creating staging.
     let metric = plan_repair_operation(workspace, source_path, &operation, limits, control)
         .map_err(|error| repair_failure(&error))?;
 
@@ -1267,7 +1258,7 @@ fn repair_success(
         "declaredParts": operation.declared_parts()
     });
 
-    // ADR-0029 §2.1 `R-7`：repair 的 canonical plan 含 kind，apply 的不動。
+    // Repair's canonical plan includes `kind`; apply's does not.
     let plan = json!({
         "kind": "repair",
         "protocolVersion": PROTOCOL_VERSION,
@@ -1292,9 +1283,9 @@ fn repair_success(
                 "planSha256": plan_sha256,
                 "wouldPublish": false,
                 "operations": [normalized],
-                // ADR-0031 §2.2：plan 依設計不取得判定，cause 明文化。
-                // ADR-0038 §2.5：判定必帶 `profile`——即使是「沒去驗」，
-                // 也要說是**哪一個一致性類別**沒去驗。
+                // `plan` deliberately does not obtain a verdict, so the cause is spelled
+                // out explicitly. Even "not attempted" must still say which conformance
+                // class was not attempted, since the verdict must carry a profile.
                 "sourceValidation": {
                     "verdict": "undetermined",
                     "cause": "VALIDATION_NOT_ATTEMPTED_PLAN_PHASE",
@@ -1313,9 +1304,10 @@ fn repair_success(
         ));
     }
 
-    // ADR-0084 §2.1：commit 走 detailed 變體，取回**產生 artifact 的那一次**執行之
-    // 改名對。`plan` 那一次執行（上方 `plan_repair_operation`）的結果不進回應——
-    // commit-only 之下「該次執行」的指涉唯一（§2.3 第 3 點）。
+    // Commit uses the detailed variant, which returns the rename pairs from the run that
+    // actually produced the artifact. The `plan` run's result (from
+    // `plan_repair_operation` above) never enters the response, so on the commit-only
+    // path "that run" refers to exactly one execution, unambiguously.
     let (report, renamed) = update_repair_operation_validated_detailed(
         workspace,
         source_path,
@@ -1332,8 +1324,10 @@ fn repair_success(
     let mut applied = normalized.clone();
     applied["status"] = json!("applied");
     applied["metric"]["after"] = json!(report.metric.after);
-    // **順序照引擎產出**：`RepairExecution.renamed` 是 `Vec`，判準以序列恆等為準，
-    // 故此處不得排序、不得去重。非改名操作恆為空序列 ⇒ `[]`（事實，非填充）。
+    // **Order follows the engine's output**: `RepairExecution.renamed` is a `Vec` and the
+    // contract is sequence equality, so this must not be sorted or deduplicated. An
+    // operation that never renames anything always produces an empty sequence, so `[]`
+    // here is a fact, not a placeholder.
     applied["renamed"] = Value::Array(
         renamed
             .iter()
@@ -1373,12 +1367,14 @@ fn repair_success(
         result["newErrorCodes"] = json!(codes);
     }
 
-    // ADR-0084 §2.1 的後置條件落在**最終回應值**上，且驗證與發出是同一個運算式：
-    // `verified_renamed_projection` 以值接收 `result`，驗過即以同一值傳回，回傳值
-    // 直接成為 `ExecutionSuccess.result`——驗證與發出之間沒有任何語句位置可改寫
-    // `renamed`。`T-0088-5`：先前後置條件驗的是 `applied["renamed"]`，之後 `applied`
-    // 才移入可變的 `result`，一句 `retain` 於此處與 `Ok(ExecutionSuccess {` 之間即
-    // 無聲丟對而工作區、host 全綠。
+    // The postcondition below applies to the **final response value**, and verification
+    // and emission are the same expression: `verified_renamed_projection` takes `result`
+    // by value, returns that same value once verified, and the return value becomes
+    // `ExecutionSuccess.result` directly — there is no statement between verification and
+    // emission where `renamed` could be rewritten. An earlier version instead verified
+    // `applied["renamed"]` before `applied` was moved into the mutable `result`; a single
+    // stray `retain` call placed between there and the final `Ok(ExecutionSuccess { ... })`
+    // could then silently drop it while the whole workspace and host suite stayed green.
     Ok(ExecutionSuccess {
         source: source_summary(source_path.as_str(), inspection, &odf_version),
         result: verified_renamed_projection(result, &renamed)?,
@@ -1386,11 +1382,13 @@ fn repair_success(
     })
 }
 
-/// ADR-0084 §2.1：commit 回應之 `operations[0].renamed` 須逐項等於引擎產出的
-/// `renamed`（序列恆等：長度、順序、`site`／`oldName`／`newName` 三欄）。
+/// The commit response's `operations[0].renamed` must equal the engine's `renamed`
+/// output item for item (sequence equality: length, order, and the `site`/`oldName`/
+/// `newName` fields).
 ///
-/// **以值傳入、以同一值傳回。** 呼叫端把回傳值直接放進 `ExecutionSuccess.result`，
-/// 故「被驗證者」與「被發出者」是同一個值，不是同一個值的兩個時刻（`T-0088-5`）。
+/// **Takes the value in, returns that same value.** The caller places the return value
+/// directly into `ExecutionSuccess.result`, so "the thing verified" and "the thing
+/// emitted" are the same value, not two snapshots of what was once the same value.
 fn verified_renamed_projection(
     result: Value,
     renamed: &[RenamedStyle],
@@ -1416,14 +1414,17 @@ fn verified_renamed_projection(
     Ok(result)
 }
 
-/// ADR-0032／ADR-0033：修復操作的 `target.styleFamily`。圍欄由
-/// `projection.rs` 的 `NODE_SPECS`（ADR-0035）決定，schema 層已以 enum
-/// 擋住其餘值。**投影涵蓋是該圍欄的必要而非充分條件**（ADR-0034 §2.7）——
-/// 表中有的 family 未必可修，擴張仍需各自的操作 ADR。
-/// ADR-0097 §2.5 (B)：`target.styleFamily` **依操作**解析。`converge` 與 `delete` 共用
-/// `StyleFamily` 型別，但受理集不同——`delete` 永遠只認 `paragraph`／`text`；`converge`
-/// 的受理集於 v12 契約面（schema enum、registry、README）落地之同一 slice 開到
-/// `table-cell`。兩表分開寫、各有紅案，任一表被改動時另一表不跟著動。
+/// A repair operation's `target.styleFamily`. The fence is set by `projection.rs`'s
+/// `NODE_SPECS`, with the schema layer additionally blocking every other value using an
+/// enum. **Projection coverage is a necessary but not sufficient condition for this
+/// fence** — a family being in that table does not mean it is repairable; widening the
+/// fence still requires its own operation-specific decision.
+///
+/// `target.styleFamily` is resolved **per operation**. `converge` and `delete` share the
+/// `StyleFamily` type but accept different sets — `delete` only ever recognizes
+/// `paragraph`/`text`; `converge`'s accepted set was later widened to include
+/// `table-cell` (with matching updates to the schema enum, registry, and README). The two
+/// tables are written and tested separately, and changing one does not move the other.
 fn repair_style_family(
     value: &Value,
     accepted: &[(&str, StyleFamily)],
@@ -1439,15 +1440,14 @@ fn repair_style_family(
         .ok_or_else(ProtocolFailure::invalid_request)
 }
 
-/// `delete_unused_automatic_styles` 之受理集（ADR-0033 §2.5；ADR-0098 §2.1 擴到 `table-cell`）。
+/// The accepted set for `delete_unused_automatic_styles`.
 const DELETE_STYLE_FAMILIES: &[(&str, StyleFamily)] = &[
     ("paragraph", StyleFamily::Paragraph),
     ("text", StyleFamily::Text),
     ("table-cell", StyleFamily::TableCell),
 ];
 
-/// `converge_duplicate_automatic_styles` 之受理集（ADR-0032 §2.10；ADR-0097 §2.1 於 v12
-/// 契約面 slice 加入 `("table-cell", StyleFamily::TableCell)`）。
+/// The accepted set for `converge_duplicate_automatic_styles`.
 const CONVERGE_STYLE_FAMILIES: &[(&str, StyleFamily)] = &[
     ("paragraph", StyleFamily::Paragraph),
     ("text", StyleFamily::Text),
@@ -1471,8 +1471,9 @@ fn parse_repair_operation(value: &Value) -> Result<RepairOperation, ProtocolFail
                 style_family: repair_style_family(value, CONVERGE_STYLE_FAMILIES)?,
             })
         }
-        // ADR-0074：圍欄由**指紋**決定，不由 `style:family` 決定 ⇒ 不讀
-        // `target.styleFamily`，request schema 內也沒有那個欄位。
+        // This operation's fence is determined by **fingerprint**, not by
+        // `style:family`, so it never reads `target.styleFamily`; the request schema has
+        // no such field for it either.
         Some("delete_unused_converted_named_styles") => {
             Ok(RepairOperation::DeleteUnusedConvertedNamedStyles)
         }
@@ -1488,7 +1489,7 @@ fn parse_repair_operation(value: &Value) -> Result<RepairOperation, ProtocolFail
     }
 }
 
-/// ADR-0029 `R-5`：`G-1`／`G-2` 失敗屬規格 07 §6 的類別 5（operation 失敗）。
+/// A preservation or metric-improvement gate failure is an operation failure.
 fn repair_failure(error: &PackageError) -> ProtocolFailure {
     let code = error.diagnostic().code.as_str();
     match code {
@@ -1500,39 +1501,44 @@ fn repair_failure(error: &PackageError) -> ProtocolFailure {
             failure.diagnostics = vec![diagnose_package_error(error)];
             failure
         }
-        // ADR-0051 §3.4：本臂**不得附任何 validation diagnostic**。
-        // 依據 ADR-0029 §2.3 `R-10`（收斂終止訊號非異常）與 ADR-0032
-        // （`before=0` 是無病灶非失敗）：沒有任何東西不合格，沒有可為真的診斷。
+        // This arm **must not carry any validation diagnostic**. A convergence
+        // termination signal is not an anomaly, and `before=0` means there was no
+        // pathology to begin with, not a failure — nothing here is nonconforming, so
+        // there is no diagnostic that could be true.
         "REPAIR_METRIC_NOT_IMPROVED" => ProtocolFailure::new(
             ProtocolCode::RepairMetricNotImproved,
             "The declared repair metric did not improve",
         ),
-        // ADR-0050 §3.2：document family 不符是 `apply` 面早有真碼的事實，
-        // 依 ADR-0045 §5 準則 4 重用該碼而非新鑄，且**不附診斷**——
-        // 公開碼本身已把事實說完，`cause` 只是同一句話的核心版本。
-        // **本臂必須排在下面的 `REPAIR_*` 收攏臂之前**，否則會被吞掉。
+        // A document-family mismatch already has a real code on the `apply` side; this
+        // reuses that code rather than minting a new one, and deliberately carries **no**
+        // diagnostic — the public code alone already states the fact, and `cause` would
+        // just be the condensed form of the same sentence. **This arm must come before
+        // the `REPAIR_*` catch-all arm below**, or it would be swallowed by it.
         "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED" => ProtocolFailure::new(
             ProtocolCode::OperationDocumentFamilyMismatch,
             "The operation does not support the source document family",
         ),
-        // ADR-0051 §3.1：收攏臂**不附 validation diagnostic**。
+        // The catch-all arm below **must not carry a validation diagnostic** either.
         //
-        // ADR-0030 §10.1 第 3 項當初以 `cause` 帶原碼避免「未定位」（ADR-0027），
-        // 但那個機制借走了形、沒帶走真值前提：`ODF_PACKAGE_INVALID`／`package`
-        // 對這一臂**為假**——走到 operation 階段本身就證明 package gate 全過
-        // （ADR-0029 §2.2 fail closed 且先行），發這則診斷與 repair 自己的
-        // gate 順序自相矛盾。「哪個構造」改由下面的逐 cause 靜態訊息承載
-        // （ADR-0051 §3.2；`spec/07` §5.1 明文不承諾一碼一訊息）。
-        // **ADR-0076：本臂必須排在收攏臂之前。**
+        // An earlier design used `cause` to carry the underlying code so a failure would
+        // not go unlocated, but that borrowed the diagnostic's shape without its truth
+        // precondition: `ODF_PACKAGE_INVALID`/`package` is **false** for this arm —
+        // reaching the operation stage at all proves the package gate already passed (it
+        // fails closed and runs first), so emitting that diagnostic would contradict
+        // repair's own gate ordering. "Which construct" is instead carried by the
+        // per-cause static messages below (the spec does not promise a one-to-one
+        // code-to-message mapping). **This arm must come before the catch-all below.**
         //
-        // 起草方於 ADR-0076 註冊了 `REPAIR_XML_ENCODING_UNSUPPORTED`，卻沒有在此加臂
-        // ——而收攏臂的條件是 `code.starts_with("REPAIR_")`，**新碼正好以 `REPAIR_`
-        // 開頭，於是被自己的收攏臂吃掉**，協定面看到的仍是
-        // `REPAIR_PRECONDITION_UNSUPPORTED`。ADR 敘述與實際行為因此不相等。
-        // 第五輪覆核者 b 的 `A2`；入帳方自程式碼確認。
+        // A new public code was once registered without a matching arm added here, and
+        // because the catch-all arm's condition is `code.starts_with("REPAIR_")` — and
+        // the new code happened to start with `REPAIR_` too — it was silently absorbed by
+        // that very catch-all, so the protocol kept reporting
+        // `REPAIR_PRECONDITION_UNSUPPORTED` instead of the new code. The documented
+        // behaviour and the actual behaviour diverged as a result.
         //
-        // **教訓**：以前綴為條件的收攏臂，會靜默吸收此後每一個同前綴的新碼。
-        // 新增 `REPAIR_*` 公開碼時**必須**同時在此加臂，否則註冊等於沒做。
+        // **Lesson**: a prefix-conditioned catch-all arm silently swallows every new code
+        // sharing that prefix from then on. Adding a new `REPAIR_*` public code **must**
+        // come with a matching arm here, or the registration accomplishes nothing.
         "REPAIR_XML_PART_UNREADABLE" => {
             let mut failure = ProtocolFailure::new(
                 ProtocolCode::RepairXmlPartUnreadable,
@@ -1545,17 +1551,20 @@ fn repair_failure(error: &PackageError) -> ProtocolFailure {
             ProtocolCode::RepairPreconditionUnsupported,
             repair_precondition_message(code, error.diagnostic().detail.as_deref()),
         ),
-        // ADR-0055 §3.5：資源／控制類走 `core_failure()` 的形狀，**不**套下面
-        // `_` 臂的「診斷為空就補一則」。
+        // Resource/control conditions take the shape produced by `core_failure()` and
+        // are **not** subject to the `_` arm's rule below of adding a diagnostic when
+        // there are none.
         //
-        // 對取消附一則資源診斷並不為假（`spec/06` §5 的
-        // `ODF_VALIDATION_RESOURCE_LIMIT` 明文涵蓋取消與 deadline），
-        // 但 `validate`／`apply`／`project` 三面都不附；`repair` 獨獨附一則，
-        // 會使同一條件依 `action` 得到不同形狀的 envelope。
+        // Attaching a resource diagnostic to a cancellation would not be false — the
+        // spec's definition of that diagnostic explicitly covers both cancellation and
+        // deadline — but `validate`/`apply`/`project` never attach one for this
+        // condition, so `repair` alone attaching one would give the same condition a
+        // differently shaped envelope depending on the action.
         //
-        // ADR-0055 §3.5.1：本臂同時攔下**操作階段**的資源類失敗
-        // （現行走 `_` 臂並補一則為真的診斷），其診斷數由 1 變 0——
-        // 這是一條有實際發生史的路徑（ADR-0031 §1.2 的 346 秒級 commit 逾時）。
+        // This arm also intercepts resource failures during the **operation phase**
+        // (which previously went through the `_` arm below and got a diagnostic added,
+        // taking their diagnostic count from 1 to 0) — a path with a real incident behind
+        // it, where a commit used to time out on the order of 346 seconds.
         code if classify_resource_code(code).is_some() => core_failure(error),
         _ => {
             let mut failure = core_failure(error);
@@ -1567,11 +1576,11 @@ fn repair_failure(error: &PackageError) -> ProtocolFailure {
     }
 }
 
-/// ADR-0055 §3.4：資源／控制類條件 → 公開碼的**唯一**映射。
+/// The **unique** mapping from resource/control conditions to public codes.
 ///
-/// `Limit` 附一則帶具體邊界 `cause` 的診斷（ADR-0027）；
-/// `Cancelled`／`DeadlineExceeded` **不附**——公開碼本身已把事實說完，
-/// 且兩者都不是關於文件內容的陳述。
+/// `Limit` carries one diagnostic with a concrete-boundary `cause`; `Cancelled` and
+/// `DeadlineExceeded` carry **none** — the public code alone already states the fact,
+/// and neither is a statement about document content.
 fn resource_failure(condition: ResourceCondition, error: &PackageError) -> ProtocolFailure {
     match condition {
         ResourceCondition::Cancelled => {
@@ -1582,7 +1591,8 @@ fn resource_failure(condition: ResourceCondition, error: &PackageError) -> Proto
             "Processing exceeded the fixed deadline",
         ),
         ResourceCondition::Limit => {
-            // ADR-0027：公開碼維持凍結，具體邊界經 diagnostics 的 cause 帶出。
+            // The public code stays frozen; the concrete boundary is carried through the
+            // diagnostic's cause instead.
             let mut failure = ProtocolFailure::new(
                 ProtocolCode::ResourceValidationLimit,
                 "Processing stopped at a fixed resource boundary",
@@ -1593,8 +1603,8 @@ fn resource_failure(condition: ResourceCondition, error: &PackageError) -> Proto
     }
 }
 
-/// ADR-0023：唯讀投影。不建 staging、不寫任何 part。
-/// ADR-0025：以 `offset` 起的 byte 預算窗格回傳。
+/// Read-only projection. Builds no staging and writes no part.
+/// Returns a byte-budgeted window starting at `offset`.
 #[allow(clippy::too_many_arguments)]
 fn project_success(
     workspace: &Workspace,
@@ -1617,8 +1627,8 @@ fn project_success(
     let (window, projection_bytes, next_offset) =
         projection_window(&projection.nodes, offset, PROJECTION_WINDOW_BUDGET_BYTES)?;
 
-    // ADR-0023 §2.6／ADR-0025 §2.3：`projectionBytes` 為**本窗格** nodes 陣列
-    // 序列化後的 bytes；`stats.nodeCount` 仍為文件的節點總數。
+    // `projectionBytes` is the serialized byte count of **this window's** nodes array;
+    // `stats.nodeCount` remains the document's total node count.
     let mut stats =
         serde_json::to_value(&projection.stats).map_err(|_| internal_serialize_failure())?;
     stats["projectionBytes"] = json!(projection_bytes);
@@ -1650,15 +1660,16 @@ fn internal_serialize_failure() -> ProtocolFailure {
 }
 
 #[allow(clippy::too_many_arguments)]
-/// ADR-0055 §3.3：`validate` 的 `resourceLimit` 臂**逐 cause 分派**。
+/// `validate`'s `resourceLimit` arm dispatches **per cause**.
 ///
-/// 抽成獨立函式是為了讓它**可直餵測試**——協定面沒有取消的產生者
-/// （`cancellation_handle()` 在 repo 內只有測試呼叫），
-/// 也沒有 limits 注入點（`ResourceLimits::default()` 硬編碼於引擎內），
-/// `CANCELLED` 這一格無法端到端。
+/// Pulled out into its own function so it can be **fed directly by a test** — the
+/// protocol side has no producer of cancellation (`cancellation_handle()` is only ever
+/// called by tests in this repo) and no injection point for limits
+/// (`ResourceLimits::default()` is hard-coded inside the engine), so the `CANCELLED` cell
+/// cannot be reached end to end.
 ///
-/// 入參是 `diagnostics[0].cause`：依 ADR-0035 §2.5.1 的文法，
-/// 以**第一個** `:` 切出核心碼再分類。
+/// The input is `diagnostics[0].cause`: per the grammar, the core code is cut out at the
+/// **first** `:` and then classified.
 fn validation_resource_code(cause: Option<&str>) -> (ProtocolCode, &'static str) {
     match cause
         .map(|cause| cause.split_once(':').map_or(cause, |(code, _)| code))
@@ -1671,9 +1682,10 @@ fn validation_resource_code(cause: Option<&str>) -> (ProtocolCode, &'static str)
         Some(ResourceCondition::Cancelled) => {
             (ProtocolCode::ResourceCancelled, "Validation was cancelled")
         }
-        // `Limit` 與**無法分類／缺 `cause`** 共用通用式公開碼：ADR-0027 已決定
-        // `RESOURCE_VALIDATION_LIMIT` 對「觸及固定資源邊界」刻意不區分層，
-        // 故它同時是 limit 群的真碼與本臂的 fallback。
+        // `Limit` and an **unclassifiable or missing `cause`** share the same generic
+        // public code: `RESOURCE_VALIDATION_LIMIT` deliberately does not distinguish
+        // layers for "a fixed resource boundary was hit", so it serves as both the true
+        // code for the limit group and the fallback for this arm.
         Some(ResourceCondition::Limit) | None => (
             ProtocolCode::ResourceValidationLimit,
             "Validation stopped at a fixed resource boundary",
@@ -1704,19 +1716,25 @@ fn validate_success(
         let (code, message) = if first
             .is_some_and(|diagnostic| diagnostic.category == ValidationCategory::ResourceLimit)
         {
-            // ADR-0055 §3.3：**逐 cause 分派**，不再一律發 `RESOURCE_DEADLINE_EXCEEDED`。
+            // Dispatches **per cause** rather than always emitting
+            // `RESOURCE_DEADLINE_EXCEEDED`.
             //
-            // `resourceLimit` 依 ADR-0027 涵蓋四類（解壓量／壓縮比／deadline／取消），
-            // 非 deadline 的三類在此曾被鑄成假碼。ADR-0057 讓 `validate` 的 package
-            // 層失敗走完 `validate_package()` 之後，那條假話變成**自然可達**
-            // （超 entry 數、超大、深巢狀 part 的真實文件都會走到）。
+            // The `resourceLimit` diagnostic covers four categories (decompressed size,
+            // compression ratio, deadline, and cancellation); the three non-deadline
+            // categories used to be minted as the wrong code here. Once `validate`'s
+            // package-layer failure was routed all the way through `validate_package()`,
+            // that wrong code became **naturally reachable** — real documents with too
+            // many entries, oversized content, or deeply nested parts all hit it.
             //
-            // 讀 `cause` 不是字串嗅探：`spec/06` §5 登錄 `cause` 的文法為
-            // 「核心碼、單一 `:`、再接定位」，且明文指定它為具體邊界的承載欄位。
-            // in-repo 先例：`verdict_of()` 已依 `cause == "DEADLINE_EXCEEDED"` 分派。
+            // Reading `cause` is not string sniffing: its grammar is registered as "core
+            // code, a single `:`, then a locator", and it is explicitly documented as the
+            // field that carries the concrete boundary. There is an in-repo precedent
+            // too: `verdict_of()` already dispatches on `cause == "DEADLINE_EXCEEDED"`.
             //
-            // **單則假設**：現行所有 tool_failure 回傳都是一元診斷向量，故讀首則。
-            // 若日後出現多則 resourceLimit 診斷，本分派須重估（ADR-0055 §3.3）。
+            // **Single-diagnostic assumption**: every current `tool_failure` response is
+            // a one-element diagnostic vector, so only the first is read. If a
+            // multi-diagnostic `resourceLimit` case appears later, this dispatch needs
+            // re-evaluating.
             validation_resource_code(first.and_then(|diagnostic| diagnostic.cause.as_deref()))
         } else {
             (
@@ -1744,9 +1762,10 @@ fn validate_success(
         return Err(failure);
     }
     Ok(ExecutionSuccess {
-        // ADR-0057 §2.7 的不變量：inspection 失敗 ⇒ `inspection_failure()` 產出
-        // `valid=false` ⇒ 走上面的 invalid 臂（error envelope 無 `source` 欄位）。
-        // 故本臂的 `inspection` 必然是 `Some`。`T4` 釘住這條。
+        // Invariant: an inspection failure makes `inspection_failure()` produce
+        // `valid=false`, which takes the invalid arm above (whose error envelope has no
+        // `source` field). So `inspection` here is necessarily `Some`; a test below pins
+        // this down.
         source: source_summary(
             source_path,
             inspection.expect(INSPECTION_PRESENT),
@@ -1769,10 +1788,11 @@ fn validation_summary(report: &PackageValidationReport) -> Value {
         "schemaValid": report.schema_valid,
         "preservationAssertionsPassed": report.preservation_assertions_passed,
         "diagnosticCount": report.diagnostics.len(),
-        // ADR-0038 §2.4：一律存在。非 extended profile 下為零值——省略會使
-        // 「不存在」與「濾了零個」對不知道 profile 的消費端不可區分。
+        // Always present. Zero under a non-extended profile — omitting it would make
+        // "does not exist" and "filtered zero" indistinguishable to a consumer that does
+        // not know which profile was used.
         "filteredForeign": report.filtered_foreign,
-        // ADR-0042 §6.1：已由 validation 產生端依 part 排序；此處只投影。
+        // Already sorted by part on the validation-producing side; this just projects it.
         "validatedParts": report.validated_parts
     })
 }
@@ -1818,18 +1838,21 @@ fn serialize_success(
     (0, bytes)
 }
 
-/// ADR-0051 §3.2：`REPAIR_PRECONDITION_UNSUPPORTED` 的逐 cause 靜態訊息表。
+/// The per-cause static message table for `REPAIR_PRECONDITION_UNSUPPORTED`.
 ///
-/// **對收攏臂的可達集合全函式**——14 個可達核心碼（10 個母體零觀測）
-/// 皆有落點，未列者由 fallback 接住。
+/// **A total function over the catch-all arm's reachable set** — all 14 reachable core
+/// codes (10 of which have zero observed occurrences in the corpus) have their own case;
+/// anything not listed falls through to the fallback.
 ///
-/// 措辭準則（ADR-0051 §3.2）：每一條必須**照觸發條件構造為真**，而非照
-/// 「典型輸入」為真——`repair` 依 ADR-0029 不要求來源 schema 合規，故遊離的
-/// `style:map`、`office:automatic-styles` 之外的 `style:style`、以及保守 token
-/// 掃描的巧合命中都是可達輸入。
+/// Wording rule: every message must be **true by construction of the triggering
+/// condition**, not merely true of a "typical input" — `repair` does not require the
+/// source to be schema-compliant, so a dangling `style:map`, a `style:style` outside
+/// `office:automatic-styles`, and a coincidental hit from the conservative token scan are
+/// all reachable inputs.
 fn repair_precondition_message(code: &str, detail: Option<&str>) -> &'static str {
     match code {
-        // α：來源構造使操作的前置條件不成立。公開碼對它們逐字為真。
+        // Group one: the source's construction makes the operation's precondition fail.
+        // The public code is true of them verbatim.
         "REPAIR_CONDITIONAL_STYLE_UNSUPPORTED" => {
             "The source contains a conditional style map the repair cannot analyse statically"
         }
@@ -1843,44 +1866,53 @@ fn repair_precondition_message(code: &str, detail: Option<&str>) -> &'static str
             "The source uses an automatic style name in an attribute the repair cannot verify"
         }
         "REPAIR_STYLE_NAME_MISSING" => "The source declares an automatic style without a name",
-        // ADR-0068 §3.2：第 10 款。**照觸發條件構造為真**——該款只在
-        // 「目標 family 內同名多份定義」**且**「該名是本次改寫對之名」時觸發，
-        // 故本句對每一個觸發它的輸入都為真。
+        // This one is true by construction of its triggering condition too — it only
+        // fires when a target family has multiple definitions under one name **and**
+        // that name is the one this rewrite pair targets, so the message holds for every
+        // input that triggers it.
         "REPAIR_DUPLICATE_STYLE_DEFINITION" => {
             "The source declares the same automatic style name more than once in the target style family"
         }
-        // β：**來源側**投影建不起驗證基準。巢狀投影碼決定訊息。
-        // 輸出側（`…_OUTPUT_PROJECTION_FAILED`，ADR-0051 §3.3）**不進本表**，
-        // 與 γ 同走 fallback——它是缺陷不是來源特性。
+        // Group two: the **source-side** projection cannot establish a verification
+        // basis. A nested projection code picks the message. The output-side counterpart
+        // does not appear in this table and falls through to the fallback along with
+        // group three — an output-side failure is a defect, not a source characteristic.
         "REPAIR_POSTCONDITION_PROJECTION_FAILED" => {
             repair_source_projection_message(detail.unwrap_or_default())
         }
-        // γ（七個後置條件碼，全部零觀測）、輸出側投影失敗、與 test-build 的
-        // `REPAIR_SABOTAGE_PART_UNSUPPORTED`：fallback。
+        // Group three (seven postcondition codes, all with zero observed occurrences),
+        // the output-side projection failure, and the test-build-only
+        // `REPAIR_SABOTAGE_PART_UNSUPPORTED`: all fall through to the fallback.
         //
-        // 不為 γ 配專屬訊息：它們的 `error.code` 為假（ADR-0051 §2.2），
-        // 配一條說「引擎產出不合格」的訊息會使 code 與 message 互相矛盾；
-        // 且 γ 的「觸發即缺陷」定性未逐碼窮證，fallback 泛句是在 ADR-0051
-        // §6 第 1 項裁定前**唯一保證為真**的選項。
+        // Group three gets no dedicated message: unlike the groups above, their
+        // underlying `error.code` is not proven true by construction, so a message
+        // claiming "the engine produced a nonconforming result" would risk contradicting
+        // the code; and since "triggering this means the engine is defective" has not
+        // been exhaustively proven code by code, the generic fallback sentence is the
+        // only option guaranteed to be true.
         _ => "The repair operation refused the source or its own output",
     }
 }
 
-/// ADR-0051 §3.2 的 β 巢狀表。**與 `projection_source_unsupported_message()`
-/// 同批維護**（同一組投影碼的兩張表，ADR-0048 §4.1.1 是另一張）。
+/// The nested message table for the source-side projection-failure case above.
+/// **Maintained together with `projection_source_unsupported_message()`** — two tables
+/// over the same set of projection codes.
 ///
-/// 巢狀字母表**不封閉**，但自 ADR-0055 §3.1 起**不再含控制／資源類碼**：
-/// `remap_projection_failure()` 對 `CANCELLED`／`DEADLINE_EXCEEDED`／`XML_LIMIT_*`
-/// 原樣回傳，它們在 `repair_failure()` 由專屬臂接走並得到 `RESOURCE_*` 真碼。
-/// 本表要接住的剩下 `XML_*` **格式**群（由 fallback 接住且為真，ADR-0055 §3.2）
-/// 與未知的 `PROJECTION_*`。ADR-0051 §6 第 8 項已由 ADR-0055 結清。
+/// The nested code alphabet is **not closed**, but it no longer includes control/resource
+/// codes: `remap_projection_failure()` passes `CANCELLED`/`DEADLINE_EXCEEDED`/
+/// `XML_LIMIT_*` through unchanged, and `repair_failure()` picks those up in a dedicated
+/// arm with their own true `RESOURCE_*` codes. What is left for this table to catch is
+/// the remaining `XML_*` **format** group (caught by, and true of, the fallback) and
+/// unknown `PROJECTION_*` codes.
 fn repair_source_projection_message(detail: &str) -> &'static str {
     let code = detail
         .split_once(':')
         .map_or(detail, |(code, _locator)| code);
     match code {
-        // ADR-0050 的 family 前置與投影用同一個謂詞且嚴格更早，故本列
-        // 在輸入側**不可達**；保留只為全函式。兩處謂詞若分歧即恢復可達。
+        // The family precondition and the projection use the same predicate, and the
+        // precondition runs strictly earlier, so this arm is **unreachable** from any
+        // input; it is kept only to make the function total. If the two predicates ever
+        // diverge, this arm becomes reachable again.
         "PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED" => {
             "The repair cannot build a verification basis for this source document family"
         }
@@ -1928,21 +1960,24 @@ fn projection_source_unsupported_message(cause: &str) -> &'static str {
     }
 }
 
-/// ADR-0057 §3.1／§2.7：`validate` 以外的 action 在 inspection 失敗時已提前返回；
-/// `validate` 的成功臂受 §2.7 的不變量保護。兩者皆使本 `expect` 不可達。
-const INSPECTION_PRESENT: &str = "ADR-0057: non-validate actions return early on inspection failure; a valid document implies a successful inspection";
+/// Every action other than `validate` returns early on an inspection failure; `validate`'s
+/// success arm is protected by the invariant that a valid document implies a successful
+/// inspection. Both facts make this `expect` unreachable.
+const INSPECTION_PRESENT: &str = "non-validate actions return early on inspection failure; a valid document implies a successful inspection";
 
 fn core_failure(error: &PackageError) -> ProtocolFailure {
     let code = error.diagnostic().code.as_str();
-    // ADR-0055 §3.4：資源／控制類的判斷收斂為 odf-core 的單一分類。
+    // Resource/control classification is consolidated into odf-core's single
+    // classifier.
     if let Some(condition) = classify_resource_code(code) {
         return resource_failure(condition, error);
     }
     if code.starts_with("PROJECTION_") {
-        // ADR-0034 §2.7.1 第 5 項原本靠 diagnostic 的 `cause` 區分
-        // 「來源特性未受支援」與「引擎壞了」。ADR-0048 的新公開碼已把
-        // 這個區分說完；ADR-0049 又確認現有 validation diagnostic 沒有
-        // 全欄位為真的賦值，因此這條臂不再建構 diagnostic。
+        // This used to rely on the diagnostic's `cause` to distinguish "an unsupported
+        // source characteristic" from "the engine is broken". The distinction is now
+        // fully captured by dedicated public codes, and no existing validation
+        // diagnostic has an assignment that is true across every field, so this arm no
+        // longer constructs a diagnostic.
         let cause = error
             .diagnostic()
             .detail
@@ -1959,8 +1994,9 @@ fn core_failure(error: &PackageError) -> ProtocolFailure {
     )
 }
 
-/// ADR-0090 §2.2：受理集合自 `OdfVersion::ALL` 導出；request 解析（`validate_odf_version`）
-/// 已以同一集合擋下其他值，故此處的 `unreachable!` 與其對偶。
+/// The accepted set is derived from `OdfVersion::ALL`; request parsing
+/// (`validate_odf_version`) already blocks every other value using the same set, so the
+/// `unreachable!` below is that check's dual.
 fn parse_odf_version(value: Option<&str>) -> Option<ValidationOdfVersion> {
     let value = value?;
     Some(
@@ -1974,8 +2010,6 @@ fn parse_odf_version(value: Option<&str>) -> Option<ValidationOdfVersion> {
 
 fn active_capabilities() -> Vec<Value> {
     #[allow(unused_mut)]
-    // ADR-0089 §2.3：六個 `apply` 側 production 操作因 header 分類放寬各加一。
-    // ADR-0090 §2.5：版本路由改依 odfvalidator ⇒ 接受面擴張 ⇒ 六個再各加一。
     let mut operations = vec![
         json!({"name": "replace_text_block", "operationVersion": 3}),
         json!({"name": "set_cell_range_values", "operationVersion": 3}),
@@ -1996,18 +2030,18 @@ fn active_capabilities() -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
-    /// ADR-0098 §2.5 (B)：`repair_style_family` 依操作解析——`delete` 之表恰為三值
-    /// `paragraph`／`text`／`table-cell` 且對 `table-cell` **受理**（ADR-0097 之拒絕見證翻面；
-    /// 紅案：自表移除該項）；`converge` 之表自 v12 起亦受理 `table-cell`，兩表仍分開寫。
+    /// `repair_style_family` resolves per operation: `delete`'s table has exactly the
+    /// three values `paragraph`/`text`/`table-cell` and **accepts** `table-cell`;
+    /// `converge`'s table also accepts `table-cell`. The two tables are written and
+    /// tested separately.
     #[test]
-    #[allow(non_snake_case)]
-    fn adr0098_delete之styleFamily解析受理table_cell且表恰三值() {
+    fn delete_style_family_has_exactly_three_entries_and_accepts_table_cell() {
         use super::{parse_repair_operation, DELETE_STYLE_FAMILIES, CONVERGE_STYLE_FAMILIES};
         use serde_json::json;
         let names: Vec<&str> = DELETE_STYLE_FAMILIES.iter().map(|(name, _)| *name).collect();
-        assert_eq!(names, ["paragraph", "text", "table-cell"], "delete accepts exactly these three (ADR-0098 §2.1)");
+        assert_eq!(names, ["paragraph", "text", "table-cell"], "delete accepts exactly these three");
         let delete = json!({"name": "delete_unused_automatic_styles", "target": {"styleFamily": "table-cell"}});
-        assert!(parse_repair_operation(&delete).is_ok(), "delete × table-cell is accepted by the parser (ADR-0098 §2.5 (B))");
+        assert!(parse_repair_operation(&delete).is_ok(), "delete × table-cell is accepted by the parser");
         for outside in ["table-row", "table-column", "table", "graphic"] {
             let request = json!({"name": "delete_unused_automatic_styles", "target": {"styleFamily": outside}});
             assert!(parse_repair_operation(&request).is_err(), "{outside} stays outside the fence");
@@ -2073,7 +2107,7 @@ mod tests {
     }
 
     #[test]
-    fn protocol_stdio_inspect與validate都只有單一json換行() {
+    fn protocol_stdio_inspect_and_validate_emit_a_single_json_line() {
         let root = workspace();
         let bytes = fs::read(root.join("sample.odt")).unwrap();
         for action in ["inspect", "validate"] {
@@ -2093,7 +2127,7 @@ mod tests {
     }
 
     #[test]
-    fn protocol_error_hash_mismatch與malformed有固定context() {
+    fn protocol_error_hash_mismatch_and_malformed_have_fixed_context() {
         let root = workspace();
         let (exit, stdout) = run_protocol(
             &root,
@@ -2114,7 +2148,7 @@ mod tests {
     }
 
     #[test]
-    fn protocol_capabilities只反映目前build註冊項目() {
+    fn protocol_capabilities_reflect_only_registered_build_items() {
         let operations = active_capabilities();
         #[cfg(feature = "protocol-test-operation")]
         assert_eq!(operations.len(), 7);
@@ -2212,12 +2246,6 @@ mod tests {
             "output": "output/result.odt",
             "operations": [{
                 "name": "delete_unused_automatic_styles",
-                // ADR-0075：v3 → v4（family 判準收縮）。
-                // ADR-0082 §2.3：v4 → v5（分類表補成 part 對稱，接受面擴張）。
-                // ADR-0083 §2.4：v5 → v6（分類表補至 172 列，接受面再擴張）。
-                // ADR-0089 §2.3：v6 → v7（header 分類放寬，接受面擴張）。
-                // ADR-0090 §2.5：v7 → v8（版本路由改依 odfvalidator，接受面擴張）。
-                // ADR-0098 §2.5：v8 → v9（受理 table-cell family，接受面擴張）。
                 "operationVersion": 9,
                 "target": {"styleFamily": "paragraph"},
                 "arguments": {}
@@ -2258,7 +2286,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0045_單part合規文件inspect成功() {
+    fn inspect_succeeds_for_a_single_part_compliant_document() {
         let (root, source) = fixture_workspace(
             "fixtures/package-crosschecks/REQUIRED-CONTENT-MISSING.odt",
         );
@@ -2276,7 +2304,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0045_project缺任一part皆回誠實碼與diagnostic五元組() {
+    fn project_missing_either_part_returns_honest_code_and_diagnostic_quintuple() {
         for (fixture, missing) in [
             (
                 "fixtures/package-crosschecks/REQUIRED-CONTENT-MISSING.odt",
@@ -2302,7 +2330,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0045_apply樣式操作缺styles維持fail_closed並回誠實碼() {
+    fn apply_style_operation_missing_styles_fails_closed_with_honest_code() {
         let (root, source) = fixture_workspace(
             "fixtures/package-crosschecks/REQUIRED-STYLES-MISSING.odt",
         );
@@ -2341,7 +2369,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0045_apply只讀content的操作不得誤要求styles() {
+    fn apply_content_only_operation_does_not_wrongly_require_styles() {
         let (root, source) = fixture_workspace(
             "fixtures/package-crosschecks/REQUIRED-STYLES-MISSING.odt",
         );
@@ -2382,7 +2410,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0045_repair版本偵測與read_part兩路徑同碼同diagnostic形狀() {
+    fn repair_version_detection_and_read_part_paths_share_code_and_diagnostic_shape() {
         let mut diagnostics = Vec::new();
         for (fixture, missing) in [
             (
@@ -2414,12 +2442,12 @@ mod tests {
         }
         assert!(
             diagnostics.windows(2).all(|pair| pair[0] == pair[1]),
-            "兩條舊失敗路徑此後只能在缺席 part 值上不同"
+            "these two failure paths must differ only in which part is absent"
         );
     }
 
     #[test]
-    fn adr0045_source_part_absent的exit與category固定() {
+    fn source_part_absent_has_fixed_exit_and_category() {
         for part in [CONTENT_PART, STYLES_PART] {
             let failure = source_part_absent_failure(part);
             assert_eq!(failure.exit, 3);
@@ -2429,7 +2457,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0045_target_part_count重複entry不得重映為part_absent() {
+    fn target_part_count_duplicate_entry_is_not_remapped_to_part_absent() {
         let error = PackageError::new(
             odf_core::Diagnostic::error("TARGET_PART_COUNT_INVALID")
                 .part(CONTENT_PART)
@@ -2451,7 +2479,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0048_0049_六個投影cause的公開碼訊息與envelope固定() {
+    fn six_projection_causes_have_fixed_public_code_message_and_envelope() {
         let cases = [
             (
                 "PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED",
@@ -2484,7 +2512,7 @@ mod tests {
             assert_eq!(
                 diagnose_package_error(&error).code,
                 ValidationCode::OdfPackageInvalid,
-                "舊臂若仍呼叫 diagnose_package_error，會復活的就是這則假診斷"
+                "if the old arm still called diagnose_package_error, this false diagnostic would come back"
             );
             let failure = core_failure(&error);
             assert_eq!(failure.code, "PROJECTION_SOURCE_UNSUPPORTED", "{cause}");
@@ -2497,7 +2525,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0048_帶定位cause以第一個冒號前的核心碼選訊息() {
+    fn located_cause_selects_message_by_core_code_before_first_colon() {
         let error = PackageError::new(
             odf_core::Diagnostic::error("PROJECTION_UNCLASSIFIED_STYLE_REFERENCE")
                 .detail("draw:rect@draw:style-name"),
@@ -2514,13 +2542,14 @@ mod tests {
         assert!(failure.diagnostics.is_empty());
     }
 
-    /// ADR-0051 §3.2：訊息表對收攏臂的**可達集合全函式**。
+    /// The message table is a **total function over the catch-all arm's reachable set**.
     ///
-    /// α 五碼含**零觀測**的 `REPAIR_STYLE_NAME_MISSING`（ADR-0048 §6.1 第 5 項
-    /// 先例：矩陣不可達者以直餵覆蓋）。同時釘住**訊息互異**——ADR-0051 §5.1
-    /// 第 6 項要求「同碼不同原因的訊息必須相異」。
+    /// The five group-one codes include `REPAIR_STYLE_NAME_MISSING`, which has **zero
+    /// observed occurrences** — an unreachable-by-matrix case covered by feeding it in
+    /// directly instead. This also pins down that **messages are pairwise distinct**:
+    /// two different causes sharing one code must not share a message.
     #[test]
-    fn adr0051_收攏臂的alpha五碼各有互異且零診斷的訊息() {
+    fn catch_all_arm_group_one_codes_have_distinct_messages_and_zero_diagnostics() {
         let cases = [
             (
                 "REPAIR_CONDITIONAL_STYLE_UNSUPPORTED",
@@ -2549,7 +2578,7 @@ mod tests {
             assert_eq!(
                 diagnose_package_error(&error).code,
                 ValidationCode::OdfPackageInvalid,
-                "舊臂若仍呼叫 diagnose_package_error，會復活的就是這則假診斷"
+                "if the old arm still called diagnose_package_error, this false diagnostic would come back"
             );
             let failure = repair_failure(&error);
             assert_eq!(failure.code, "REPAIR_PRECONDITION_UNSUPPORTED", "{code}");
@@ -2557,14 +2586,15 @@ mod tests {
             assert_eq!(failure.exit, 5, "{code}");
             assert_eq!(failure.category, ErrorCategory::Operation, "{code}");
             assert!(failure.diagnostics.is_empty(), "{code}");
-            assert!(seen.insert(failure.message), "訊息必須互異：{code}");
+            assert!(seen.insert(failure.message), "messages must be pairwise distinct: {code}");
         }
     }
 
-    /// ADR-0051 §3.2 的 β 巢狀表，含**帶動態定位**的 cause
-    /// （§3.7 第 2 項登錄的損失：`&'static str` 裝不下定位，只能靠核心碼選訊息）。
+    /// The nested table's causes carry a **dynamic locator**: a `&'static str` message
+    /// cannot hold that locator, so the message is selected by the core code alone
+    /// (the locator itself is a known, accepted loss here).
     #[test]
-    fn adr0051_beta六個巢狀投影碼各有訊息且以冒號前的碼選取() {
+    fn group_two_nested_projection_codes_each_have_a_message_selected_by_core_code() {
         let cases = [
             (
                 "PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED",
@@ -2606,17 +2636,18 @@ mod tests {
                 assert_eq!(failure.message, message, "{detail}");
                 assert!(failure.diagnostics.is_empty(), "{detail}");
             }
-            assert!(seen.insert(message), "訊息必須互異：{nested}");
+            assert!(seen.insert(message), "messages must be pairwise distinct: {nested}");
         }
     }
 
-    /// ADR-0051 §3.2：γ 七碼、**輸出側投影失敗**（§3.3）、test-build 的
-    /// sabotage 碼、以及任何未來新增的 `REPAIR_` 碼，一律落到為真的 fallback。
+    /// The seven group-three codes, the **output-side projection failure**, the
+    /// test-build-only sabotage code, and any future `REPAIR_` code all fall through to
+    /// a fallback message that must be true of every one of them.
     ///
-    /// 這一臂是 `starts_with("REPAIR_")` 的**開放前綴匹配**——fallback 為真
-    /// 是本 ADR 成立的必要條件，不是便利。
+    /// This arm is an **open prefix match** on `starts_with("REPAIR_")` — the fallback
+    /// being true is a necessary condition for that design to hold, not a convenience.
     #[test]
-    fn adr0051_gamma與輸出側投影失敗落到為真的fallback() {
+    fn group_three_and_output_side_projection_failure_fall_through_to_a_true_fallback() {
         const FALLBACK: &str = "The repair operation refused the source or its own output";
         let codes = [
             "REPAIR_POSTCONDITION_INPUT_MISSING",
@@ -2635,8 +2666,9 @@ mod tests {
             assert_eq!(failure.message, FALLBACK, "{code}");
             assert!(failure.diagnostics.is_empty(), "{code}");
         }
-        // ADR-0051 §3.3：輸出側**必須**落 fallback，不得沿用 β 的「來源含有…」句
-        // ——那會是一句關於來源的假話。本斷言即側別分離的釘樁。
+        // The output-side case **must** fall through to the fallback; it must not reuse
+        // the group-two "the source contains..." wording, which would be false of the
+        // output side. This assertion pins down that separation.
         let error = PackageError::new(
             odf_core::Diagnostic::error("REPAIR_POSTCONDITION_OUTPUT_PROJECTION_FAILED")
                 .detail("PROJECTION_UNCLASSIFIED_STYLE_REFERENCE"),
@@ -2646,11 +2678,11 @@ mod tests {
         assert!(failure.diagnostics.is_empty());
     }
 
-    /// ADR-0051 §3.2「防漂移」：β 的巢狀表與 `project` 面的
-    /// `projection_source_unsupported_message()`（ADR-0048 §4.1.1）**同批維護**。
-    /// 任一表漏一碼，本測試即失敗。
+    /// Anti-drift check: the group-two nested table and `project`'s own
+    /// `projection_source_unsupported_message()` must be **maintained together**. If
+    /// either table is missing a code, this test fails.
     #[test]
-    fn adr0051_兩張投影訊息表覆蓋同一組碼() {
+    fn both_projection_message_tables_cover_the_same_set_of_codes() {
         const PROJECTION_CODES: [&str; 6] = [
             "PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED",
             "PROJECTION_UNSUPPORTED_CELL_DEFAULT_STYLE",
@@ -2665,36 +2697,38 @@ mod tests {
             assert_ne!(
                 projection_source_unsupported_message(code),
                 project_fallback,
-                "`project` 面漏列：{code}"
+                "missing from the `project` table: {code}"
             );
             assert_ne!(
                 repair_source_projection_message(code),
                 repair_fallback,
-                "`repair` 面漏列：{code}"
+                "missing from the `repair` table: {code}"
             );
         }
     }
 
-    /// ADR-0051 §3.4：`REPAIR_METRIC_NOT_IMPROVED` 臂**不得附任何診斷**。
-    /// 收斂終止訊號非異常（ADR-0029 §2.3 `R-10`），沒有可為真的診斷。
+    /// The `REPAIR_METRIC_NOT_IMPROVED` arm **must not carry any diagnostic**. A
+    /// convergence termination signal is not an anomaly, so there is no diagnostic that
+    /// could be true here.
     #[test]
-    fn adr0051_metric未改善臂恆零診斷() {
+    fn metric_not_improved_arm_always_has_zero_diagnostics() {
         let failure = repair_failure(&PackageError::code("REPAIR_METRIC_NOT_IMPROVED"));
         assert_eq!(failure.code, "REPAIR_METRIC_NOT_IMPROVED");
         assert_eq!(failure.exit, 5);
         assert!(
             failure.diagnostics.is_empty(),
-            "終止訊號不是「有東西不合格」，附診斷即為假陳述"
+            "a termination signal is not \"something is nonconforming\"; attaching a \
+             diagnostic here would be a false statement"
         );
     }
 
-    /// ADR-0051 §3.1／§3.2：`repair` 收攏臂**不再附診斷**，
-    /// 「哪個構造」改由逐 cause 靜態 `error.message` 承載。
+    /// The `repair` catch-all arm **no longer carries a diagnostic**; "which construct"
+    /// is now carried by the per-cause static `error.message` instead.
     ///
-    /// 本測試取代 `adr0049_repair面的投影失敗仍保留repair外層cause()`——
-    /// 檔案目的（同一份 fixture、同一條路徑）保留，斷言改指向新的承載者。
+    /// This test replaces an earlier one that exercised the same fixture and the same
+    /// path, with its assertion redirected to the new carrier.
     #[test]
-    fn adr0051_repair面的投影失敗以逐cause訊息承載且零診斷() {
+    fn repair_projection_failure_is_carried_by_per_cause_message_with_zero_diagnostics() {
         let (root, source) =
             fixture_workspace("fixtures/p7/projection/P7-PROJ-UNCLASSIFIED-REF.odt");
         let request = repair_request(&sha256_hex(&source), "plan");
@@ -2709,26 +2743,27 @@ mod tests {
         assert_eq!(
             response["error"]["message"],
             "The source contains a style reference the repair cannot classify",
-            "逐 cause 訊息必須指出是哪一個構造"
+            "the per-cause message must name which construct is at fault"
         );
         assert_eq!(
             response["diagnostics"].as_array().unwrap().len(),
             0,
-            "ADR-0051 §3.1：本臂不得再附 `ODF_PACKAGE_INVALID` 假診斷"
+            "this arm must no longer attach a false `ODF_PACKAGE_INVALID` diagnostic"
         );
         assert_eq!(fs::read(root.join("source.odt")).unwrap(), source);
         assert!(!root.join("output/result.odt").exists());
         fs::remove_dir_all(root).unwrap();
     }
 
-    /// ADR-0050 §3.2：`repair` 的 document family 不符改用 `apply` 面早有的真碼，
-    /// 且**不附診斷**。
+    /// A document-family mismatch in `repair` reuses the code `apply` already has for
+    /// it, and carries **no** diagnostic.
     ///
-    /// 本測試同時是新臂的**排序漂移防護**：若該臂被移到 `REPAIR_*` 收攏臂之後，
-    /// 碼會退回 `REPAIR_PRECONDITION_UNSUPPORTED` 並附一則
-    /// `ODF_PACKAGE_INVALID`，本測試即失敗。
+    /// This test also guards against ordering drift for that arm: if it were moved after
+    /// the `REPAIR_*` catch-all arm, the code would fall back to
+    /// `REPAIR_PRECONDITION_UNSUPPORTED` with an `ODF_PACKAGE_INVALID` diagnostic
+    /// attached, and this test would fail.
     #[test]
-    fn adr0050_repair面的family不符用operation碼且零診斷() {
+    fn repair_family_mismatch_uses_the_operation_code_with_zero_diagnostics() {
         for fixture in [
             "fixtures/phase5/corpus/P5-ODS-MIN.ods",
             "fixtures/phase5/corpus/P5-ODP-MIN.odp",
@@ -2740,14 +2775,14 @@ mod tests {
                 let (root, source) = fixture_workspace(fixture);
                 let mut request = repair_request(&sha256_hex(&source), "plan");
                 request["operations"][0]["name"] = json!(operation);
-                // ADR-0033：delete 的 production 版本為 v2；
-                // ADR-0066：converge 為 v3。**版本寫死在此處會使本測試在下一次
-                // 升版時靜默改測 `PROTOCOL_INVALID_REQUEST`**（ADR-0066 落地時
-                // 實際發生過），故由 `active_repair_capabilities()` 取。
+                // The version is read from `active_repair_capabilities()` rather than
+                // hard-coded here — hard-coding it would make this test silently start
+                // exercising `PROTOCOL_INVALID_REQUEST` instead on the next version
+                // bump, which has happened for real before.
                 request["operations"][0]["operationVersion"] = active_repair_capabilities()
                     .into_iter()
                     .find(|entry| entry["name"] == operation)
-                    .expect("能力廣告必列出這兩個操作")["operationVersion"]
+                    .expect("the capability advertisement must list both operations")["operationVersion"]
                     .clone();
                 let (exit, stdout) = run_protocol(
                     &root,
@@ -2765,7 +2800,8 @@ mod tests {
                 assert_eq!(
                     response["diagnostics"].as_array().unwrap().len(),
                     0,
-                    "{label}：公開碼已把事實說完，不得再附診斷"
+                    "{label}: the public code already states the fact; no diagnostic \
+                     may be attached"
                 );
                 assert!(!root.join("output/result.odt").exists(), "{label}");
                 fs::remove_dir_all(root).unwrap();
@@ -2773,13 +2809,14 @@ mod tests {
         }
     }
 
-    /// ADR-0087：`repair` 的 capabilities 廣告與 registry `repairOperations` 中
-    /// `production: true` 之列**兩向一致**（名稱＋`operationVersion`）。
-    /// 少一個與多一個都要能失敗（同 ADR-0043 §8.6.1）。
-    /// 紅案：`ADR-0074` §2.5 之 v2 於 registry 標 production、protocol 接受，
-    /// 卻未被廣告——本測試落地前之樹即其紅案（`probes/2026-09-02a-t5-repair-capabilities-binding/`）。
+    /// `repair`'s capabilities advertisement agrees **both ways** (name plus
+    /// `operationVersion`) with every `production: true` row in the registry's
+    /// `repairOperations`. Both a missing row and an extra row must be able to fail this
+    /// test. It has a known red case: a version once marked production in the registry
+    /// and accepted by the protocol, but never advertised — the tree before this test
+    /// existed failed to catch that gap.
     #[test]
-    fn adr0087_repair_capabilities綁定registry的每個production修復操作() {
+    fn repair_capabilities_bind_every_production_repair_operation_in_registry() {
         let registry: Value = serde_json::from_slice(
             &fs::read(repository_root().join("schemas/operations/registry.json")).unwrap(),
         )
@@ -2809,20 +2846,24 @@ mod tests {
         advertised.sort();
         assert_eq!(
             advertised, expected,
-            "repair capabilities 與 registry 之 production 修復操作不一致：\
-             廣告 protocol 會拒絕的操作、或不廣告 protocol 會接受的操作，皆為不實陳述（ADR-0029 §2.6 `R-9`）"
+            "repair capabilities disagree with the registry's production repair \
+             operations: advertising an operation the protocol would reject, or not \
+             advertising one it would accept, are both false statements"
         );
     }
 
 
-    /// ADR-0089 落地批：`apply` 側六筆升版曾漏掉 `registered_operation()` 這一處
-    /// （request schema、`valid_operation_request()`、解析臂、capabilities 四處皆已升而
-    /// 該表仍為舊版 ⇒ 每一 production `apply` 請求回 `OPERATION_UNSUPPORTED`）。
-    /// 本測試把 `active_capabilities()`、`registered_operation()` 與 registry
-    /// `productionOperations` 之 `production: true` 列**兩向**釘住（名稱＋`operationVersion`），
-    /// 同 `adr0087_…` 對 `repair` 側之處置；並課每一筆的前一版必被拒。
+    /// A version bump to the six `apply`-side production operations once missed updating
+    /// `registered_operation()`: the request schema, `valid_operation_request()`, the
+    /// parse arm, and capabilities were all bumped while this table stayed on the old
+    /// version, so every production `apply` request came back `OPERATION_UNSUPPORTED`.
+    /// This test pins `active_capabilities()`, `registered_operation()`, and the
+    /// registry's `productionOperations` `production: true` rows together **both ways**
+    /// (name plus `operationVersion`), the same way the corresponding test above does
+    /// for the `repair` side, and additionally requires that each row's previous version
+    /// be rejected.
     #[test]
-    fn adr0089_apply_capabilities綁定registry的每個production操作() {
+    fn apply_capabilities_bind_every_production_operation_in_registry() {
         let registry: Value = serde_json::from_slice(
             &fs::read(repository_root().join("schemas/operations/registry.json")).unwrap(),
         )
@@ -2840,7 +2881,7 @@ mod tests {
             })
             .collect();
         expected.sort();
-        assert!(!expected.is_empty(), "掃描域為空即為無效檢查");
+        assert!(!expected.is_empty(), "an empty scan domain would make this check vacuous");
         let mut advertised: Vec<(String, u64)> = active_capabilities()
             .iter()
             .filter(|entry| entry["name"] != "experimental_replace_text")
@@ -2854,29 +2895,31 @@ mod tests {
         advertised.sort();
         assert_eq!(
             advertised, expected,
-            "apply capabilities 與 registry 之 production 操作不一致（ADR-0029 §2.6 `R-9` 同則）"
+            "apply capabilities disagree with the registry's production operations"
         );
         for (name, version) in &expected {
             assert!(
                 registered_operation(name, *version),
-                "registered_operation 必須接受 registry 宣告的 production 版本：{name} v{version}"
+                "registered_operation must accept the production version declared by \
+                 the registry: {name} v{version}"
             );
             assert!(
                 !registered_operation(name, version - 1),
-                "registered_operation 必須拒絕前一版：{name} v{}",
+                "registered_operation must reject the previous version: {name} v{}",
                 version - 1
             );
             assert!(
                 !registered_operation(name, version + 1),
-                "registered_operation 必須拒絕未註冊的下一版：{name} v{}",
+                "registered_operation must reject an unregistered next version: {name} v{}",
                 version + 1
             );
         }
     }
 
-    /// 工單 `T-0087-5`／`T-0087-1`（`reviews/LEDGER.md` 缺陷工單池）共用的 fixture：
-    /// 合規的 text 文件，兩個 part 齊全，投影閘門放行，四個 production 修復操作
-    /// 的 `plan` 皆走到 parser 之後（成功或 `REPAIR_METRIC_NOT_IMPROVED`）。
+    /// A fixture shared by several capability-binding tests below: a compliant text
+    /// document with both parts present, past the projection gate, where all four
+    /// production repair operations' `plan` reaches past the parser (either succeeding
+    /// or returning `REPAIR_METRIC_NOT_IMPROVED`).
     const T0087_CAPABILITY_FIXTURE: &str = "fixtures/p7/repair/P7-REPAIR-ORPHANS.odt";
 
     fn registry_json() -> Value {
@@ -2886,11 +2929,12 @@ mod tests {
         .unwrap()
     }
 
-    /// registry 某區段中 `production: true` 之列的 `(name, operationVersion)` 集合。
+    /// The `(name, operationVersion)` set of `production: true` rows in one registry
+    /// section.
     fn registry_production_pairs(registry: &Value, section: &str) -> BTreeSet<(String, u64)> {
         registry[section]
             .as_array()
-            .unwrap_or_else(|| panic!("registry 缺 `{section}` 區段"))
+            .unwrap_or_else(|| panic!("registry is missing the `{section}` section"))
             .iter()
             .filter(|entry| entry["production"].as_bool() == Some(true))
             .map(|entry| {
@@ -2902,12 +2946,12 @@ mod tests {
             .collect()
     }
 
-    /// 能力廣告陣列（回應 JSON 內的 `operations`／`repairOperations`）之
-    /// `(name, operationVersion)` 集合。
+    /// The `(name, operationVersion)` set from a capability advertisement array (the
+    /// response JSON's `operations`/`repairOperations`).
     fn advertised_pairs(entries: &Value, label: &str) -> BTreeSet<(String, u64)> {
         entries
             .as_array()
-            .unwrap_or_else(|| panic!("回應的 `result.capabilities.{label}` 不是陣列：{entries}"))
+            .unwrap_or_else(|| panic!("response's `result.capabilities.{label}` is not an array: {entries}"))
             .iter()
             .map(|entry| {
                 (
@@ -2918,8 +2962,9 @@ mod tests {
             .collect()
     }
 
-    /// 以真實 `inspect` 請求走 `run_protocol`（`protocol` 子命令的入口），
-    /// 回傳 `result.capabilities`——**呼叫端看到的那份**，不是組裝它的函式。
+    /// Runs a real `inspect` request through `run_protocol` (the entry point used by the
+    /// `protocol` subcommand) and returns `result.capabilities` — **the copy the caller
+    /// actually sees**, not the function that assembles it.
     fn inspect_capabilities_via_protocol(root: &PathBuf, source: &[u8]) -> Value {
         let request = simple_action_request("inspect", &sha256_hex(source));
         let (exit, stdout) = run_protocol(
@@ -2934,20 +2979,24 @@ mod tests {
         response["result"]["capabilities"].clone()
     }
 
-    /// 工單 `T-0087-5`：`adr0087_…`／`adr0089_…` 讀的是 `active_repair_capabilities()`／
-    /// `active_capabilities()` 這兩個**函式**，不是 `inspect` 回應。組裝回應處若改為
-    /// 字面 `[]`（或該函式改回空向量而回應組裝處另有來源），那兩個測試仍綠，
-    /// 而呼叫端看不到任何操作。本測試自**回應 JSON** 讀 `result.capabilities.repairOperations`
-    /// 與 `result.capabilities.operations`，與 registry `repairOperations`／`productionOperations`
-    /// 之 `production: true` 列**兩向**相等（名稱＋`operationVersion`）。
-    /// 少一個與多一個都要能失敗（同 ADR-0043 §8.6.1）。
+    /// The two capability-binding tests above read the two **functions**
+    /// `active_repair_capabilities()`/`active_capabilities()`, not the `inspect`
+    /// response. If the response-assembly code were changed to a literal `[]` (or the
+    /// function reverted to an empty vector while assembly took its input from
+    /// elsewhere), those two tests would stay green while the caller sees no operations
+    /// at all. This test instead reads `result.capabilities.repairOperations` and
+    /// `result.capabilities.operations` from the **response JSON** and checks them
+    /// **both ways** against the registry's `repairOperations`/`productionOperations`
+    /// `production: true` rows (name plus `operationVersion`). A missing row and an
+    /// extra row must both be able to fail this test.
     #[test]
-    fn t0087_5_inspect回應的能力廣告兩向綁定registry的production列() {
+    fn inspect_response_capability_advertisement_binds_registry_production_rows() {
         let registry = registry_json();
-        // `testOperations` 的名稱（`experimental_replace_text`）於 test build 會進
-        // `operations` 廣告（ADR-0029 §2.6.1 只把 repair 側的測試操作排除在外），
-        // 其 registry 列為 `production: false`，故自 apply 側的比較集合中剔除；
-        // repair 側**不**剔除——測試操作不得進 `repairOperations`，無論 build。
+        // A test-build-only name (`experimental_replace_text`) does appear in the
+        // `operations` advertisement in a test build, but its registry row is
+        // `production: false`, so it is excluded from the apply-side comparison set.
+        // It is **not** excluded on the repair side — test operations must never appear
+        // in `repairOperations`, regardless of build.
         let test_names: BTreeSet<String> = registry["testOperations"]
             .as_array()
             .unwrap()
@@ -2956,8 +3005,8 @@ mod tests {
             .collect();
         let expected_repair = registry_production_pairs(&registry, "repairOperations");
         let expected_apply = registry_production_pairs(&registry, "productionOperations");
-        assert!(!expected_repair.is_empty(), "掃描域為空即為無效檢查");
-        assert!(!expected_apply.is_empty(), "掃描域為空即為無效檢查");
+        assert!(!expected_repair.is_empty(), "an empty scan domain would make this check vacuous");
+        assert!(!expected_apply.is_empty(), "an empty scan domain would make this check vacuous");
 
         let (root, source) = fixture_workspace(T0087_CAPABILITY_FIXTURE);
         let capabilities = inspect_capabilities_via_protocol(&root, &source);
@@ -2970,17 +3019,19 @@ mod tests {
                 .collect();
         assert_eq!(
             advertised_repair, expected_repair,
-            "inspect 回應的 `repairOperations` 與 registry 之 production 修復操作不一致：\
-             廣告 protocol 會拒絕的操作、或不廣告 protocol 會接受的操作，皆為不實陳述（ADR-0029 §2.6 `R-9`）"
+            "the inspect response's `repairOperations` disagrees with the registry's \
+             production repair operations: advertising an operation the protocol would \
+             reject, or not advertising one it would accept, are both false statements"
         );
         assert_eq!(
             advertised_apply, expected_apply,
-            "inspect 回應的 `operations` 與 registry 之 production 操作不一致（ADR-0029 §2.6 `R-9` 同則）"
+            "the inspect response's `operations` disagrees with the registry's \
+             production operations"
         );
         fs::remove_dir_all(root).unwrap();
     }
 
-    /// schema 內單一屬性是否允許某字串值（`const` 或 `enum`）。
+    /// Whether a single schema property allows a given string value (`const` or `enum`).
     fn schema_property_allows(property: &Value, value: &str) -> bool {
         if let Some(constant) = property.get("const") {
             return constant == value;
@@ -2991,19 +3042,22 @@ mod tests {
         false
     }
 
-    /// 工單 `T-0087-1`：第五個 production 修復操作若有 registry 列、`valid_repair_operation_request`
-    /// 臂與廣告，卻沒有 `parse_repair_operation()` 臂，會被廣告而後每一筆請求都被拒。
-    /// 本測試對 `inspect` 回應廣告的**每一個** repair 對送最小 `plan` 請求
-    /// （`target` 依該對自己的 request schema 之 `required` 組成，值以 schema 的
-    /// `const`／`enum` 核對，不猜），課回應碼既非 `PROTOCOL_INVALID_REQUEST` 亦非
-    /// `OPERATION_UNSUPPORTED`——成功或 `REPAIR_METRIC_NOT_IMPROVED` 皆可，
-    /// 斷言的是 parser 受理每一個被廣告的對。
+    /// If a fifth production repair operation had a registry row, a
+    /// `valid_repair_operation_request` arm, and an advertisement, but no
+    /// `parse_repair_operation()` arm, it would be advertised and then every request for
+    /// it would be rejected. This test sends a minimal `plan` request for **every** repair
+    /// pair the `inspect` response advertises (`target` built from that pair's own
+    /// request schema `required` list, with values checked against the schema's
+    /// `const`/`enum` rather than guessed), and requires that the response code be
+    /// neither `PROTOCOL_INVALID_REQUEST` nor `OPERATION_UNSUPPORTED` — success or
+    /// `REPAIR_METRIC_NOT_IMPROVED` are both fine. What it asserts is that the parser
+    /// accepts every advertised pair.
     #[test]
-    fn t0087_1_inspect廣告的每個repair對都被plan請求受理() {
+    fn every_advertised_repair_pair_is_accepted_by_a_plan_request() {
         let (root, source) = fixture_workspace(T0087_CAPABILITY_FIXTURE);
         let capabilities = inspect_capabilities_via_protocol(&root, &source);
         let advertised = advertised_pairs(&capabilities["repairOperations"], "repairOperations");
-        assert!(!advertised.is_empty(), "掃描域為空即為無效檢查");
+        assert!(!advertised.is_empty(), "an empty scan domain would make this check vacuous");
         let source_sha256 = sha256_hex(&source);
         for (name, version) in &advertised {
             let label = format!("{name} v{version}");
@@ -3012,14 +3066,14 @@ mod tests {
                 .join(format!("{name}-v{version}.schema.json"));
             let schema: Value = serde_json::from_slice(
                 &fs::read(&schema_path)
-                    .unwrap_or_else(|error| panic!("{label}：被廣告的對必有 request schema（{error}）")),
+                    .unwrap_or_else(|error| panic!("{label}: an advertised pair must have a request schema ({error})")),
             )
             .unwrap();
             let target_schema = &schema["properties"]["target"];
             let mut target = serde_json::Map::new();
             for key in target_schema["required"]
                 .as_array()
-                .unwrap_or_else(|| panic!("{label}：schema 的 `target` 缺 `required`"))
+                .unwrap_or_else(|| panic!("{label}: schema's `target` is missing `required`"))
             {
                 let key = key.as_str().unwrap();
                 let value = match key {
@@ -3027,12 +3081,14 @@ mod tests {
                     "scope" => "document",
                     "styleFamily" => "paragraph",
                     other => panic!(
-                        "{label}：schema 的 `target` 要求本測試不認得的欄位 `{other}`，請擴充本測試"
+                        "{label}: schema's `target` requires a field this test does not \
+                         recognize (`{other}`); extend this test"
                     ),
                 };
                 assert!(
                     schema_property_allows(&target_schema["properties"][key], value),
-                    "{label}：schema 不允許 `target.{key}` 為 {value:?}，本測試的最小請求需更新"
+                    "{label}: schema does not allow `target.{key}` to be {value:?}; this \
+                     test's minimal request needs updating"
                 );
                 target.insert(key.to_string(), json!(value));
             }
@@ -3067,33 +3123,33 @@ mod tests {
                     code,
                     Some("PROTOCOL_INVALID_REQUEST" | "OPERATION_UNSUPPORTED")
                 ),
-                "{label}：被廣告卻不被受理即為不實陳述（ADR-0029 §2.6 `R-9`）；exit {exit}，回應：{}",
+                "{label}: advertised but not accepted is a false statement; exit {exit}, response: {}",
                 String::from_utf8_lossy(&stdout)
             );
             assert!(
                 !root.join("output/result.odt").exists(),
-                "{label}：plan 不得寫出 output"
+                "{label}: plan must not write an output"
             );
         }
         fs::remove_dir_all(root).unwrap();
     }
 
-    /// ADR-0045 §8.1 第 2 項的漂移防護：`apply_required_parts()` 以**操作名**
-    /// 決定要哪些 part，而該清單與 registry 之間沒有任何機制相連
-    /// ——registry 的 `part` 欄位無任何程式碼讀取（Rust 與 Python Host 皆不讀）。
+    /// Guards against drift: `apply_required_parts()` decides which parts are needed
+    /// **by operation name**, and nothing mechanically links that list to the registry —
+    /// no code (Rust or the Python Host) reads the registry's `part` field.
     ///
-    /// **本註解原本寫「registry 的 `part` 已與實際讀取行為分歧」，那個框架是錯的。**
-    /// `part` 的語意是**可能改寫的 part 集合之上界**（`spec/08` §2.0.1），
-    /// 不是讀取需求；讀取集合恆為其超集，兩者不同不構成分歧。
-    /// 三個樣式操作各自只改寫其宣告的 part，卻都讀取兩個——
-    /// 那是**設計**，不是漂移。真正缺的一直是那個語意的明文，現已登錄。
-    /// 讀寫需求本身的登錄面在 `spec/07` §8.1。
+    /// The registry's `part` field means the **upper bound on the set of parts an
+    /// operation may rewrite**, not a read requirement; the set of parts actually read is
+    /// always a superset of it, and the two differing is not drift. Each of the three
+    /// style operations rewrites only the part it declares, yet all three read both parts
+    /// — that is by design, not drift.
     ///
-    /// 故此處釘住 production 操作名的**完整集合**：新增操作時本測試必失敗，
-    /// 迫使新增者為它的必要 part 做一次明示決定。
-    /// 少一個名字與多一個名字**都要能失敗**（同 ADR-0043 §8.6.1）。
+    /// So this test pins down the **complete set** of production operation names: adding
+    /// an operation makes this test fail, forcing whoever adds it to make an explicit
+    /// decision about its required parts. Both a missing name and an extra name must be
+    /// able to fail this test.
     #[test]
-    fn adr0045_apply必要part分類涵蓋registry的每個production操作() {
+    fn apply_required_part_classification_covers_every_production_operation() {
         let registry: Value = serde_json::from_slice(
             &fs::read(repository_root().join("schemas/operations/registry.json")).unwrap(),
         )
@@ -3118,11 +3174,12 @@ mod tests {
         expected.sort();
         assert_eq!(
             names, expected,
-            "production 操作集合改變了：請為新操作決定 apply_required_parts() 的分類"
+            "the production operation set changed: decide apply_required_parts()'s \
+             classification for the new operation"
         );
 
-        // 需要 styles.xml 者恰為三個樣式操作（它們走 mutate_style_operation，
-        // 該路徑無條件讀取兩個 part）。
+        // Exactly the three style operations need styles.xml (they go through
+        // mutate_style_operation, which unconditionally reads both parts).
         let styles_required: Vec<&str> = expected
             .iter()
             .copied()
@@ -3137,19 +3194,20 @@ mod tests {
             ]
         );
 
-        // `spec/08` §2.0.1 ＋ `spec/07` §8.1 的繫結：engine 的必要 part
-        // **恆為 registry `part` 宣告集合的超集**。
+        // The engine's required-parts set is **always a superset of the registry's
+        // declared `part` set**.
         //
-        // 這條把「registry 的宣告」與「工具實際會據以拒絕的集合」接起來——
-        // 在此之前兩者之間沒有任何機制相連，而 ADR-0045 之後 registry 的宣告
-        // 已可被呼叫端誤讀成「這個操作只需要這些 part」。
-        // **方向是單向的**：讀取需求可以多於改寫宣告，反過來不行
-        // ——一個操作若會改寫某個 part 卻不要求它存在，那是真的錯。
+        // This connects "what the registry declares" to "the set the tool actually
+        // rejects on" — nothing else links them, and a caller could otherwise
+        // misread the registry's declaration as "this operation needs only these
+        // parts". **The direction is one-way**: the read requirement may exceed the
+        // rewrite declaration, but not the reverse — an operation that can rewrite a
+        // part without requiring it to exist is a real bug.
         for entry in registry["productionOperations"].as_array().unwrap() {
             let name = entry["name"].as_str().unwrap();
             let declared: BTreeSet<&str> = entry["part"]
                 .as_str()
-                .expect("production 操作必須宣告 part")
+                .expect("a production operation must declare part")
                 .split('|')
                 .map(str::trim)
                 .collect();
@@ -3159,14 +3217,15 @@ mod tests {
             }
             assert!(
                 declared.is_subset(&required),
-                "{name} 宣告改寫 {declared:?}，但 engine 只要求 {required:?} 存在\
-                 ——會改寫卻不要求存在的 part 是缺陷（spec/07 §8.1）"
+                "{name} declares it rewrites {declared:?}, but the engine only requires \
+                 {required:?} to exist — rewriting a part without requiring its \
+                 existence is a defect"
             );
         }
     }
 
     #[test]
-    fn adr0045_兩個part皆缺時保留真invalid行為() {
+    fn both_parts_absent_keeps_true_invalid_behaviour() {
         let fixture = "fixtures/p7/extended/P7-EXT-BOTH-PARTS-ABSENT.odt";
         for action in ["inspect", "project"] {
             let (root, source) = fixture_workspace(fixture);
@@ -3237,7 +3296,7 @@ mod tests {
     }
 
     #[test]
-    fn protocol_production三族皆由plan到commit且只另存() {
+    fn protocol_production_families_go_from_plan_to_commit_and_write_only_to_output() {
         let definitions = [
             (
                 "P5-ODT-MIN.odt",
@@ -3340,9 +3399,11 @@ mod tests {
     }
 
     #[test]
-    fn adr0044_缺part的apply維持fail_closed具體錯誤碼() {
-        // ADR-0044 §7.3：公開碼的轉譯發生在 protocol operation 邊界，故測試
-        // 放在此層；ADR-0045 只翻誠實拒絕碼與 diagnostic，fail-closed 斷言不變。
+    fn apply_missing_part_stays_fail_closed_with_a_specific_error_code() {
+        // Translation from the underlying error into a public code happens at the
+        // protocol/operation boundary, so this test lives at that layer; only the
+        // honest rejection code and diagnostic changed since, the fail-closed assertion
+        // itself is unchanged.
         let root = std::env::temp_dir().join(format!(
             "odf-rs-adr0044-apply-{}-{}",
             std::process::id(),
@@ -3420,7 +3481,7 @@ mod tests {
 
     #[cfg(feature = "protocol-test-operation")]
     #[test]
-    fn protocol_apply_plan十次一致且commit才發布() {
+    fn protocol_apply_plan_is_stable_across_ten_calls_and_only_commit_publishes() {
         let root = apply_workspace();
         let source = fs::read(root.join("P2-ODT.odt")).unwrap();
         let source_hash = sha256_hex(&source);
@@ -3451,7 +3512,7 @@ mod tests {
 
     #[cfg(feature = "protocol-test-operation")]
     #[test]
-    fn protocol_apply第二筆失敗時第一筆零發布() {
+    fn protocol_apply_second_operation_failure_publishes_neither() {
         let root = apply_workspace();
         let source = fs::read(root.join("P2-ODT.odt")).unwrap();
         let source_hash = sha256_hex(&source);
@@ -3475,7 +3536,7 @@ mod tests {
 
     #[cfg(feature = "protocol-test-operation")]
     #[test]
-    fn protocol_error_受控fault只輸出固定公開envelope() {
+    fn protocol_error_controlled_fault_emits_only_the_fixed_public_envelope() {
         let request = request("inspect", &"0".repeat(64));
         let cases = [
             ("response-limit", 4, "RESOURCE_RESPONSE_LIMIT"),
@@ -3496,7 +3557,7 @@ mod tests {
         }
     }
 
-    // ---- ADR-0025：投影分頁 ----
+    // ---- projection pagination ----
 
     fn projection_node(address: &str, properties: usize) -> odf_core::ProjectionNode {
         odf_core::ProjectionNode {
@@ -3524,9 +3585,9 @@ mod tests {
             .collect()
     }
 
-    /// ADR-0025 §3 `H3`：串接所有窗格等於未分頁的完整投影。
+    /// Concatenating every window must equal the full, unpaginated projection.
     #[test]
-    fn adr0025_串接窗格等於完整投影() {
+    fn concatenated_windows_equal_the_full_projection() {
         let nodes = all_nodes(40, 3);
         for budget in [600usize, 1500, 4000, 20000] {
             let mut collected = Vec::new();
@@ -3541,20 +3602,20 @@ mod tests {
                     Some(next) => offset = next,
                     None => break,
                 }
-                assert!(windows < 200, "budget={budget} 未收斂");
+                assert!(windows < 200, "budget={budget} did not converge");
             }
             let full = serde_json::to_value(&nodes).unwrap();
             assert_eq!(
                 serde_json::Value::Array(collected),
                 full,
-                "budget={budget} 串接結果與完整投影不等"
+                "budget={budget}: concatenated result does not equal the full projection"
             );
         }
     }
 
-    /// ADR-0025 §3 `H4`：同輸入同 offset 為決定性。
+    /// The same input and offset are deterministic.
     #[test]
-    fn adr0025_同offset產生相同窗格() {
+    fn the_same_offset_produces_the_same_window() {
         let nodes = all_nodes(30, 4);
         for offset in [0usize, 5, 17] {
             let first = projection_window(&nodes, offset, 2000).unwrap();
@@ -3564,14 +3625,14 @@ mod tests {
     }
 
     #[test]
-    fn adr0025_單一節點超過預算即fail_closed() {
+    fn a_single_node_over_budget_fails_closed() {
         let nodes = all_nodes(3, 200);
         let error = projection_window(&nodes, 0, 128).unwrap_err();
         assert_eq!(error.code, "PROJECTION_NODE_EXCEEDS_WINDOW_BUDGET");
     }
 
     #[test]
-    fn adr0025_窗格塞得下時不分頁() {
+    fn no_pagination_when_the_window_fits_everything() {
         let nodes = all_nodes(10, 2);
         let (window, _, next) = projection_window(&nodes, 0, 1024 * 1024).unwrap();
         assert_eq!(window.len(), 10);
@@ -3579,36 +3640,39 @@ mod tests {
     }
 
     #[test]
-    fn adr0025_offset超過總數回傳空窗格() {
+    fn an_offset_past_the_total_returns_an_empty_window() {
         let nodes = all_nodes(5, 2);
         let (window, _, next) = projection_window(&nodes, 99, 1024 * 1024).unwrap();
         assert!(window.is_empty());
         assert_eq!(next, None);
     }
 
-    /// ADR-0055 §5.2 `T1`／`T2b`：`repair_failure()` 的資源／控制臂。
+    /// `repair_failure()`'s resource/control arms.
     ///
-    /// **`T1`（`CANCELLED`）在協定面無法端到端**：`cancellation_handle()` 在
-    /// repo 內只有測試呼叫者，且引擎內的 `ResourceLimits::default()` 是硬編碼、
-    /// 無注入點（ADR-0055 §2.3）。故本鍵是**直餵**——它證明「若該狀態發生則
-    /// 分派正確」，**不證明該狀態會發生**。ADR-0055 §6 第 4 項登錄了
-    /// 「接上取消來源 vs 註記為 library-only」這個未決問題。
+    /// **The `CANCELLED` case cannot be reached end to end through the protocol**:
+    /// `cancellation_handle()` is only ever called by tests in this repo, and the
+    /// engine's `ResourceLimits::default()` is hard-coded with no injection point. So
+    /// this case is fed directly — it proves "dispatch is correct if this state occurs",
+    /// **not that the state occurs**. Whether to wire up a real cancellation source, or
+    /// document this as library-only, is an open question.
     ///
-    /// `T2b` 釘的是 §3.5.1 補申報的行為變更：**操作階段**的 `CANCELLED`／
-    /// `DEADLINE_EXCEEDED` 現行走 `_` 臂並補一則為真的資源診斷，本 ADR 後歸零，
-    /// 與 `validate`／`apply`／`project` 三面拉平。
+    /// The other half of this test pins down a behaviour change: resource failures
+    /// during the **operation phase** (`CANCELLED`/`DEADLINE_EXCEEDED`) used to go
+    /// through the `_` arm and get a true resource diagnostic added; that diagnostic
+    /// count is now zero, matching `validate`/`apply`/`project`.
     #[test]
-    fn adr0055_repair面的資源與控制類回真碼且形狀與其他面一致() {
+    fn repair_resource_and_control_arms_return_true_codes_matching_other_actions() {
         let cancelled = repair_failure(&PackageError::code("CANCELLED"));
         assert_eq!(cancelled.code, ProtocolCode::ResourceCancelled.as_str());
         assert_eq!(cancelled.category, ErrorCategory::Resource);
         assert!(
             cancelled.retryable,
-            "spec/07 §5.1 登錄的唯一 retryable: true——重試正是唯一有意義的動作"
+            "this is the only code registered as retryable: true — retrying is the \
+             only action that makes sense for it"
         );
         assert!(
             cancelled.diagnostics.is_empty(),
-            "ADR-0055 §3.5.1：與其他三面拉平，不附診斷"
+            "matches the other three actions: no diagnostic is attached"
         );
 
         let deadline = repair_failure(&PackageError::code("DEADLINE_EXCEEDED"));
@@ -3624,24 +3688,27 @@ mod tests {
             assert_eq!(
                 failure.code,
                 ProtocolCode::ResourceValidationLimit.as_str(),
-                "{code} 的真碼"
+                "the true code for {code}"
             );
             assert_eq!(
                 failure.diagnostics.len(),
                 1,
-                "ADR-0027：具體邊界經 cause 帶出，limit 群必須附診斷"
+                "the concrete boundary is carried via cause, so the limit group must \
+                 attach a diagnostic"
             );
             assert_eq!(failure.diagnostics[0].cause.as_deref(), Some(code));
         }
     }
 
-    /// **ADR-0076 `A2` 的紅路徑**：以前綴為條件的收攏臂會吸收同前綴的新碼。
+    /// A regression case for a real incident: a prefix-conditioned catch-all arm
+    /// absorbs any new code sharing that prefix.
     ///
-    /// 這條測試存在的理由是一次實測：起草方註冊了新碼卻沒加臂，
-    /// 而收攏臂 `code.starts_with("REPAIR_")` **靜默吃掉它**。
-    /// 註冊一個公開碼而不在此加臂，等於沒註冊。
+    /// This test exists because that happened for real: a new public code was
+    /// registered without adding a matching arm here, and the catch-all arm's condition
+    /// `code.starts_with("REPAIR_")` **silently swallowed it**. Registering a public code
+    /// without adding an arm for it here is the same as not registering it.
     #[test]
-    fn adr0076_具名編碼碼不得被前綴收攏臂吸收() {
+    fn a_named_code_is_not_absorbed_by_the_prefix_catch_all_arm() {
         let failure = repair_failure(&PackageError::new(
             odf_core::Diagnostic::error("REPAIR_XML_PART_UNREADABLE")
                 .detail("UTF-16LE (BOM)"),
@@ -3649,19 +3716,23 @@ mod tests {
         assert_eq!(
             failure.code,
             ProtocolCode::RepairXmlPartUnreadable.as_str(),
-            "新碼被 `REPAIR_` 收攏臂吸收了——註冊而不加臂等於沒註冊"
+            "the new code was absorbed by the `REPAIR_` catch-all arm — registering a \
+             code without adding an arm is the same as not registering it"
         );
-        // 反向控制：其餘 `REPAIR_*` 仍走收攏臂。
+        // Control case in the other direction: every other `REPAIR_*` code still goes
+        // through the catch-all arm.
         let other = repair_failure(&PackageError::code("REPAIR_CONDITIONAL_STYLE_UNSUPPORTED"));
         assert_eq!(other.code, ProtocolCode::RepairPreconditionUnsupported.as_str());
     }
 
-    /// 同一個 `match` 的**排序防護**：`REPAIR_` 收攏臂在資源臂之前，
-    /// 而 XML **格式**群仍須落到 `_` 臂的 `SOURCE_DOCUMENT_INVALID`。
+    /// **Ordering guard** within one `match`: the `REPAIR_` catch-all arm comes before
+    /// the resource arm, while the XML **format** group must still fall through to the
+    /// `_` arm's `SOURCE_DOCUMENT_INVALID`.
     ///
-    /// 若資源臂被誤放到收攏臂之前，或謂詞誤收了格式群，本測試即失敗。
+    /// If the resource arm were accidentally placed before the catch-all arm, or the
+    /// catch-all's predicate accidentally caught the format group, this test fails.
     #[test]
-    fn adr0055_repair面的收攏臂與格式群不受資源臂影響() {
+    fn repair_catch_all_arm_and_format_group_are_unaffected_by_the_resource_arm() {
         let repair = repair_failure(&PackageError::code("REPAIR_CONDITIONAL_STYLE_UNSUPPORTED"));
         assert_eq!(
             repair.code,
@@ -3673,22 +3744,24 @@ mod tests {
         assert_eq!(
             malformed.diagnostics.len(),
             1,
-            "`_` 臂的補診斷行為不得被本 ADR 動到"
+            "the `_` arm's diagnostic-attaching behaviour must be untouched"
         );
     }
 
-    /// ADR-0055 §5.2 `T4`／`T6`：`validate` 的 `resourceLimit` 臂逐 cause 分派。
+    /// `validate`'s `resourceLimit` arm dispatches per cause rather than always
+    /// reporting deadline.
     ///
-    /// `T6` 是**回歸鍵**——`DEADLINE_EXCEEDED` 這一格現行就是對的，不得改壞。
-    /// `T4`（`CANCELLED`）在協定面無產生者，故為直餵。
-    /// limit 群另有自然 fixture 的端到端鍵，見
-    /// `tests/host/test_resource_control_passthrough.py`。
+    /// The `DEADLINE_EXCEEDED` case is a **regression guard**: that cell is already
+    /// correct today and must not be broken. The `CANCELLED` case has no producer on the
+    /// protocol side, so it is fed directly. The limit group also has an end-to-end
+    /// guard against a natural fixture; see
+    /// `tests/host/test_resource_control_passthrough.py`.
     #[test]
-    fn adr0055_validate的資源臂逐cause分派而非一律deadline() {
+    fn validate_resource_arm_dispatches_per_cause_rather_than_always_deadline() {
         assert_eq!(
             validation_resource_code(Some("DEADLINE_EXCEEDED")).0,
             ProtocolCode::ResourceDeadlineExceeded,
-            "T6 回歸鍵：這一格本來就是對的"
+            "regression guard: this cell was already correct"
         );
         assert_eq!(
             validation_resource_code(Some("CANCELLED")).0,
@@ -3698,16 +3771,16 @@ mod tests {
             "LIMIT_ENTRY_COUNT_EXCEEDED",
             "LIMIT_COMPRESSION_RATIO_EXCEEDED",
             "XML_LIMIT_DEPTH",
-            // ADR-0035 §2.5.1 的文法：核心碼、單一 `:`、再接定位。
+            // Grammar: core code, a single `:`, then a locator.
             "XML_LIMIT_DEPTH:styles.xml",
         ] {
             assert_eq!(
                 validation_resource_code(Some(cause)).0,
                 ProtocolCode::ResourceValidationLimit,
-                "{cause} 不是 deadline"
+                "{cause} is not a deadline"
             );
         }
-        // fallback：缺 cause 或無法分類，一律通用式（ADR-0055 §3.3）。
+        // Fallback: a missing or unclassifiable cause always gets the generic code.
         for cause in [None, Some("SOMETHING_NEW"), Some("")] {
             assert_eq!(
                 validation_resource_code(cause).0,
@@ -3716,12 +3789,14 @@ mod tests {
         }
     }
 
-    /// `T-0088-5`：`verified_renamed_projection` 的述詞——長度、順序、三欄逐項——
-    /// 與「驗過即以同一值傳回」。回應側的紅案（隔離 fixture 上的 M1）住在
-    /// `tests/host/test_repair_rename_pairs.py::IsolatingRenamePairsTests`；本測試釘的是
-    /// 搬到最終回應值上的那個述詞本身，不得被弱化成只比長度或只比集合。
+    /// `verified_renamed_projection`'s predicate — length, order, and all three fields
+    /// item by item — together with "verified means returned unchanged". A regression
+    /// case for the response side lives in
+    /// `tests/host/test_repair_rename_pairs.py::IsolatingRenamePairsTests`; this test
+    /// pins down the predicate itself once it has moved onto the final response value,
+    /// so it cannot be weakened into comparing only lengths or only sets.
     #[test]
-    fn t0088_5_verified_renamed_projection逐項驗最終回應值並原值傳回() {
+    fn verified_renamed_projection_checks_every_field_and_returns_the_original_value() {
         let renamed = vec![
             RenamedStyle {
                 site: "styles.xml|{urn:oasis:names:tc:opendocument:xmlns:style:1.0}style|paragraph|10".to_owned(),
@@ -3745,11 +3820,12 @@ mod tests {
         assert_eq!(
             verified_renamed_projection(faithful.clone(), &renamed).unwrap(),
             faithful,
-            "驗過的值須原樣傳回——回傳值即回應"
+            "the verified value must be returned unchanged — the return value is the \
+             response"
         );
 
-        // 丟一對（M1 的形狀）、重排、改任一欄、整個欄位缺席：每一種都以
-        // TOOL_INTERNAL_FAILURE 拒。
+        // Each of these must be rejected with TOOL_INTERNAL_FAILURE: dropping one pair,
+        // reordering, changing any single field, and the field being absent entirely.
         let mut dropped = faithful.clone();
         dropped["operations"][0]["renamed"]
             .as_array_mut()
@@ -3780,7 +3856,7 @@ mod tests {
 
     /// ADR-0090 prototype: the live `inspect` capabilities advertise exactly `OdfVersion::ALL`.
     #[test]
-    #[allow(non_snake_case)] // 判準 4 之測試名由 ADR-0090 §4.4 以 grep 錨點指認
+    #[allow(non_snake_case)] // pinned by an external grep anchor; not renamed
     fn adr0090_inspect廣告的odfVersions等於ALL() {
         let (root, source) = fixture_workspace("fixtures/corpus/CORPUS-ODT-MIN.odt");
         let request = simple_action_request("inspect", &sha256_hex(&source));
@@ -3796,7 +3872,7 @@ mod tests {
     /// T-0090-2: the fourth hand-written acceptance point (`parse_odf_version`) accepts exactly
     /// `OdfVersion::ALL`; a member it does not map hits its `unreachable!` and aborts.
     #[test]
-    #[allow(non_snake_case)] // 判準 4 之測試名由 ADR-0090 §4.4 以 grep 錨點指認
+    #[allow(non_snake_case)] // pinned by an external grep anchor; not renamed
     fn adr0090_engine_parse_odf_version受理集合等於ALL() {
         for v in odf_core::ValidationOdfVersion::ALL {
             assert_eq!(parse_odf_version(Some(v.as_str())), Some(*v), "{}", v.as_str());

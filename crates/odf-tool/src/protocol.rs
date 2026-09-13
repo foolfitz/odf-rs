@@ -14,19 +14,22 @@ pub use engine::run_protocol_test_fault;
 
 pub const PROTOCOL_VERSION: u64 = 1;
 
-/// ADR-0069 `K-6`：三個唯讀 kind 各自的**讀取契約版本**，起值皆 1。
+/// The read contract version for each of the three read-only kinds; all start at 1.
 ///
-/// 這是 ADR-0067 §2.4 意義下的三條**具名管道**（該節明文「這不是完整枚舉」）。
-/// 三個值在 response schema 內以 `const` 承載，故升版必然是 schema bytes 變更
-/// ⇒ protocol bundle 雜湊轉動 ⇒ `tests/protocol/contract.json` 與
-/// `schemas/protocol/v1/surface-classification.json` 的戳記強制刷新。
-/// 升版規則見 `K-7`：存在**任一** (來源文件, request) 使該 kind 的邊界可觀測
-/// 映射前後不同即升版；存疑即升版。
+/// These are three named channels. Each value is carried as a `const` inside the
+/// response schema, so bumping one is necessarily a schema byte change, which rotates
+/// the protocol bundle hash and forces the pinned stamps in
+/// `tests/protocol/contract.json` and `schemas/protocol/v1/surface-classification.json`
+/// to be refreshed. Bump the version whenever there exists any (source document,
+/// request) pair for which the kind's observable boundary mapping differs before and
+/// after a change; bump on any doubt.
 ///
-/// ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類輸入對三個唯讀 kind
-/// 由 `SOURCE_DOCUMENT_INVALID` 翻為成功結局，且 `validate` 的診斷行為（§2.3）與
-/// `resolvedOdfVersion` 值域改變；該 ADR 不主張差集刻畫 ⇒ 依 `K-7` 存疑即升版
-/// ⇒ 三條讀取契約各加一（1 → 2）。
+/// Version routing was changed to follow odfvalidator, which turns a class of inputs
+/// that used to resolve to `SOURCE_DOCUMENT_INVALID` for all three read-only kinds into
+/// a success outcome, and also changes `validate`'s diagnostic behaviour and the
+/// `resolvedOdfVersion` value space. Since that change does not admit a clean
+/// difference-set description, all three read contract versions were bumped out of
+/// caution (1 → 2).
 pub const READ_CONTRACT_INSPECT: u64 = 2;
 pub const READ_CONTRACT_PROJECT: u64 = 3;
 pub const READ_CONTRACT_VALIDATE: u64 = 2;
@@ -41,17 +44,17 @@ const SCHEMA_LOCK_PATH: &str = "schemas/schema-lock.json";
 const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 2] = [
     (
         "delete_unused_automatic_styles",
-        // ADR-0075：family 判準收縮 ⇒ v3 → v4。**這張表是升版的十處之一**
-        // （ADR-0089 落地實得十處，非先前註記的七處）：registry、逐操作 schema 檔、
-        // request schema 的 `const`、`build.rs`、`RepairOperation::version()`／
-        // odf-core 版本常數、本檔兩張表與 `valid_*_operation_request()`、
-        // `engine.rs` 的 capabilities／parse arm／`registered_operation()`、
-        // `odf_rs_lab/protocol.py` 的 `PRODUCTION_OPERATION_ASSETS`、README。
-        // ADR-0090 落地另量得：讀取契約或 response schema 的 `const` 一動，
-        // `schemas/protocol/v1/surface-classification.json` 的逐列約束指紋隨之移動
-        // （`adr0067_每列的約束指紋與walker重算相符` 會印出重算值，據以轉錄）。
-        // ADR-0089 §2.3：header 分類放寬 ⇒ v6 → v7。
-        // ADR-0090 §2.5：版本路由改依 odfvalidator（R-1／R-2）⇒ 接受面擴張 ⇒ v7 → v8。
+        // Bumping this schema version touches roughly ten places: the registry, the
+        // per-operation schema file, the `const` in the request schema, `build.rs`,
+        // `RepairOperation::version()`, the odf-core version constant, the two tables in
+        // this file plus `valid_*_operation_request()`, the capabilities/parse
+        // arm/`registered_operation()` in `engine.rs`, `PRODUCTION_OPERATION_ASSETS` in
+        // `odf_rs_lab/protocol.py`, and the README.
+        //
+        // A bump to a read contract or to a response-schema `const` also shifts the
+        // per-row constraint fingerprints in
+        // `schemas/protocol/v1/surface-classification.json`; the corresponding test in
+        // `surface.rs` prints the recomputed values so they can be transcribed.
         "schemas/operations/delete_unused_automatic_styles-v9.schema.json",
         env!("ODF_RS_DELETE_UNUSED_AUTOMATIC_STYLES_SCHEMA_SHA256"),
         9,
@@ -64,13 +67,15 @@ const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 2] = [
     ),
 ];
 
-/// ADR-0089 §2.3：六個 `apply` 側 production 操作因 header 分類放寬
-/// （`DEFLATE_LEVEL_HINT_NORMALIZATION`）各加一；舊版移入 registry 的
-/// `supersededOperations`，protocol 一律拒絕。
+/// The six `apply`-side production operations were each bumped once when header
+/// classification was relaxed (`DEFLATE_LEVEL_HINT_NORMALIZATION`); their previous
+/// versions moved into the registry's `supersededOperations`, which the protocol always
+/// rejects.
 ///
-/// ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被
-/// `SOURCE_DOCUMENT_INVALID` 拒絕的來源轉為受理 ⇒ 接受面擴張 ⇒ 六個再各加一；
-/// 舊版同樣移入 `supersededOperations`。
+/// They were each bumped again when version routing was changed to follow odfvalidator,
+/// which turns a class of sources that used to be rejected as `SOURCE_DOCUMENT_INVALID`
+/// into accepted input; the previous versions again moved into
+/// `supersededOperations`.
 const OPERATION_SCHEMAS: [(&str, &str, &str, u64); 6] = [
     (
         "set_style_properties",
@@ -114,11 +119,12 @@ const OPERATION_SCHEMAS: [(&str, &str, &str, u64); 6] = [
 #[serde(tag = "action", rename_all = "lowercase")]
 pub enum ProtocolRequest {
     Inspect(InspectRequest),
-    /// ADR-0023：唯讀 computed-style 投影。
+    /// Read-only computed-style projection.
     Project(ProjectRequest),
     Validate(ValidateRequest),
     Apply(ApplyRequest),
-    /// ADR-0029：修復。前置不含 schema 合規；gate 為 G-1＋G-2。
+    /// Repair. Preconditions do not include schema compliance; gated on preservation and
+    /// metric-improvement checks instead.
     Repair(RepairRequest),
 }
 
@@ -182,7 +188,7 @@ pub struct InspectRequest {
 #[serde(deny_unknown_fields)]
 pub struct InspectOptions {}
 
-/// ADR-0023：`project` 請求。唯讀，無選項。
+/// A `project` request. Read-only, no options besides pagination.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectRequest {
@@ -193,7 +199,8 @@ pub struct ProjectRequest {
     pub options: ProjectOptions,
 }
 
-/// ADR-0025：`offset` 為窗格起點；窗格大小由工具依 byte 預算決定。
+/// `offset` is the starting point of the returned window; the window size is chosen by
+/// the tool according to its byte budget.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectOptions {
@@ -201,8 +208,8 @@ pub struct ProjectOptions {
     pub offset: usize,
 }
 
-/// ADR-0029：`repair` 請求。形態鏡像 `apply`，但 operations 上限為 1
-/// （§2.7.2 集合形導引），且 `validationProfile` 必填（`R-5`）。
+/// A `repair` request. Its shape mirrors `apply`, but at most one operation is allowed,
+/// and `validationProfile` is required.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RepairRequest {
@@ -396,7 +403,7 @@ pub enum ErrorCategory {
 }
 
 impl ErrorCategory {
-    /// 規格 07 §6 與 Host protocol verifier 共用的封閉映射。
+    /// A closed mapping shared with the Host protocol verifier's own copy.
     #[must_use]
     pub const fn exit(&self) -> u8 {
         match self {
@@ -417,7 +424,8 @@ macro_rules! protocol_codes {
         }
 
         impl ProtocolCode {
-            /// 所有可發射的 protocol 公開碼；由 enum 的同一份 macro 輸入產生。
+            /// Every public protocol code that can be emitted; generated from the same
+            /// macro input as the enum itself.
             pub const ALL: &'static [Self] = &[
                 $( Self::$variant, )+
             ];
@@ -436,11 +444,13 @@ macro_rules! protocol_codes {
                 }
             }
 
-            /// `error.retryable`：由碼導出，不由呼叫端逐處決定。
+            /// `error.retryable`: derived from the code, not decided ad hoc by each call
+            /// site.
             ///
-            /// 登錄面是 `spec/07` §5.1 的 Retryable 欄。**它必須留在 macro 輸入裡
-            /// 而不是寫成 `matches!(self, Self::ResourceCancelled)`**——後者會讓
-            /// 新增的 variant 靜默取得 `false`，正是這張表要防的那種漂移。
+            /// This must stay part of the macro input rather than being written as
+            /// `matches!(self, Self::ResourceCancelled)` — the latter would let a newly
+            /// added variant silently default to `false`, which is exactly the kind of
+            /// drift this table exists to prevent.
             #[must_use]
             pub const fn retryable(&self) -> bool {
                 match self {
@@ -478,18 +488,14 @@ protocol_codes! {
     ProtocolVersionUnsupported => ("PROTOCOL_VERSION_UNSUPPORTED", Protocol, false),
     RepairMetricNotImproved => ("REPAIR_METRIC_NOT_IMPROVED", Operation, false),
     RepairPreconditionUnsupported => ("REPAIR_PRECONDITION_UNSUPPORTED", Operation, false),
-    // ADR-0076：來源**依 manifest 宣告為 XML** 的 part 本工具讀不了。
-    // **與上一碼刻意分開**——呼叫端據此分得出「這份文件的某個 part 讀不通」與
-    // 「這個操作壞了」。
+    // A part that the manifest declares to be XML but that this tool cannot read.
+    // Kept deliberately distinct from the previous code, so a caller can tell "some part
+    // of this document does not parse" apart from "the operation itself failed".
     //
-    // **本註解於 2026-08-27 更正**（確認輪覆核者 b 的 `B1`）。原文寫「XML **編碼簽章**」
-    // 與「受支援集合明文為 `{UTF-8}`」——那是裁決 `D-1` 廢除的簽章表時代的措辭。
-    // `D-6` 已因「DTD 不是編碼問題」改名，`F-1` 已撤回封閉的原因清單。
-    // 以量測講：母體實測 270 個被拒 entry **全部**是 `XML_DTD_FORBIDDEN`，
-    // 一個編碼問題都沒有——舊註解對母體內的每一個實例都為假。
-    //
-    // 現行契約：**逐實例 verbatim 承載**——`detail` 帶 part 名與底層原因識別子；
-    // **資源與控制條件不落本碼**（裁決 `F-2`），它們直通其既有資源碼。
+    // The contract: the underlying reason is carried verbatim per instance — `detail`
+    // names the part and the underlying cause identifier. Resource and control
+    // conditions never land on this code; they pass straight through to their own,
+    // existing resource codes.
     RepairXmlPartUnreadable => ("REPAIR_XML_PART_UNREADABLE", Operation, false),
     RepairPreservationViolation => ("REPAIR_PRESERVATION_VIOLATION", Operation, false),
     ResourceCancelled => ("RESOURCE_CANCELLED", Resource, true),
@@ -744,10 +750,11 @@ fn validate_request(request: &ProtocolRequest) -> Result<(), ProtocolFailure> {
     }
 }
 
-/// ADR-0029 §2.6：`repair` 只接受 `repairOperations` 的詞彙。
+/// `repair` only accepts vocabulary from `repairOperations`.
 ///
-/// 名稱層即擋——`productionOperations`／`testOperations` 的名稱在此一律 false，
-/// 使「走哪條路」由操作決定而非呼叫端選擇。
+/// This is enforced at the name level: names from `productionOperations` or
+/// `testOperations` are always rejected here, so which code path runs is decided by the
+/// operation itself rather than chosen by the caller.
 fn valid_repair_operation_request(operation: &Value) -> bool {
     let Some(object) = operation.as_object() else {
         return false;
@@ -755,35 +762,26 @@ fn valid_repair_operation_request(operation: &Value) -> bool {
     let name = object.get("name").and_then(Value::as_str);
     let version = object.get("operationVersion").and_then(Value::as_u64);
     match (name, version) {
-        // ADR-0033／ADR-0064／ADR-0066／ADR-0068／ADR-0070：舊版一律 superseded，
-        // protocol 必須拒絕（比照 replace_text_frame_text v1）。
-        // ADR-0075：v3 superseded（family 判準收縮）。
-        // ADR-0082 §2.3：分類表補成 part 對稱使投影閘門放行 ⇒ 接受面擴張
-        // ⇒ delete v4 → v5、converge v6 → v7；舊版一律 superseded。
-        // ADR-0083 §2.4：分類表補至 172 列使投影閘門再放行 328 份 ⇒ 接受面擴張
-        // ⇒ delete v5 → v6、converge v7 → v8；舊版一律 superseded。
-        // ADR-0089 §2.3：header 分類放寬（`DEFLATE_LEVEL_HINT_NORMALIZATION`）使一批
-        // 先前於 commit 被拒的來源轉為受理 ⇒ 接受面擴張 ⇒ 四個 repair 操作各加一：
-        // delete v6 → v7、converge v8 → v9、converted v2 → v3、rename v2 → v3；舊版一律 superseded。
-        // ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被
-        // `SOURCE_DOCUMENT_INVALID` 拒絕的來源轉為受理 ⇒ 接受面擴張 ⇒ 四個 repair 操作再各加一：
-        // delete v7 → v8、converge v9 → v10、converted v3 → v4、rename v3 → v4；舊版一律 superseded。
+        // Every earlier version of these two operations is superseded; the protocol must
+        // reject them (the same way it rejects replace_text_frame_text v1). Successive
+        // bumps reflect the family/header classification rules being widened over time
+        // and version routing being changed to follow odfvalidator, each time expanding
+        // the set of inputs the operations accept.
         (Some("delete_unused_automatic_styles"), Some(9)) => true,
         (Some("converge_duplicate_automatic_styles"), Some(12)) => true,
-        // ADR-0074 v1：2026-08-26 覆核判不通過，**撤下 production**（registry 的
-        // `production: false`）。protocol 隨之拒絕——留著接受會讓一個已知會誤刪的
-        // 操作繼續可被呼叫。修復後恢復時須連同 registry 一起改。
-        // ADR-0074 §2.5 的版本裁定（2026-08-27，依 ADR-0067 §2.2）：v1 → v2。
-        // 構造見證見 `probes/2026-08-27-adr-0074-version-witness/`——同一輸入下
-        // v1 刪掉一個**確實被引用**的樣式、v2 不刪。舊版一律 superseded。
+        // v1 of this operation had a real defect: it could delete a style that was still
+        // referenced elsewhere. It was pulled from production and the protocol rejects
+        // it; v2 fixed the defect and later versions additionally track the same
+        // classification and routing changes as the two operations above. Every version
+        // before the current one is superseded and rejected.
         (Some("delete_unused_converted_named_styles"), Some(4)) => true,
         (Some("delete_unused_converted_named_styles"), Some(1 | 2 | 3)) => false,
         (Some("experimental_drop_unused_paragraph_styles"), Some(0)) => {
             cfg!(feature = "protocol-test-operation")
         }
-        // ADR-0079：第四個 production 修復操作。由 `experimental_rename_…` v0
-        // 的 `testBuildOnly` 原型就地轉為 production（`AI-12`(a) 的落地）。
-        // ADR-0083 §2.4：改寫域自 80 增為 126 個三元組 ⇒ 發布的 artifact 相異 ⇒ v1 → v2。
+        // Promoted from an experimental `testBuildOnly` prototype to a production repair
+        // operation; a later bump widened the rewrite domain, changing the artifacts it
+        // produces.
         (Some("rename_converted_named_styles"), Some(4)) => true,
         _ => false,
     }
@@ -832,7 +830,8 @@ fn valid_operation_request(operation: &OperationRequest) -> bool {
                 && valid_scalar_matrix(&arguments.values)
                 && valid_production_preconditions(operation.preconditions.as_ref())
         }
-        // ADR-0013：ODP v2 的上限與 EditEngine 段落限制對齊，且只接受 v2。
+        // The character limit is aligned with EditEngine's paragraph limit; only v4 is
+        // accepted.
         ("replace_text_frame_text", 4) => {
             let Ok(target) =
                 serde_json::from_value::<PresentationTextTarget>(operation.target.clone())
@@ -850,7 +849,7 @@ fn valid_operation_request(operation: &OperationRequest) -> bool {
                 && arguments.text.chars().count() <= 16_000
                 && valid_production_preconditions(operation.preconditions.as_ref())
         }
-        // ADR-0020：樣式操作 graduation（EXP-P7-004）。
+        // Style operation, graduated from experimental to production.
         ("set_style_properties", 7) => {
             let Ok(target) =
                 serde_json::from_value::<StyleOperationTarget>(operation.target.clone())
@@ -976,7 +975,7 @@ fn valid_production_preconditions(value: Option<&Value>) -> bool {
     value.expected_matches == 1 && valid_sha256(&value.expected_value_sha256)
 }
 
-/// ADR-0020：`paragraph-path` anchor（element-index path）。
+/// A `paragraph-path` anchor (an element-index path).
 fn valid_paragraph_path(value: &str) -> bool {
     let parts: Vec<&str> = value.split('/').collect();
     !parts.is_empty()
@@ -986,7 +985,7 @@ fn valid_paragraph_path(value: &str) -> bool {
         })
 }
 
-/// ADR-0020：`style:<props>-properties/<prefix>:<local>` 形式的屬性鍵。
+/// A property key of the form `style:<props>-properties/<prefix>:<local>`.
 fn valid_style_property_key(value: &str) -> bool {
     if value.len() > 128 {
         return false;
@@ -1088,7 +1087,8 @@ fn valid_scalar_matrix(values: &[Vec<ScalarOperationValue>]) -> bool {
         })
 }
 
-/// ADR-0090 §2.2：受理集合自 `OdfVersion::ALL` 導出（單一真值源），與 schema 之 enum 以測試綁定。
+/// The accepted set is derived from `OdfVersion::ALL` (the single source of truth); a
+/// test binds it to the schema's enum.
 fn validate_odf_version(value: Option<&str>) -> Result<(), ProtocolFailure> {
     if value.is_none_or(|value| {
         odf_core::ValidationOdfVersion::ALL
@@ -1210,8 +1210,8 @@ fn verify_operation_schemas(root: &Path, registry: &[u8]) -> Result<(), Protocol
     Ok(())
 }
 
-/// ADR-0030：production repair operation 的資產完整性；
-/// 兼 ADR-0029 §2.6（`R-6` 修正版）分區規則的強制點。
+/// Integrity of production repair operation assets; also the enforcement point for the
+/// section-partitioning rule below.
 fn verify_repair_operation_schemas(root: &Path, registry: &[u8]) -> Result<(), ProtocolFailure> {
     let value: Value = serde_json::from_slice(registry).map_err(|_| schema_asset_failure())?;
     let section = |name: &str| -> Result<Vec<String>, ProtocolFailure> {
@@ -1225,8 +1225,9 @@ fn verify_repair_operation_schemas(root: &Path, registry: &[u8]) -> Result<(), P
             .collect())
     };
     let repair = section("repairOperations")?;
-    // `repairOperations` 的名稱與其餘三區段不得相交（同名不同版本在
-    // production／superseded 之間是既有設計，故不在此規則內）。
+    // `repairOperations`'s names must not intersect the other three sections (the same
+    // name at different versions moving between production and superseded is an
+    // existing, intentional pattern, so it is not covered by this rule).
     for other in [
         "productionOperations",
         "supersededOperations",
@@ -1264,18 +1265,20 @@ fn verify_repair_operation_schemas(root: &Path, registry: &[u8]) -> Result<(), P
         }
     }
 
-    // 上面的迴圈只涵蓋 `REPAIR_OPERATION_SCHEMAS` 列出的 production 紀錄
-    // （其 hash 由 `build.rs` 於建置期釘進 binary）。`repairOperations` 另有
-    // 兩類紀錄：被 superseded 的舊版本（ADR-0033 §2.1.1 修訂 2：依 ADR-0029
-    // §2.6 `R-6` 的區段不相交，它們**留在本區段**而非移入
-    // `supersededOperations`）與 `testBuildOnly` 的實驗操作。兩者的
-    // `schemaSha256` 原本**不被任何東西重算**——一個看起來像保證、實際不是的
-    // 欄位比沒有那個欄位更糟。
+    // The loop above only covers the production records listed in
+    // `REPAIR_OPERATION_SCHEMAS`, whose hashes are pinned into the binary at build time
+    // by `build.rs`. `repairOperations` also holds two other kinds of records: superseded
+    // old versions (which deliberately stay in this section rather than moving to
+    // `supersededOperations`, by design) and `testBuildOnly` experimental operations.
+    // Neither kind's `schemaSha256` was recomputed by anything — a field that looks like
+    // a guarantee but is not one is worse than not having the field at all.
     //
-    // 故：凡宣稱 `schemaPath` ＋ `schemaSha256` 者，一律以檔案內容複驗。
-    // **保證強度低於 production 紀錄**：這裡驗的是 registry 與檔案一致，
-    // 不是 binary 釘住的 hash，故偵測得到單方面竄改、偵測不到兩側協同變更。
-    // 這些紀錄在 production build 皆不可被 dispatch，故不另加建置期常數。
+    // So: every record that declares both `schemaPath` and `schemaSha256` is verified
+    // against the file's actual content. This is a weaker guarantee than for the
+    // production records — it checks that the registry and the file agree, not a hash
+    // pinned into the binary, so it catches a one-sided tamper but not a coordinated
+    // change to both sides. These records can never be dispatched in a production build,
+    // so no build-time constant is added for them either.
     for entry in entries {
         let (Some(path), Some(declared)) = (
             entry.get("schemaPath").and_then(Value::as_str),
@@ -1328,8 +1331,8 @@ mod tests {
     }
 
     fn collect_rust_sources(directory: &Path, output: &mut Vec<PathBuf>) {
-        for entry in fs::read_dir(directory).expect("讀取 Rust source directory") {
-            let path = entry.expect("讀取 Rust source entry").path();
+        for entry in fs::read_dir(directory).expect("read Rust source directory") {
+            let path = entry.expect("read Rust source entry").path();
             if path.is_dir() {
                 collect_rust_sources(&path, output);
             } else if path.extension().is_some_and(|extension| extension == "rs") {
@@ -1339,15 +1342,15 @@ mod tests {
     }
 
     #[test]
-    fn protocol_code_all完整且字面碼不重複() {
+    fn protocol_code_all_is_complete_and_has_unique_literal_codes() {
         assert_eq!(ProtocolCode::ALL.len(), 40);
         let codes: BTreeSet<&str> = ProtocolCode::ALL.iter().map(ProtocolCode::as_str).collect();
         assert_eq!(codes.len(), ProtocolCode::ALL.len());
     }
 
     #[test]
-    fn protocol_category逐格導出固定exit() {
-        // 對帳規格 07 §6 與 odf_rs_lab/protocol.py 的 Host 硬編碼映射。
+    fn protocol_category_derives_fixed_exit_per_cell() {
+        // Reconciles against the Host's hard-coded mapping in odf_rs_lab/protocol.py.
         let expected = [
             (ErrorCategory::Protocol, 2),
             (ErrorCategory::Policy, 2),
@@ -1368,28 +1371,30 @@ mod tests {
         assert!(derived.is_subset(&allowed));
     }
 
-    /// `serialize_error` 的 raw-JSON fallback 是唯一不經 `ProtocolCode`
-    /// 的公開錯誤形狀，故此處釘住它的 code 與 category。
+    /// `serialize_error`'s raw-JSON fallback is the only public error shape that does not
+    /// go through `ProtocolCode`, so its code and category are pinned here.
     ///
-    /// **不斷言 exit——那不是疏漏。** fallback 的 envelope **沒有 `exit` 欄位**；
-    /// process exit 由 `run_protocol()` 取自**原** failure。
-    /// 若原 failure 是 exit 2–5，body 會說 `tool`（Host 依 category 期待 6）
-    /// 而 process 回 2–5 ⇒ Host 判 `HOST_EXIT_STATUS_MISMATCH`。
+    /// **Exit is deliberately not asserted.** The fallback envelope has no `exit` field;
+    /// the process exit code comes from `run_protocol()` reading the *original* failure.
+    /// If the original failure had exit 2-5, the body would say `tool` (which the Host
+    /// expects to pair with exit 6 by category) while the process actually exits 2-5,
+    /// which the Host would flag as `HOST_EXIT_STATUS_MISMATCH`.
     ///
-    /// **該矛盾目前不可觀測**：`ErrorResponse` 的欄位全是
-    /// 整數／字串／bool／`serde_json::Value`／derive-`Serialize` 結構，
-    /// **零自訂 `Serialize`、零浮點**，而 `Value` 在型別上不可能持有 NaN
-    /// 或非字串 map key ⇒ `serde_json::to_vec` 失敗不了，
-    /// 這條路徑只能由本測試直接餵一個 `Err` 抵達。
+    /// **That inconsistency is currently unobservable**: every field of `ErrorResponse`
+    /// is an integer, string, bool, `serde_json::Value`, or a derive-`Serialize` struct —
+    /// zero custom `Serialize` impls, zero floats — and `Value` cannot hold NaN or a
+    /// non-string map key by construction, so `serde_json::to_vec` cannot fail. This path
+    /// can only be reached by this test directly feeding it an `Err`.
     ///
-    /// **若哪天為 `ErrorResponse` 新增了序列化得了失敗的欄位**
-    /// （浮點、非字串 key 的 map、自訂 `Serialize`），
-    /// 上述矛盾就變成可觀測的缺陷——**屆時要處理的是 exit，不是本測試**。
+    /// **If `ErrorResponse` ever gains a field whose serialization can fail** (a float, a
+    /// map with non-string keys, a custom `Serialize` impl), the inconsistency above
+    /// becomes an observable defect — and the fix then is to the exit code, not to this
+    /// test.
     #[test]
-    fn serialize_error_fallback固定使用tool_internal_failure() {
+    fn serialize_error_fallback_always_uses_tool_internal_failure() {
         let serialization_error = serde_json::from_slice::<Value>(b"{").unwrap_err();
         let bytes = finish_serialized_error(Err(serialization_error));
-        let value: Value = serde_json::from_slice(&bytes).expect("fallback 必須是合法 JSON");
+        let value: Value = serde_json::from_slice(&bytes).expect("fallback must be valid JSON");
         assert_eq!(
             value["error"]["code"],
             ProtocolCode::ToolInternalFailure.as_str()
@@ -1397,22 +1402,27 @@ mod tests {
         assert_eq!(value["error"]["category"], "tool");
     }
 
-    /// `ProtocolFailure` 的欄位全為 `pub`，同 crate 的 struct literal
-    /// 在型別系統上禁絕不了（`#[non_exhaustive]` 與 `pub(crate)` 都不管同 crate），
-    /// 而那是繞過 `ProtocolCode` 唯一咽喉點的方式。本條掃描把它關掉。
+    /// Every field of `ProtocolFailure` is `pub`, so the type system alone cannot rule
+    /// out a struct literal from elsewhere in the same crate (`#[non_exhaustive]` and
+    /// `pub(crate)` both do nothing within the same crate) — and that is exactly how the
+    /// single choke point through `ProtocolCode` could be bypassed. This scan closes that
+    /// hole.
     ///
-    /// **本條與 `cargo fmt --check` 相依，單獨不成立。** 它比對的是
-    /// 型別名後接**恰一個空格**再接左大括號；把那個空格拿掉的寫法
-    /// **會逃過本條**，由 fmt gate 攔下（rustfmt 會正規化為單空格，
-    /// 已實測：無空格形式 `cargo fmt --check` 失敗、本條通過）。
-    /// **若哪天放寬 fmt gate，這個洞會靜默打開**——屆時本條須改為容忍任意空白。
+    /// **This check depends on `cargo fmt --check` and does not stand on its own.** It
+    /// matches the type name followed by exactly one space and then an opening brace;
+    /// writing it without that space would slip past this check, but is itself caught by
+    /// the fmt gate (rustfmt normalizes to a single space — verified: the no-space form
+    /// fails `cargo fmt --check` while passing this check). If the fmt gate is ever
+    /// relaxed, this gap opens silently, and this check would need to tolerate arbitrary
+    /// whitespace instead.
     ///
-    /// **本條掃的是文字，不是語法**：它不區分程式碼與註解，
-    /// 所以**連自己的說明文字都不能寫出那個 pattern**（撰寫本註解時當場踩到）。
-    /// 這也意味著它會誤報字串常數或註解裡的同形文字——
-    /// 那是刻意接受的：誤報是 loud，漏報是 silent。
+    /// **This check scans text, not syntax**: it does not distinguish code from comments,
+    /// so even this explanatory text cannot spell out the exact pattern it looks for
+    /// (hit that in practice while writing this comment). That also means it can flag a
+    /// string literal or a comment that happens to contain the same text — accepted on
+    /// purpose: a false positive is loud, a false negative is silent.
     #[test]
-    fn protocol_failure沒有struct_literal建構() {
+    fn protocol_failure_has_no_struct_literal_construction() {
         let mut sources = Vec::new();
         collect_rust_sources(
             &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src"),
@@ -1420,7 +1430,7 @@ mod tests {
         );
         let needle = ["ProtocolFailure", "{"].join(" ");
         for path in sources {
-            let source = fs::read_to_string(&path).expect("讀取 Rust source");
+            let source = fs::read_to_string(&path).expect("read Rust source");
             for (line_number, line) in source.lines().enumerate() {
                 for (column, _) in line.match_indices(&needle) {
                     let prefix = line[..column].trim_end();
@@ -1429,7 +1439,7 @@ mod tests {
                         || prefix.ends_with("->");
                     assert!(
                         is_declaration,
-                        "{}:{} 出現繞過 constructor 的 struct literal",
+                        "{}:{} contains a struct literal that bypasses the constructor",
                         path.display(),
                         line_number + 1
                     );
@@ -1438,25 +1448,28 @@ mod tests {
         }
     }
 
-    /// ADR-0035 §2.4 gate 4：response schema 的 `projectionNode.kind` enum
-    /// **逐值等於** `odf_core::projection::NODE_SPECS` 的 kind 集合。
+    /// The response schema's `projectionNode.kind` enum must equal, value for value, the
+    /// set of kinds in `odf_core::projection::NODE_SPECS`.
     ///
-    /// 這是第四個原本必須手工同步的地方。ADR-0034 §2.9 記錄：新增 kind 時
-    /// schema enum 必須跟著改，而那是**實作時被 `oneOf matched 0 branches`
-    /// 撞到才發現**的——一個執行期才浮現的失敗。任一側先改，本測試立刻失敗。
+    /// This is one of several places that would otherwise have to be kept in sync by
+    /// hand: adding a kind requires updating the schema enum too, and a mismatch was
+    /// previously discovered only at implementation time by hitting `oneOf matched 0
+    /// branches` — a failure that only surfaces at runtime. Changing either side alone
+    /// now fails this test immediately.
     #[test]
-    fn adr0035_schema的kind_enum逐值等於規格表() {
+    fn schema_kind_enum_matches_node_specs() {
         let schema: Value = serde_json::from_slice(
-            &fs::read(repository_root().join(RESPONSE_SCHEMA_PATH)).expect("讀 response schema"),
+            &fs::read(repository_root().join(RESPONSE_SCHEMA_PATH))
+                .expect("read response schema"),
         )
-        .expect("response schema 為合法 JSON");
+        .expect("response schema must be valid JSON");
 
         let mut schema_kinds: Vec<String> = schema["$defs"]["projectionNode"]["properties"]["kind"]
             ["enum"]
             .as_array()
-            .expect("projectionNode.kind 必須是 enum")
+            .expect("projectionNode.kind must be an enum")
             .iter()
-            .map(|value| value.as_str().expect("enum 值必須是字串").to_owned())
+            .map(|value| value.as_str().expect("enum value must be a string").to_owned())
             .collect();
         let mut spec_kinds: Vec<String> = odf_core::projection::NODE_SPECS
             .iter()
@@ -1466,7 +1479,7 @@ mod tests {
         assert_eq!(
             schema_kinds.len(),
             spec_kinds.len(),
-            "schema enum 有 {} 個值、NODE_SPECS 有 {} 列",
+            "schema enum has {} values, NODE_SPECS has {} entries",
             schema_kinds.len(),
             spec_kinds.len()
         );
@@ -1474,8 +1487,8 @@ mod tests {
         spec_kinds.sort();
         assert_eq!(
             schema_kinds, spec_kinds,
-            "response schema 的 projectionNode.kind enum 與 NODE_SPECS 不一致：\
-             新增 kind 時兩側必須同時改"
+            "response schema's projectionNode.kind enum disagrees with NODE_SPECS: \
+             both sides must be updated together when a kind is added"
         );
     }
 
@@ -1510,7 +1523,7 @@ mod tests {
     }
 
     #[test]
-    fn protocol_schema_固定資產hash由binary重驗() {
+    fn protocol_schema_fixed_asset_hashes_reverified_by_binary() {
         let inventory = verify_assets(&repository_root()).unwrap();
         assert_eq!(
             inventory.request_schema_sha256,
@@ -1532,46 +1545,56 @@ mod tests {
         }
     }
 
-    /// **`tests/protocol/contract.json` 所釘的凍結資產雜湊與實際資產一致。**
+    /// **The frozen asset hashes pinned in `tests/protocol/contract.json` match the
+    /// actual assets.**
     ///
-    /// 這正是 `spec/01` §11.1 第 6 項那道 gate
-    /// （`python3 -m odf_rs_lab verify-protocol --fixtures tests/protocol`）
-    /// 所做的比對。搬進 `cargo test --workspace` 的理由是**實測的腐化史**：
-    /// §11.1 的觸發條件是「每個 phase 驗收前必跑」，而本專案最後一次 phase 驗收
-    /// （`698a2b1`，2026-08-06 09:31）就在轉紅之前的同一天早上：該項於 `4406e73`
-    /// （同日 01:57）寫入清單，於那次驗收被執行過**恰好一次**，同日 19:50 轉紅
-    /// （`623e17b`），此後 `reports/` 再無 commit ⇒ 再未被執行。
-    /// ADR-0084 §4 判準 3：commit 變體的形狀由**兩個結構恆等**守著，真值源是
-    /// `response.schema.json` 自身（單一、封閉、逐項可查）。
+    /// This is the same comparison a Python-side gate performs
+    /// (`python3 -m odf_rs_lab verify-protocol --fixtures tests/protocol`). It was moved
+    /// into `cargo test --workspace` because that gate had a measured history of
+    /// silently rotting: it only runs before each phase's acceptance, and after the
+    /// check was added to that gate's list it ran exactly once, went red the same day,
+    /// and was never run again afterwards.
     ///
-    /// 1. **commit 變體＝plan 變體＋`renamed`**：把 commit 的 `properties.renamed`
-    ///    與 `required` 內的 `renamed` 拿掉之後，兩個 `$def` 必須**整份相等**。
-    ///    逐欄位手抄六個名字擋不住漂移——覆核者 `b` 的存活變異只把 commit 側
-    ///    `name.maxLength` 由 64 改成 63，plan 側不動，同步雜湊後全套全綠。
-    ///    整份相等使**任何**一側單邊變更轉紅，且不必列舉是哪些欄位。
-    /// 2. **`renamed` 整個子樹逐值等於字面期望值**。第三稿只斷言該節點的
-    ///    **關鍵字集合**，於是集合以下的葉約束值全部落在判準之外：覆核者 `a`
-    ///    的十二變異普查以正常流程同步指紋後畫出一條界線——形狀改動抓得到
-    ///    （多一個 property、`minProperties`、拿掉 `additionalProperties: false`），
-    ///    **已分類葉節點上的約束值改動抓不到**（`site.maxLength` 4096→128、
-    ///    `oldName.maxLength` 4096→16、`newName.type` 加 `null`、`site` 加
-    ///    `pattern`，四者全綠通過整套 gate）。其中 `oldName.maxLength` → 16 有
-    ///    **已示範的可達破壞**：本操作自己的七條指紋之一 `List_20_Paragraph`
-    ///    長 17 字元，該類文件的回應因此被參考 host 以
-    ///    `HOST_RESPONSE_SCHEMA_INVALID` 拒絕，而全部判準維持綠。
-    ///    期望值是**手寫字面量**、受檢值自 JSON 檔解析——兩側不共用構造，
-    ///    故本斷言不是拿被測者去驗自己。
+    /// The commit variant's shape is guarded by two structural equalities, with
+    /// `response.schema.json` itself as the single, closed, item-by-item-checkable
+    /// source of truth:
     ///
-    /// **為什麼判準 4 的 walker 不夠**：walker 守的是歸類表與 schema 的**同步**，
-    /// 不守政策——加上 `maxItems` 並依正常流程同步歸類表即全綠（覆核者 `b` 的
-    /// `A-3`，裁決 `AQ-8` 裁定此為 operative 的讀法）。
+    /// 1. **commit variant = plan variant + `renamed`**: after removing `renamed` from
+    ///    the commit variant's `properties` and from its `required` list, the two
+    ///    `$def`s must be **entirely equal**. Hand-transcribing a handful of field names
+    ///    does not catch drift — a mutation that survived an earlier version of this
+    ///    check changed only the commit side's `name.maxLength` from 64 to 63, left the
+    ///    plan side untouched, and passed the whole gate once the pinned hash was
+    ///    re-synced. Full equality turns red on **any** one-sided change, without needing
+    ///    to enumerate which fields matter.
+    /// 2. **The entire `renamed` subtree equals a literal expected value.** An earlier
+    ///    draft asserted only the node's **keyword set**, leaving every leaf constraint
+    ///    value below that set outside the check: a systematic mutation survey drew the
+    ///    line — shape changes were caught (an extra property, `minProperties`, dropping
+    ///    `additionalProperties: false`), but **constraint-value changes on an
+    ///    already-classified leaf were not** (`site.maxLength` 4096→128,
+    ///    `oldName.maxLength` 4096→16, adding `null` to `newName.type`, adding a
+    ///    `pattern` to `site` — all four passed the whole gate). `oldName.maxLength` → 16
+    ///    has a **demonstrated, reachable break**: one of this operation's own seven
+    ///    fingerprint names, `List_20_Paragraph`, is 17 characters long, so that class of
+    ///    document's response would then be rejected by a reference host as
+    ///    `HOST_RESPONSE_SCHEMA_INVALID` while every other check stayed green. The
+    ///    expected value here is a **hand-written literal**; the checked value is parsed
+    ///    from the schema file — the two sides share no construction, so this assertion
+    ///    does not use the thing under test to check itself.
     ///
-    /// **本條不涵蓋**（§4 殘餘登錄）：基數上限若加在**祖先**節點或別處的組合
-    /// 關鍵字上，本條看不見（本條只讀 `renamed` 子樹與 commit／plan 兩個 `$def`）；
-    /// plan 側 `repairOperationStatus` 自身的約束值亦不在本 ADR 的表面內
-    /// ——兩側同步改動時合取項 1 維持綠，如實登錄。
+    /// **Why the classification-table walker alone is not enough**: the walker guards
+    /// the sync between the classification table and the schema, not policy — adding
+    /// `maxItems` and updating the classification table through the normal process
+    /// passes the walker cleanly.
+    ///
+    /// **What this check does not cover**: a cardinality bound added on an **ancestor**
+    /// node, or on a combining keyword elsewhere, is invisible to it (this check only
+    /// reads the `renamed` subtree and the two commit/plan `$def`s); the plan side's own
+    /// `repairOperationStatus` constraint values are likewise outside this check's
+    /// surface — a coordinated change to both sides still leaves check 1 green.
     #[test]
-    fn adr0084_renamed的形狀政策由直接結構斷言守著() {
+    fn renamed_shape_policy_is_enforced_by_direct_structural_assertions() {
         let root = repository_root();
         let schema: Value = serde_json::from_slice(
             &fs::read(root.join("schemas/protocol/v1/response.schema.json")).unwrap(),
@@ -1581,7 +1604,7 @@ mod tests {
         let renamed = &defs["repairCommitOperationStatus"]["properties"]["renamed"];
         assert!(
             renamed.is_object(),
-            "commit 變體必須有 renamed——本判準的量化域不得為空"
+            "the commit variant must have renamed — this check's domain must not be empty"
         );
 
         assert_eq!(
@@ -1600,26 +1623,29 @@ mod tests {
                     }
                 }
             }),
-            "ADR-0084 §2.1：`renamed` 的**整個子樹**逐值等於此字面量。\
-             新增任何關鍵字（`maxItems`／`$ref`／`allOf`）轉紅；\
-             已分類葉節點上的任何約束值改動（`maxLength`、`type`、新增 `pattern`）\
-             同樣轉紅——第三稿只比對關鍵字集合，四個這樣的變異全綠通過整套 gate，\
-             其中 `oldName.maxLength` → 16 使 17 字元的 `List_20_Paragraph` 之回應\
-             被參考 host 拒絕。期望值為手寫字面量、受檢值自 schema 解析，兩側不共用構造"
+            "the entire `renamed` subtree must equal this literal, value for value. \
+             Adding any keyword (`maxItems`/`$ref`/`allOf`) must turn this red; so must \
+             any constraint-value change on an already-classified leaf (`maxLength`, \
+             `type`, adding `pattern`) — an earlier version of this check compared only \
+             the keyword set, and all four such mutations passed the whole gate, with \
+             `oldName.maxLength` -> 16 causing the response for the 17-character \
+             `List_20_Paragraph` to be rejected by a reference host. The expected value \
+             is a hand-written literal; the checked value is parsed from the schema; the \
+             two sides share no construction"
         );
 
         let mut trimmed = defs["repairCommitOperationStatus"].clone();
         assert!(
             trimmed["properties"]
                 .as_object_mut()
-                .expect("commit 變體的 properties 必須是物件")
+                .expect("the commit variant's properties must be an object")
                 .remove("renamed")
                 .is_some(),
-            "commit 變體的 properties 必須有 renamed"
+            "the commit variant's properties must have renamed"
         );
         let required = trimmed["required"]
             .as_array()
-            .expect("commit 變體的 required 必須是陣列")
+            .expect("the commit variant's required must be an array")
             .iter()
             .filter(|value| *value != "renamed")
             .cloned()
@@ -1627,31 +1653,35 @@ mod tests {
         assert_ne!(
             required.len(),
             trimmed["required"].as_array().unwrap().len(),
-            "§2.2：`renamed` 必須在 commit 變體的 required 清單內"
+            "`renamed` must be in the commit variant's required list"
         );
         trimmed["required"] = Value::Array(required);
         assert_eq!(
             trimmed, defs["repairOperationStatus"],
-            "ADR-0084 §2.1：commit 變體是 plan 變體再加一個 `renamed`。\
-             拿掉 `renamed` 之後兩者必須整份相等——單邊改動任一既有欄位\
-             （型別、長度上限、required、additionalProperties）皆於此轉紅。\
-             本斷言同時承擔 §2.3 commit-only：plan 側因此不得帶 `renamed`"
+            "the commit variant is the plan variant plus one `renamed` field. Once \
+             `renamed` is removed the two must be entirely equal — a one-sided change to \
+             any existing field (type, length bound, required, additionalProperties) \
+             must turn this red. This assertion also enforces that `renamed` is \
+             commit-only: the plan side must not carry it"
         );
     }
 
-    /// 逐 commit 重放（`probes/2026-08-23-contract-gate-history/`）顯示它自
-    /// `623e17b` 起**連續 287 個 commit 為紅**（量測基準 `cbc30b1`），無人察覺——
-    /// 而 §11.1 當初為它寫的登錄理由原句就是
-    /// 「凍結資產的 hash 若無驗證器把關，就會靜默腐化」。
+    /// A commit-by-commit replay found this comparison had been red for **287 straight
+    /// commits** with nobody noticing — exactly the kind of silent rot the Python-side
+    /// gate was originally written to prevent: "a frozen asset's hash, left unguarded by
+    /// a verifier, will rot silently."
     ///
-    /// **本條不取代那道 gate**：Python 側另驗 `additionalProperties: false`
-    /// 的封閉性與 formal denominator，本條只承擔雜湊那一半。
+    /// **This check does not replace that gate**: the Python side additionally verifies
+    /// the closedness of `additionalProperties: false` and a formal denominator; this
+    /// check only carries the hash half.
     ///
-    /// **枚舉不得寫死**：資產名取自 `contract.json` 自身，並與本測試的
-    /// 預期集合**雙向**比對。只逐一檢查寫死的四項，會使「contract.json
-    /// 新增第五項資產」靜默不受檢——那就是一個比宣稱窄的檢查。
+    /// **The enumeration must not be hard-coded**: asset names are read from
+    /// `contract.json` itself and compared **both ways** against this test's expected
+    /// set. Checking only four hard-coded names one by one would let a fifth asset added
+    /// to `contract.json` go silently unchecked — a check narrower than what it claims to
+    /// verify.
     #[test]
-    fn contract_json_的凍結資產雜湊與實際資產一致() {
+    fn contract_json_frozen_asset_hashes_match_actual_assets() {
         let root = repository_root();
         let contract: Value =
             serde_json::from_slice(&fs::read(root.join("tests/protocol/contract.json")).unwrap())
@@ -1677,31 +1707,33 @@ mod tests {
         assert_eq!(
             present,
             BTreeSet::from(EXPECTED_ASSETS),
-            "contract.json 的資產集合與本測試的預期集合不符——多一項或少一項都要在此更新，\
-             否則新資產不受檢"
+            "contract.json's asset set does not match this test's expected set — update \
+             this test whenever an asset is added or removed, otherwise the new asset \
+             goes unchecked"
         );
         assert_eq!(
             contract["protocolVersion"],
             serde_json::json!(PROTOCOL_VERSION),
-            "contract.json 的 protocolVersion 與協定常數不符"
+            "contract.json's protocolVersion does not match the protocol constant"
         );
         for name in EXPECTED_ASSETS {
             let record = &contract[name];
             let path = record["path"]
                 .as_str()
-                .unwrap_or_else(|| panic!("contract.json 的 {name} 缺 path"));
+                .unwrap_or_else(|| panic!("contract.json's {name} is missing path"));
             assert!(
                 record.get("sha256").and_then(Value::as_str).is_some(),
-                "contract.json 的 {name} 缺 sha256（拼錯的雜湊鍵會使該資產完全不受檢）"
+                "contract.json's {name} is missing sha256 (a misspelled hash key would \
+                 leave this asset completely unchecked)"
             );
             assert!(
                 !path.starts_with('/') && !path.contains(".."),
-                "contract.json 的資產路徑不安全：{path}"
+                "contract.json's asset path is unsafe: {path}"
             );
             assert_eq!(
                 sha256_hex(&fs::read(root.join(path)).unwrap()),
                 record["sha256"].as_str().unwrap(),
-                "contract.json 記的 {name} 雜湊已過時（{path}）"
+                "contract.json's recorded hash for {name} is stale ({path})"
             );
         }
         let request =
@@ -1715,36 +1747,40 @@ mod tests {
         assert_eq!(
             sha256_hex(&bundle),
             contract["protocolSchemaSha256"].as_str().unwrap(),
-            "contract.json 記的 protocol bundle 雜湊已過時"
+            "contract.json's recorded protocol bundle hash is stale"
         );
         assert_eq!(
             contract["protocolSchemaSha256"].as_str().unwrap(),
             env!("ODF_RS_PROTOCOL_SCHEMA_SHA256"),
-            "contract.json 與 build 常數不符"
+            "contract.json does not match the build constant"
         );
     }
 
-    /// **ADR-0069 `K-6`：`readContracts` 的每一格與對應 result 的
-    /// `readContractVersion` 相等，且皆等於 build 常數。**
+    /// **Each cell of `readContracts` equals the corresponding result's
+    /// `readContractVersion`, and both equal the build constant.**
     ///
-    /// `K-6` 明文「相等由 `crates/odf-tool` 內讀 schema JSON 的測試機械斷言，
-    /// 缺該測試即落地不完整」。兩處宣告面若分歧，呼叫端會拿到一個**廣告說 1、
-    /// 回應說 2** 的管道——那正是版本戳存在的理由被抵銷。
+    /// The rule this test enforces is that equality here must be asserted mechanically by
+    /// a test that reads the schema JSON inside `crates/odf-tool`; without that test the
+    /// work is incomplete. If the two declaration sites diverge, a caller ends up with a
+    /// channel that **advertises 1 but responds with 2** — which defeats the entire
+    /// purpose of having a version stamp.
     ///
-    /// **三方相等，不是兩方**：schema 的 `readContracts` 格、schema 的
-    /// `readContractVersion` const、以及 build 常數。
+    /// **Three-way equality, not two**: the schema's `readContracts` cell, the schema's
+    /// `readContractVersion` const, and the build constant.
     ///
-    /// **第三腿此前不觀測引擎，本測試的 doc comment 卻說它觀測**
-    /// （`adr-0069-rev1-review.md` 的 `A1`）：它比的是常數與 schema，
-    /// 引擎送出的值一個都沒看。查核方把引擎兩處 `validateResult` 的送出值改成
-    /// 字面 `99` 而**整個 workspace 431 根全綠**——一個廣告說 1、回應說 99 的
-    /// 管道，測試看不見。真正的缺陷是第三個送出點
-    /// （`validate_source_for_apply()`，apply 拒絕附掛臂）根本沒送這個欄位。
+    /// **This test's doc comment used to claim it also observed the engine, but it did
+    /// not**: it only compares constants against the schema and never looks at a value
+    /// the engine actually emits. An independent check changed both of the engine's
+    /// `validateResult` emission sites to the literal `99`, and the entire 431-test
+    /// workspace still passed — a channel that advertises 1 but responds with 99 was
+    /// invisible to this test. The real gap was a third emission site
+    /// (`validate_source_for_apply()`, on the apply-rejection branch) that did not send
+    /// this field at all.
     ///
-    /// 引擎側的覆蓋改由 `adr0069_每個唯讀result送出點都帶讀取契約版本戳` 承擔，
-    /// 它掃的是**送出點**這個類，不是被點名的那一個。
+    /// Coverage of the engine side is now the job of the test right below this one, which
+    /// scans for the **class** of emission sites rather than checking one named instance.
     #[test]
-    fn adr0069_唯讀kind的讀取契約版本三方相等() {
+    fn read_only_kind_read_contract_version_matches_across_three_sources() {
         let root = repository_root();
         let schema: Value = serde_json::from_slice(
             &fs::read(root.join("schemas/protocol/v1/response.schema.json")).unwrap(),
@@ -1759,46 +1795,51 @@ mod tests {
         ] {
             let from_capabilities = advertised[kind]["const"]
                 .as_u64()
-                .unwrap_or_else(|| panic!("capabilities.readContracts.{kind} 不是 const 整數"));
+                .unwrap_or_else(|| panic!("capabilities.readContracts.{kind} is not a const integer"));
             let from_result = defs[result_def]["properties"]["readContractVersion"]["const"]
                 .as_u64()
-                .unwrap_or_else(|| panic!("{result_def}.readContractVersion 不是 const 整數"));
+                .unwrap_or_else(|| panic!("{result_def}.readContractVersion is not a const integer"));
             assert_eq!(
                 from_capabilities, from_result,
-                "{kind}：capabilities 廣告 {from_capabilities}，{result_def} 宣告 {from_result}"
+                "{kind}: capabilities advertises {from_capabilities}, {result_def} declares {from_result}"
             );
             assert_eq!(
                 from_result, constant,
-                "{kind}：schema 宣告 {from_result}，build 常數為 {constant}"
+                "{kind}: schema declares {from_result}, build constant is {constant}"
             );
             assert!(
                 defs[result_def]
                     .get("required")
                     .and_then(Value::as_array)
                     .is_some_and(|list| list.iter().any(|v| v == "readContractVersion")),
-                "{result_def} 的 readContractVersion 不是 required——可選的版本戳等於沒有"
+                "{result_def}'s readContractVersion is not required — an optional \
+                 version stamp is as good as no stamp"
             );
         }
     }
 
-    /// **每一個唯讀 result 的送出點都帶讀取契約版本戳**（`K-6` 的引擎側）。
+    /// **Every read-only result's emission site carries the read contract version
+    /// stamp** (the engine-side half of the check above).
     ///
-    /// `adr-0069-rev1-review.md` 的 `A1`：ADR-0069 落地時 `"kind": "validate"` 有
-    /// **三個**送出點，只改了 `validate_success()` 內的兩個，於是 apply 拒絕路徑
-    /// 送出的 `validateResult` 缺 required 欄位——本 repo 的參考 host 以
-    /// `HOST_RESPONSE_SCHEMA_INVALID` 拒收工具自己的回應，而 431 根 cargo 測試、
-    /// 177 根 host 測試、`verify-protocol` 全綠：沒有任何測試以 `action: apply`
-    /// 打不合規來源。
+    /// This was added after `"kind": "validate"` was found to have **three** emission
+    /// sites while a fix only touched the two inside `validate_success()`, leaving the
+    /// `validateResult` sent on the apply-rejection path missing a required field. A
+    /// reference host would reject the tool's own response with
+    /// `HOST_RESPONSE_SCHEMA_INVALID`, yet the full cargo test suite, the full host test
+    /// suite, and `verify-protocol` all passed: nothing tested an `action: apply` request
+    /// against a noncompliant source.
     ///
-    /// **本測試刻畫的是「送出點」這個類，不是那一個具名實例。** 新增第四個送出點
-    /// 而忘了戳記，這裡就紅。掃描的是源碼而非執行——如實登錄其上限：它證的是
-    /// 每個字面送出點都寫了那一行，不證引擎在每條路徑上都送出正確的值。
-    /// 後者由 `tests/host` 的端到端與 host 的 schema 驗證承擔。
+    /// **This test characterizes the class of "emission sites", not one named
+    /// instance.** Adding a fourth emission site and forgetting the stamp turns this red.
+    /// It scans source text rather than exercising the code, so — stated plainly as a
+    /// limit rather than a gap — it proves every literal emission site has the line, not
+    /// that the engine sends the correct value on every code path. The latter is the job
+    /// of `tests/host`'s end-to-end coverage and the host's own schema validation.
     #[test]
-    fn adr0069_每個唯讀result送出點都帶讀取契約版本戳() {
+    fn every_read_only_result_site_carries_read_contract_version() {
         let root = repository_root();
         let source = fs::read_to_string(root.join("crates/odf-tool/src/protocol/engine.rs"))
-            .expect("讀 engine.rs");
+            .expect("read engine.rs");
         let mut missing = Vec::new();
         let mut found = 0usize;
         for (kind, constant) in [
@@ -1811,22 +1852,24 @@ mod tests {
             let mut from = 0usize;
             while let Some(offset) = source[from..].find(&needle) {
                 let at = from + offset;
-                // 註解裡提到送出點不算一個送出點——否則本測試的紅燈訊息本身
-                // 會被算成第二個實例，計數與訊息都失真。
+                // A mention of an emission site inside a comment does not count as one —
+                // otherwise this test's own red-case message would be counted as a
+                // second instance, throwing off both the count and the message.
                 let line_start = source[..at].rfind('\n').map_or(0, |i| i + 1);
                 if source[line_start..at].trim_start().starts_with("//") {
                     from = at + needle.len();
                     continue;
                 }
                 found += 1;
-                // 送出點是一個 `json!({ ... })` 物件字面；戳記必須在同一個物件內。
-                // 取該處之後、下一個 `}));` 之前的視窗，避免跨到別的字面。
+                // An emission site is a `json!({ ... })` object literal; the stamp must
+                // be inside that same object. Take the window from here up to the next
+                // `}));` so it does not spill over into a different literal.
                 let rest = &source[at..];
                 let window_end = rest.find("}));").map_or(rest.len(), |e| e + 4);
                 if !rest[..window_end].contains(&stamp) {
                     let line = source[..at].lines().count();
                     missing.push(format!(
-                        "engine.rs:{line} 的 \"kind\": \"{kind}\" 送出點缺 {stamp}"
+                        "engine.rs:{line}'s \"kind\": \"{kind}\" emission site is missing {stamp}"
                     ));
                 }
                 from = at + needle.len();
@@ -1834,23 +1877,27 @@ mod tests {
         }
         assert!(
             found >= 5,
-            "只找到 {found} 個唯讀 result 送出點——預期至少五個（inspect 1、project 1、\
-             validate 3）。找不到就不是通過，是掃描失效"
+            "only found {found} read-only result emission sites — expected at least five \
+             (inspect 1, project 1, validate 3). Not finding them is not a pass, it means \
+             the scan itself is broken"
         );
         assert!(
             missing.is_empty(),
-            "以下唯讀 result 送出點沒有帶讀取契約版本戳：{missing:#?}"
+            "the following read-only result emission sites are missing the read contract \
+             version stamp: {missing:#?}"
         );
     }
 
-    /// **`RepairOperation::version()` 與 registry 的 production 版本一致。**
+    /// **`RepairOperation::version()` matches the registry's production version.**
     ///
-    /// 這兩處分岔會讓「請求 v2 被接受、回應卻回 `operationVersion: 1`」
-    /// 這種契約不一致悄悄出貨——ADR-0064 落地時**實際發生過**
-    /// （registry／schema／protocol 驗證器全改了，`version()` 沒改），
-    /// 由獨立覆核查出。矩陣探針抓不到它，因為那裡只記 code／exit／status／metric。
+    /// If these two diverge, a request for v2 could be accepted while the response
+    /// reports `operationVersion: 1` — a contract inconsistency that can ship silently.
+    /// That has happened for real, when the registry, schema, and protocol validator
+    /// were all updated but `version()` was not, and was only caught by an independent
+    /// review. A matrix-style probe cannot catch it, because it only records
+    /// code/exit/status/metric.
     #[test]
-    fn repair操作版本與registry一致() {
+    fn repair_operation_version_matches_registry() {
         let root = repository_root();
         let registry: Value =
             serde_json::from_slice(&fs::read(root.join(REGISTRY_PATH)).unwrap()).unwrap();
@@ -1875,9 +1922,7 @@ mod tests {
             odf_core::RepairOperation::ConvergeDuplicateAutomaticStyles {
                 style_family: odf_core::StyleFamily::Paragraph,
             },
-            // ADR-0074 §2.5（2026-08-27）：恢復 production，v1 → v2。
             odf_core::RepairOperation::DeleteUnusedConvertedNamedStyles,
-            // ADR-0079（2026-08-30）：`testBuildOnly` 原型轉 production，v1。
             odf_core::RepairOperation::RenameConvertedNamedStyles,
         ]
         .into_iter()
@@ -1887,22 +1932,24 @@ mod tests {
 
         assert_eq!(
             declared, implemented,
-            "registry 的 production 版本與 RepairOperation::version() 必須逐項相同"
+            "registry's production versions and RepairOperation::version() must match \
+             item for item"
         );
 
-        // 同一個版本也必須是 protocol 唯一接受的那一個。
+        // The same version must also be the only one the protocol accepts.
         for (name, version) in &declared {
             assert!(
                 valid_repair_operation_request(&json!({
                     "name": name, "operationVersion": version
                 })),
-                "protocol 必須接受 registry 宣告的 production 版本：{name} v{version}"
+                "the protocol must accept the production version declared by the \
+                 registry: {name} v{version}"
             );
             assert!(
                 !valid_repair_operation_request(&json!({
                     "name": name, "operationVersion": version - 1
                 })),
-                "protocol 必須拒絕前一版：{name} v{}",
+                "the protocol must reject the previous version: {name} v{}",
                 version - 1
             );
         }
@@ -2080,7 +2127,7 @@ mod tests {
     /// The non-empty check guards against a vacuous pass: a section that is present but
     /// empty would satisfy every rule without anything being examined.
     #[test]
-    fn registry_invariants_真實registry四區段皆通過() {
+    fn registry_invariants_real_registry_passes_all_sections() {
         let registry = real_registry();
         if let Err(error) = check_registry_invariants(&registry) {
             panic!("{REGISTRY_PATH} violates the registry invariants:\n{error}");
@@ -2100,7 +2147,7 @@ mod tests {
 
     /// A missing section must not read as "nothing to check".
     #[test]
-    fn registry_invariants_缺區段即拒() {
+    fn registry_invariants_missing_section_is_rejected() {
         let mut mutated = real_registry();
         mutated.as_object_mut().unwrap().remove("testOperations");
         let error = check_registry_invariants(&mutated).expect_err("a missing section is an error");
@@ -2112,7 +2159,7 @@ mod tests {
 
     /// (b) rule 1 — `T-0087-4`: `"production": "true"` (string) or no `production` key.
     #[test]
-    fn registry_invariants_rule1_production非布林或缺鍵() {
+    fn registry_invariants_rule1_production_not_boolean_or_missing() {
         // The ticket's shape: a string "true" — every `as_bool()` filter treats it as not
         // production, so the row silently leaves every population.
         let mut mutated = real_registry();
@@ -2131,7 +2178,7 @@ mod tests {
 
     /// (b) rule 2 — `T-0089-2`: one name, two `production: true` rows.
     #[test]
-    fn registry_invariants_rule2_同名兩筆production_true() {
+    fn registry_invariants_rule2_duplicate_production_true_for_one_name() {
         // The ticket's shape on the `apply` side: a version bump adds the new row and
         // forgets to flip the old one. Both rows are `true`, both in productionOperations,
         // with distinct versions — only rule 2 is violated.
@@ -2181,7 +2228,7 @@ mod tests {
     /// (b) rule 3 — `T-0089-3`: `production: true` inside `supersededOperations` or
     /// `testOperations`.
     #[test]
-    fn registry_invariants_rule3_superseded與test區段不得有production_true() {
+    fn registry_invariants_rule3_superseded_and_test_sections_reject_production_true() {
         // testOperations: its only row has a name that appears nowhere else, so flipping
         // it violates rule 3 alone.
         let mut mutated = real_registry();
@@ -2214,7 +2261,7 @@ mod tests {
     /// test goes red under a mutation of either rule 2 or rule 3 (see redcase.log); the
     /// four per-rule tests above each depend on exactly one.
     #[test]
-    fn registry_invariants_superseded舊版保留production_true時rule2與rule3並報() {
+    fn registry_invariants_superseded_row_kept_true_reports_rule2_and_rule3() {
         let mut mutated = real_registry();
         mutated["supersededOperations"][0]["production"] = json!(true);
         let error = check_registry_invariants(&mutated).expect_err("must be rejected");
@@ -2226,7 +2273,7 @@ mod tests {
 
     /// (b) rule 4 — `(name, operationVersion)` duplicated, across and within sections.
     #[test]
-    fn registry_invariants_rule4_name與版本對跨區段唯一() {
+    fn registry_invariants_rule4_name_version_pair_unique_across_sections() {
         // Across sections: copy a live row into supersededOperations as `production:
         // false` — rule 3 holds (false), rule 2 holds (still one true row), only the
         // pair repeats.
@@ -2258,20 +2305,22 @@ mod tests {
         );
     }
 
-    /// `repairOperations` 的**每一筆**宣稱的 `schemaSha256` 都被重算。
+    /// **Every** record in `repairOperations` that declares a `schemaSha256` is
+    /// reverified.
     ///
-    /// 先前只有 `REPAIR_OPERATION_SCHEMAS` 列出的兩筆 production 紀錄被驗；
-    /// 被 superseded 的 v1（ADR-0033 §2.1.1 修訂 2 使其留在本區段）與
-    /// `testBuildOnly` 的實驗操作，其 hash **不被任何東西重算**——registry
-    /// 記著一個沒人檢查的值，看起來像保證，實際不是。
+    /// Previously only the two current production records listed in
+    /// `REPAIR_OPERATION_SCHEMAS` were verified; superseded old versions (which
+    /// deliberately stay in this section) and `testBuildOnly` experimental operations
+    /// had their hash checked by **nothing** — the registry held a value nobody
+    /// inspected, which looks like a guarantee without being one.
     ///
-    /// 本測試以**變異**證明該驗證會觸發：把任一筆宣稱的 hash 改掉，
-    /// `verify_repair_operation_schemas()` 必須失敗。
+    /// This test proves the check fires by **mutation**: tampering with any declared
+    /// hash must make `verify_repair_operation_schemas()` fail.
     #[test]
-    fn repair區段每筆宣稱的schema_hash都被重算() {
+    fn repair_section_every_declared_schema_hash_is_reverified() {
         let root = repository_root();
         let registry = fs::read(root.join(REGISTRY_PATH)).unwrap();
-        verify_repair_operation_schemas(&root, &registry).expect("現況必須通過");
+        verify_repair_operation_schemas(&root, &registry).expect("must pass as things stand");
 
         let value: Value = serde_json::from_slice(&registry).unwrap();
         let entries = value["repairOperations"].as_array().unwrap();
@@ -2282,50 +2331,45 @@ mod tests {
         assert_eq!(
             declaring.len(),
             30,
-            "三十筆皆宣稱 hash：delete v9（ADR-0098）／被 superseded 的 delete v8（ADR-0098）／\
-             converge v12（ADR-0097）／\
-             被 superseded 的 converge v11（ADR-0097）／\
-             delete_unused_converted_named_styles v4（ADR-0090）／\
-             rename_converted_named_styles v4（ADR-0090）／\
-             被 superseded 的 converge v10（ADR-0091）／\
-             被 superseded 的 delete v7（ADR-0089）／被 superseded 的 converge v9（ADR-0089）／\
-             被 superseded 的 delete_unused_converted_named_styles v3（ADR-0089）／\
-             被 superseded 的 rename_converted_named_styles v3（ADR-0089）／\
-             被 superseded 的 delete v6（ADR-0083）／被 superseded 的 delete v5（ADR-0082）／\
-             被 superseded 的 converge v8（ADR-0083）／被 superseded 的 converge v7（ADR-0082）／\
-             被 superseded 的 delete v4（ADR-0075）／被 superseded 的 converge v6（ADR-0075）／\
-             被 superseded 的 delete v3（ADR-0070）／\
-             被 superseded 的 delete v2（ADR-0033）／\
-             被 superseded 的 delete v1／被 superseded 的 converge v5（ADR-0070）／\
-             被 superseded 的 delete_unused_converted_named_styles v2（ADR-0074 §2.5）／\
-             被 superseded 的 delete_unused_converted_named_styles v1（ADR-0074）／\
-             被 superseded 的 converge v4（ADR-0068）／被 superseded 的 converge v3（ADR-0066）／\
-             被 superseded 的 converge v2（ADR-0064）／\
-             被 superseded 的 converge v1（ADR-0032）／experimental v0／\
-             被 superseded 的 rename_converted_named_styles v2（ADR-0083）／\
-             被 superseded 的 rename_converted_named_styles v1（ADR-0079）"
+            "thirty records must declare a hash: delete v9 (current) / superseded delete \
+             v8 / converge v12 (current) / superseded converge v11 / \
+             delete_unused_converted_named_styles v4 (current) / \
+             rename_converted_named_styles v4 (current) / superseded converge v10 / \
+             superseded delete v7 / superseded converge v9 / superseded \
+             delete_unused_converted_named_styles v3 / superseded \
+             rename_converted_named_styles v3 / superseded delete v6 / superseded delete \
+             v5 / superseded converge v8 / superseded converge v7 / superseded delete v4 \
+             / superseded converge v6 / superseded delete v3 / superseded delete v2 / \
+             superseded delete v1 / superseded converge v5 / superseded \
+             delete_unused_converted_named_styles v2 / superseded \
+             delete_unused_converted_named_styles v1 / superseded converge v4 / \
+             superseded converge v3 / superseded converge v2 / superseded converge v1 / \
+             experimental v0 / superseded rename_converted_named_styles v2 / superseded \
+             rename_converted_named_styles v1"
         );
         assert!(
             declaring
                 .iter()
                 .any(|entry| entry["production"] == Value::Bool(false)),
-            "至少一筆非 production——那正是先前沒被驗的那類"
+            "at least one record must be non-production — that is exactly the class that \
+             used to go unverified"
         );
 
-        // 逐筆變異：每一筆被改掉都必須使驗證失敗。
+        // Mutate one at a time: tampering with any single record must make verification
+        // fail.
         for index in 0..declaring.len() {
             let mut mutated = value.clone();
             mutated["repairOperations"][index]["schemaSha256"] = Value::String("0".repeat(64));
             let bytes = serde_json::to_vec(&mutated).unwrap();
             assert!(
                 verify_repair_operation_schemas(&root, &bytes).is_err(),
-                "第 {index} 筆的 schemaSha256 被竄改卻未被偵測"
+                "record {index}'s tampered schemaSha256 went undetected"
             );
         }
     }
 
     #[test]
-    fn protocol_schema_未知欄位版本action與矛盾mode拒絕() {
+    fn protocol_schema_rejects_unknown_field_version_and_action() {
         let valid = base_request("inspect");
         assert!(parse_request(&serde_json::to_vec(&valid).unwrap()).is_ok());
 
@@ -2350,14 +2394,14 @@ mod tests {
     }
 
     #[test]
-    fn protocol_schema_正式operation未知欄位版本與negative_zero皆拒絕() {
+    fn protocol_schema_production_operation_rejects_unknown_field_version_and_negative_zero() {
         let valid = production_apply_request();
         assert!(parse_request(&serde_json::to_vec(&valid).unwrap()).is_ok());
 
         let mut unknown = valid.clone();
         unknown["operations"][0]["target"]["xpath"] = json!("//text:p");
         let mut version = valid.clone();
-        // ADR-0090 落地後 v3 是 current；被拒的版本改取 v4（從未註冊）。
+        // v3 is the current version; the rejected version below is v4 (never registered).
         version["operations"][0]["operationVersion"] = json!(4);
         let mut too_long = valid.clone();
         too_long["operations"][0]["arguments"]["text"] = json!("x".repeat(100_001));
@@ -2382,7 +2426,7 @@ mod tests {
     }
 
     #[test]
-    fn protocol_schema_request_id與hash使用精確_ascii規則() {
+    fn protocol_schema_request_id_and_hash_use_exact_ascii_rules() {
         for value in ["", "has space", "含中文", &"a".repeat(65)] {
             assert!(!valid_request_id(value));
         }
@@ -2392,7 +2436,7 @@ mod tests {
     }
 
     #[test]
-    fn protocol_security_固定seed一萬筆mutation與request邊界() {
+    fn protocol_security_fixed_seed_mutation_fuzzing_and_request_boundary() {
         const SEED: u64 = 0x7034_5f73_6368_656d;
         let started = Instant::now();
         let valid = serde_json::to_vec(&base_request("inspect")).unwrap();
@@ -2460,7 +2504,8 @@ mod tests {
 
 #[cfg(test)]
 mod adr0090_prototype {
-    // 判準 4 之測試名由 ADR-0090 §4.4 以 grep 錨點指認，含大寫 ASCII，故不改名。
+    // These test names are pinned by an external grep anchor and contain uppercase
+    // ASCII, so they are not renamed.
     #![allow(non_snake_case)]
     use super::*;
     use odf_core::ValidationOdfVersion as OdfVersion;
@@ -2534,7 +2579,8 @@ mod adr0090_prototype {
 
 #[cfg(test)]
 mod adr0090_prototype_r3 {
-    // 判準 4 之測試名由 ADR-0090 §4.4 以 grep 錨點指認，含大寫 ASCII，故不改名。
+    // These test names are pinned by an external grep anchor and contain uppercase
+    // ASCII, so they are not renamed.
     #![allow(non_snake_case)]
     use serde_json::Value;
     use sha2::{Digest, Sha256};
