@@ -2,7 +2,7 @@
 """Acceptance gate for `repair`'s validation-verdict attempt policy.
 
 Built entirely on a self-produced fixture
-(`fixtures/p7/repair/P7-REPAIR-OVERSIZE.odt`, whose XML under validation
+(`fixtures/repair/P7-REPAIR-OVERSIZE.odt`, whose XML under validation
 totals 589,047 bytes against a 524,288 threshold), so it runs to completion
 without any corpus.
 
@@ -29,7 +29,7 @@ from odf_rs_lab.schema import SchemaViolation, StrictSchema
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
-FIXTURES = ROOT / "fixtures/p7/repair"
+FIXTURES = ROOT / "fixtures/repair"
 
 OVERSIZE = "P7-REPAIR-OVERSIZE.odt"
 UNDERSIZE = "P7-REPAIR-ORPHANS.odt"

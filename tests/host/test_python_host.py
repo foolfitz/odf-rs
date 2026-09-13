@@ -24,7 +24,7 @@ class PythonHostTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-host-test-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         shutil.copyfile(
-            ROOT / "fixtures/phase3/corpus/P3-ODT-1.4.odt",
+            ROOT / "fixtures/validation/corpus/P3-ODT-1.4.odt",
             self.workspace / "sample.odt",
         )
         self.config = ToolConfig.create(

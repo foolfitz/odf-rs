@@ -506,7 +506,7 @@ mod tests {
     #[test]
     #[cfg(feature = "protocol-test-operation")]
     fn experimental_case_parses_the_fixed_case() {
-        let path = temp_file(include_bytes!("../../../fixtures/phase2/cases/P2-ODT.json"));
+        let path = temp_file(include_bytes!("../../../fixtures/preservation/cases/P2-ODT.json"));
         let case = read_case(path.to_str().unwrap()).unwrap();
         assert_eq!(case.source, "P2-ODT.odt");
         assert_eq!(case.output, "output/P2-ODT.odt");
@@ -597,7 +597,7 @@ mod tests {
             Err("VALIDATION_REQUEST_SIZE_EXCEEDED")
         );
         println!(
-            "P3_RESOURCE_REQUEST_BOUNDARY_JSON={}",
+            "RESOURCE_REQUEST_BOUNDARY_JSON={}",
             serde_json::json!({
                 "schemaVersion": 1,
                 "id": "requestBytes",
@@ -634,7 +634,7 @@ mod tests {
             Some("VALIDATION_STDOUT_SIZE_EXCEEDED")
         );
         println!(
-            "P3_RESOURCE_STDOUT_BOUNDARY_JSON={}",
+            "RESOURCE_STDOUT_BOUNDARY_JSON={}",
             serde_json::json!({
                 "schemaVersion": 1,
                 "id": "stdoutBytes",

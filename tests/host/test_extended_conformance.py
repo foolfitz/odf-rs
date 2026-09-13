@@ -20,8 +20,8 @@ from odf_rs_lab import RustToolHost, ToolConfig
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
-EXTENDED = ROOT / "fixtures/p7/extended"
-P7_CORPUS = ROOT / "fixtures/p7/corpus"
+EXTENDED = ROOT / "fixtures/extended-conformance"
+STYLE_CORPUS = ROOT / "fixtures/styles/corpus"
 
 LOEXT = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
 
@@ -92,7 +92,7 @@ class ExtendedConformanceTests(unittest.TestCase):
         Omitting it would make "absent" and "filtered zero" indistinguishable
         to a consumer that does not know the profile.
         """
-        source = P7_CORPUS / "P7-ODT-STYLE-CHAIN.odt"
+        source = STYLE_CORPUS / "P7-ODT-STYLE-CHAIN.odt"
         for profile in ("strict-odf", "extended-odf"):
             with self.subTest(profile=profile):
                 result = self.validate(source, profile)
@@ -113,7 +113,7 @@ class ExtendedConformanceTests(unittest.TestCase):
         a serialization round trip cannot itself become a source of
         divergence between the two verdicts.
         """
-        source = P7_CORPUS / "P7-ODT-STYLE-CHAIN.odt"
+        source = STYLE_CORPUS / "P7-ODT-STYLE-CHAIN.odt"
         strict = self.validate(source, "strict-odf").response["result"]["validation"]
         extended = self.validate(source, "extended-odf").response["result"]["validation"]
         for field in ("valid", "schemaValid", "diagnosticCount"):

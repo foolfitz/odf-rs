@@ -2435,7 +2435,7 @@ mod tests {
         let elapsed = started.elapsed();
         assert!(elapsed.as_secs_f64() < 10.0, "elapsed={elapsed:?}");
         println!(
-            "P4_PROTOCOL_MUTATION_JSON={}",
+            "PROTOCOL_MUTATION_JSON={}",
             json!({
                 "seed": format!("0x{SEED:016x}"),
                 "cases": 10_000,

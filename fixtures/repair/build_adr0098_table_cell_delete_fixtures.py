@@ -18,8 +18,8 @@ import pathlib
 import xml.etree.ElementTree as ElementTree
 import zipfile
 
-BASE = pathlib.Path("fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt")
-OUTPUT_DIR = pathlib.Path("fixtures/p7/repair")
+BASE = pathlib.Path("fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt")
+OUTPUT_DIR = pathlib.Path("fixtures/repair")
 LOCK = OUTPUT_DIR / "fixtures-lock.json"
 PREFIX = "P7-ADR0098-CELL-"
 

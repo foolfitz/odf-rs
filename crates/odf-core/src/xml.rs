@@ -1262,7 +1262,7 @@ mod tests {
             "XML_LIMIT_NAME_BYTES"
         );
         println!(
-            "P3_RESOURCE_XML_BOUNDARIES_JSON={}",
+            "RESOURCE_XML_BOUNDARIES_JSON={}",
             serde_json::json!({
                 "schemaVersion": 1,
                 "cases": [
@@ -1328,7 +1328,7 @@ mod tests {
     fn fixed_corpus_fixtures_are_all_precisely_editable() {
         let fixture_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join("fixtures/phase2");
+            .join("fixtures/preservation");
         for case_path in fs::read_dir(fixture_root.join("cases")).unwrap() {
             let case_path = case_path.unwrap().path();
             let case: ReplaceTextCase =
@@ -1357,7 +1357,7 @@ mod tests {
     fn fixed_corpus_fixtures_survive_unmodified_serialize_reload() {
         let fixture_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join("fixtures/phase2");
+            .join("fixtures/preservation");
         for case_path in fs::read_dir(fixture_root.join("cases")).unwrap() {
             let case_path = case_path.unwrap().path();
             let case: ReplaceTextCase =

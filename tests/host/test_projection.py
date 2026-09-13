@@ -24,9 +24,9 @@ from odf_rs_lab import RustToolHost, ToolConfig
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
-P7_CORPUS = ROOT / "fixtures/p7/corpus"
-P5_CORPUS = ROOT / "fixtures/phase5/corpus"
-PROJECTION_FIXTURES = ROOT / "fixtures/p7/projection"
+STYLE_CORPUS = ROOT / "fixtures/styles/corpus"
+OPERATIONS_CORPUS = ROOT / "fixtures/operations/corpus"
+PROJECTION_FIXTURES = ROOT / "fixtures/projection"
 
 NS_STYLE = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
 NS_TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
@@ -82,7 +82,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         }
 
     def project(self, fixture: str, request_id: str = "projection-1") -> dict:
-        source_sha256 = self.stage(P7_CORPUS / fixture)
+        source_sha256 = self.stage(STYLE_CORPUS / fixture)
         result = self.host.invoke(self.project_request(fixture, source_sha256, request_id))
         self.assertEqual(result.exit_code, 0, result.response)
         self.assertEqual(result.response["status"], "success")
@@ -188,7 +188,7 @@ class ProjectionProtocolTests(unittest.TestCase):
     def test_an_address_the_projection_produces_can_be_fed_directly_to_a_style_operation_and_committed(self) -> None:
         """Producer to consumer, end to end."""
         fixture = "P7-ODT-STYLE-CHAIN.odt"
-        source_sha256 = self.stage(P7_CORPUS / fixture)
+        source_sha256 = self.stage(STYLE_CORPUS / fixture)
         projection = self.host.invoke(
             self.project_request(fixture, source_sha256, "projection-consume")
         )
@@ -229,7 +229,7 @@ class ProjectionProtocolTests(unittest.TestCase):
 
     def test_tampering_with_the_projected_style_name_is_blocked_by_a_precondition(self) -> None:
         fixture = "P7-ODT-STYLE-CHAIN.odt"
-        source_sha256 = self.stage(P7_CORPUS / fixture)
+        source_sha256 = self.stage(STYLE_CORPUS / fixture)
         projection = self.host.invoke(
             self.project_request(fixture, source_sha256, "projection-tamper")
         )
@@ -245,7 +245,7 @@ class ProjectionProtocolTests(unittest.TestCase):
 
     def test_tampering_with_the_projected_address_is_rejected(self) -> None:
         fixture = "P7-ODT-STYLE-CHAIN.odt"
-        source_sha256 = self.stage(P7_CORPUS / fixture)
+        source_sha256 = self.stage(STYLE_CORPUS / fixture)
         projection = self.host.invoke(
             self.project_request(fixture, source_sha256, "projection-address")
         )
@@ -262,7 +262,7 @@ class ProjectionProtocolTests(unittest.TestCase):
     def test_non_text_family_documents_are_rejected_fail_closed(self) -> None:
         for fixture in ("P5-ODS-MIN.ods", "P5-ODP-MIN.odp"):
             with self.subTest(fixture=fixture):
-                source_sha256 = self.stage(P5_CORPUS / fixture)
+                source_sha256 = self.stage(OPERATIONS_CORPUS / fixture)
                 result = self.host.invoke(
                     self.project_request(fixture, source_sha256, "projection-family")
                 )
@@ -296,7 +296,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         """Host-side re-verification (this corpus is fully returned in a single window)."""
         for fixture in FIXTURES:
             with self.subTest(fixture=fixture):
-                source_sha256 = self.stage(P7_CORPUS / fixture)
+                source_sha256 = self.stage(STYLE_CORPUS / fixture)
                 single = self.host.invoke(
                     self.project_request(fixture, source_sha256, "projection-single")
                 )
@@ -308,7 +308,7 @@ class ProjectionProtocolTests(unittest.TestCase):
 
     def test_an_offset_past_the_total_node_count_returns_an_empty_window(self) -> None:
         fixture = "P7-ODT-STYLE-CHAIN.odt"
-        source_sha256 = self.stage(P7_CORPUS / fixture)
+        source_sha256 = self.stage(STYLE_CORPUS / fixture)
         result = self.host.invoke(
             self.project_request(fixture, source_sha256, "projection-past-end", 9999)
         )
@@ -322,7 +322,7 @@ class ProjectionProtocolTests(unittest.TestCase):
 
     def test_a_mismatched_source_fingerprint_is_rejected(self) -> None:
         fixture = "P7-ODT-AUTOMATIC.odt"
-        self.stage(P7_CORPUS / fixture)
+        self.stage(STYLE_CORPUS / fixture)
         result = self.host.invoke(self.project_request(fixture, "0" * 64, "projection-sha"))
         self.assertNotEqual(result.exit_code, 0, result.response)
         self.assertEqual(result.response["error"]["code"], "SOURCE_HASH_MISMATCH")

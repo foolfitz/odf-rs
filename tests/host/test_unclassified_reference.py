@@ -34,7 +34,7 @@ from odf_rs_lab import RustToolHost, ToolConfig
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
-FIXTURES = ROOT / "fixtures/p7/projection"
+FIXTURES = ROOT / "fixtures/projection"
 
 UNCLASSIFIED = "P7-PROJ-UNCLASSIFIED-REF.odt"
 COLUMN_DEFAULT = "P7-PROJ-COLUMN-DEFAULT.odt"

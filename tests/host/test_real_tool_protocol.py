@@ -12,7 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(
     os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool")
 )
-SOURCE = ROOT / "fixtures/phase2/P2-ODT.odt"
+SOURCE = ROOT / "fixtures/preservation/P2-ODT.odt"
 
 
 def sha256(path: pathlib.Path) -> str:

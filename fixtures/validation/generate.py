@@ -188,7 +188,7 @@ def artifact_record(root: Path, path: Path, case_id: str, family: Family, versio
     data = path.read_bytes()
     return {
         "id": case_id,
-        "path": f"fixtures/phase3/{path.relative_to(root).as_posix()}",
+        "path": f"fixtures/validation/{path.relative_to(root).as_posix()}",
         "odfVersion": version,
         "family": family.code,
         "mimeType": family.media_type,
@@ -245,7 +245,7 @@ def main() -> None:
         "schemaVersion": 1,
         "corpusRevision": CORPUS_REVISION,
         "generatedAt": args.generated_at,
-        "generatedBy": "fixtures/phase3/generate.py",
+        "generatedBy": "fixtures/validation/generate.py",
         "license": PROJECT_LICENSE,
         "provenance": {
             "baseCorpusRevision": BASE_CORPUS_REVISION,
@@ -267,7 +267,7 @@ def main() -> None:
     (output / "corpus-lock.json").write_text(
         json.dumps(lock, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    shutil.copy2(repo / "fixtures/phase3/README.md", output / "README.md")
+    shutil.copy2(repo / "fixtures/validation/README.md", output / "README.md")
 
 
 if __name__ == "__main__":

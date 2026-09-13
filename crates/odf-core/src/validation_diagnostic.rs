@@ -524,6 +524,6 @@ mod tests {
                 serde_json::json!({"id": id, "response": response})
             }).collect::<Vec<_>>(),
         });
-        println!("P3_DIAGNOSTIC_CONTRACT_JSON={output}");
+        println!("DIAGNOSTIC_CONTRACT_JSON={output}");
     }
 }

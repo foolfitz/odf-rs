@@ -22,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(
     os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool")
 )
-CORPUS = ROOT / "fixtures/p7/corpus"
+CORPUS = ROOT / "fixtures/styles/corpus"
 
 NS_STYLE = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
 NS_TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"

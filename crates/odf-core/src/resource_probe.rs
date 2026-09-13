@@ -234,7 +234,7 @@ mod tests {
     fn in_process_three_iterations_are_deterministic_and_leave_source_unchanged() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join("fixtures/phase2");
+            .join("fixtures/preservation");
         let workspace = Workspace::open(&root).unwrap();
         let report = probe_xml_resources(
             &workspace,
@@ -257,7 +257,7 @@ mod tests {
     fn iteration_count_boundary_fails_closed() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join("fixtures/phase2");
+            .join("fixtures/preservation");
         let workspace = Workspace::open(&root).unwrap();
         for iterations in [0, MAX_ITERATIONS + 1] {
             assert_eq!(

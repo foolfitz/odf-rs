@@ -3615,7 +3615,7 @@ mod tests {
     fn fixture_parts(name: &str) -> (Vec<u8>, Vec<u8>) {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join("fixtures/p7/corpus")
+            .join("fixtures/styles/corpus")
             .join(name);
         let mut archive = ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
         let mut content = Vec::new();

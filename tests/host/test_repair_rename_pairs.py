@@ -52,7 +52,7 @@ itself, not left to a comment:
 
 `rename_converted_named_styles` and `delete_unused_converted_named_styles`
 act on named declarations in `styles.xml`, while the fixture generator
-tool only replaces `content.xml` — so `fixtures/p7/repair/` has no
+tool only replaces `content.xml` — so `fixtures/repair/` has no
 fixture for them. This file reuses that generator's **method** (copy from
 a pinned base, replace only the part under change, carry every other
 entry and its ZIP metadata over with `copy.copy(ZipInfo)`) to generate
@@ -76,8 +76,8 @@ from odf_rs_lab import RustToolHost, ToolConfig
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
-FIXTURES = ROOT / "fixtures/p7/repair"
-BASE = ROOT / "fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt"
+FIXTURES = ROOT / "fixtures/repair"
+BASE = ROOT / "fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt"
 
 REGISTRY = json.loads((ROOT / "schemas/operations/registry.json").read_text())
 RESPONSE_SCHEMA = json.loads(

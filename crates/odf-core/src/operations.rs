@@ -1329,7 +1329,7 @@ mod tests {
             },
         });
         let result = mutate_representative_operations(
-            &content("fixtures/phase5/corpus/P5-ODT-MIN.odt"),
+            &content("fixtures/operations/corpus/P5-ODT-MIN.odt"),
             ODT_MIME,
             &[operation],
             &ExecutionControl::default(),
@@ -1352,7 +1352,7 @@ mod tests {
             },
         });
         let result = mutate_representative_operations(
-            &content("fixtures/phase5/corpus/P5-ODP-MIN.odp"),
+            &content("fixtures/operations/corpus/P5-ODP-MIN.odp"),
             ODP_MIME,
             &[operation],
             &ExecutionControl::default(),
@@ -1366,7 +1366,7 @@ mod tests {
 
     #[test]
     fn replace_text_frame_text_rejects_unsupported_frame_structures() {
-        let source = String::from_utf8(content("fixtures/phase5/corpus/P5-ODP-MIN.odp")).unwrap();
+        let source = String::from_utf8(content("fixtures/operations/corpus/P5-ODP-MIN.odp")).unwrap();
         let operation = RepresentativeOperation::ReplaceTextFrameText(PresentationTextOperation {
             slide_name: "summary-slide".to_owned(),
             frame_name: "summary-text".to_owned(),
@@ -1427,7 +1427,7 @@ mod tests {
     /// limit and stays at 100,000.
     #[test]
     fn text_length_limits_differ_between_odp_and_odt() {
-        let source = content("fixtures/phase5/corpus/P5-ODP-MIN.odp");
+        let source = content("fixtures/operations/corpus/P5-ODP-MIN.odp");
         let accepted = mutate_representative_operations(
             &source,
             ODP_MIME,
@@ -1456,7 +1456,7 @@ mod tests {
         });
         assert!(
             mutate_representative_operations(
-                &content("fixtures/phase5/corpus/P5-ODT-MIN.odt"),
+                &content("fixtures/operations/corpus/P5-ODT-MIN.odt"),
                 ODT_MIME,
                 &[odt],
                 &ExecutionControl::default(),
@@ -1468,7 +1468,7 @@ mod tests {
     /// A frame that does not directly declare `auto-grow-height="false"` must fail closed.
     #[test]
     fn replace_text_frame_text_requires_auto_grow_height_disabled() {
-        let source = String::from_utf8(content("fixtures/phase5/corpus/P5-ODP-MIN.odp")).unwrap();
+        let source = String::from_utf8(content("fixtures/operations/corpus/P5-ODP-MIN.odp")).unwrap();
         let declaration = " draw:auto-grow-height=\"false\"";
         assert!(source.contains(declaration));
         let variants = [
@@ -1508,7 +1508,7 @@ mod tests {
     #[test]
     fn mutation_report_version_matches_registered_version() {
         let odp = mutate_representative_operations(
-            &content("fixtures/phase5/corpus/P5-ODP-MIN.odp"),
+            &content("fixtures/operations/corpus/P5-ODP-MIN.odp"),
             ODP_MIME,
             &[odp_operation("版本一致性".to_owned())],
             &ExecutionControl::default(),
@@ -1517,7 +1517,7 @@ mod tests {
         assert_eq!(odp.reports[0].operation_version, 4);
 
         let odt = mutate_representative_operations(
-            &content("fixtures/phase5/corpus/P5-ODT-MIN.odt"),
+            &content("fixtures/operations/corpus/P5-ODT-MIN.odt"),
             ODT_MIME,
             &[RepresentativeOperation::ReplaceTextBlock(
                 TextBlockOperation {
@@ -1584,7 +1584,7 @@ mod tests {
             },
         });
         let result = mutate_representative_operations(
-            &content("fixtures/phase5/corpus/P5-ODS-MIN.ods"),
+            &content("fixtures/operations/corpus/P5-ODS-MIN.ods"),
             ODS_MIME,
             &[operation],
             &ExecutionControl::default(),
@@ -1612,7 +1612,7 @@ mod tests {
             },
         });
         let error = mutate_representative_operations(
-            &content("fixtures/phase5/corpus/P5-ODT-MIN.odt"),
+            &content("fixtures/operations/corpus/P5-ODT-MIN.odt"),
             ODT_MIME,
             &[first, second],
             &ExecutionControl::default(),
@@ -1623,7 +1623,7 @@ mod tests {
 
     #[test]
     fn set_cell_range_values_supports_ten_thousand_cell_boundary() {
-        let source = content("fixtures/phase5/corpus/P5-ODS-RANGE-LIMIT-10000.ods");
+        let source = content("fixtures/operations/corpus/P5-ODS-RANGE-LIMIT-10000.ods");
         let current = vec![vec![ScalarValue::String(String::new()); 10_000]];
         let replacement = vec![vec![ScalarValue::String("界".to_owned()); 10_000]];
         let operation = RepresentativeOperation::SetCellRangeValues(CellRangeOperation {
@@ -1691,7 +1691,7 @@ mod tests {
         });
         assert_eq!(
             mutate_representative_operations(
-                &content("fixtures/phase5/corpus/P5-ODS-MIN.ods"),
+                &content("fixtures/operations/corpus/P5-ODS-MIN.ods"),
                 ODS_MIME,
                 &[ods],
                 &ExecutionControl::default(),

@@ -814,10 +814,10 @@ mod tests {
     }
 
     #[test]
-    fn fixed_phase2_fixtures_all_have_only_expected_differences() {
+    fn fixed_preservation_fixtures_all_have_only_expected_differences() {
         let fixture_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join("fixtures/phase2");
+            .join("fixtures/preservation");
         for case_path in fs::read_dir(fixture_root.join("cases")).unwrap() {
             let case_path = case_path.unwrap().path();
             let case: ReplaceTextCase =
@@ -846,10 +846,10 @@ mod tests {
     }
 
     #[test]
-    fn fixed_phase2_fixtures_unmodified_serialize_is_semantically_equivalent() {
+    fn fixed_preservation_fixtures_unmodified_serialize_is_semantically_equivalent() {
         let fixture_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join("fixtures/phase2");
+            .join("fixtures/preservation");
         for case_path in fs::read_dir(fixture_root.join("cases")).unwrap() {
             let case_path = case_path.unwrap().path();
             let case: ReplaceTextCase =

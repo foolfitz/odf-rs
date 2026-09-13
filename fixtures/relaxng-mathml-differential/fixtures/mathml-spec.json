@@ -5,7 +5,7 @@
   "generatedBy": "experiments/EXP-P3-002-jing-differential/probe/generate_mathml.py",
   "license": "MIT OR Apache-2.0",
   "base": {
-    "path": "fixtures/phase3/corpus/P3-ODP-1.4.odp",
+    "path": "fixtures/validation/corpus/P3-ODP-1.4.odp",
     "sha256": "0c7a973a0f37188fe0572a8345346909a2ac0d518e4d4694b4fda9c42c3e5c09",
     "part": "content.xml"
   },

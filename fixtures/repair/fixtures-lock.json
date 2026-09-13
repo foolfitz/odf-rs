@@ -126,7 +126,7 @@
  "license": "MIT OR Apache-2.0",
  "provenance": {
   "baseFixture": {
-   "path": "fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt",
+   "path": "fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt",
    "sha256": "c6addac1055af35d31447d028102b42fad6cf8fe99494ec4996ca379fc3b6fa4"
   },
   "method": "Only content.xml is replaced; every other entry and its ZIP metadata are carried over via copy.copy(ZipInfo)."

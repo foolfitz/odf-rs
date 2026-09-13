@@ -225,7 +225,7 @@
  "license": "MIT OR Apache-2.0",
  "provenance": {
   "baseFixture": {
-   "path": "fixtures/phase5/corpus/P5-ODT-MIN.odt",
+   "path": "fixtures/operations/corpus/P5-ODT-MIN.odt",
    "sha256": "95da20177fd9c5400fb82e2e76c45f165461663f46fbbeb26d3de5138e1ab29c"
   },
   "method": "content.xml and styles.xml are each replaced wholesale from the locked base; every other entry and its ZIP metadata are carried over unchanged.",

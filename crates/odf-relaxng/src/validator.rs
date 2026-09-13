@@ -275,7 +275,7 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/relaxng-readiness"
     );
-    const P0_FIXTURE_ROOT: &str = concat!(
+    const VALIDATOR_FIXES_ROOT: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/relaxng-validator-fixes"
     );
@@ -283,12 +283,12 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/relaxng-qname-context"
     );
-    const P3_QNAME_ROOT: &str = concat!(
+    const QNAME_ADVERSARIAL_ROOT: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/relaxng-qname-adversarial"
     );
-    const P3_CORPUS_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/phase3");
-    const P3_DIFFERENTIAL_ROOT: &str = concat!(
+    const VALIDATION_CORPUS_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/validation");
+    const DIFFERENTIAL_ROOT: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/relaxng-mathml-differential"
     );
@@ -343,15 +343,15 @@ mod tests {
             "inherited-xsd-token-pattern",
             "xsd-qname-data",
         ] {
-            let schema = test_schema(P0_FIXTURE_ROOT, &format!("{stem}.rng"));
+            let schema = test_schema(VALIDATOR_FIXES_ROOT, &format!("{stem}.rng"));
             assert!(verdict(
                 &schema,
-                P0_FIXTURE_ROOT,
+                VALIDATOR_FIXES_ROOT,
                 &format!("{stem}.valid.xml")
             ));
             assert!(!verdict(
                 &schema,
-                P0_FIXTURE_ROOT,
+                VALIDATOR_FIXES_ROOT,
                 &format!("{stem}.invalid.xml")
             ));
         }
@@ -477,7 +477,7 @@ mod tests {
 
     #[test]
     fn qname_adversarial_matrix_matches_the_pre_registered_sixteen_cases() {
-        let root = Path::new(P3_QNAME_ROOT);
+        let root = Path::new(QNAME_ADVERSARIAL_ROOT);
         let spec: QNameSpec =
             serde_json::from_str(&fixture(root.join("fixture-spec.json"))).unwrap();
         assert_eq!(spec.schema_version, 1);
@@ -489,7 +489,7 @@ mod tests {
         for source in spec.schemas {
             let path = root.join(&source.path);
             assert_eq!(file_sha256(&path), source.sha256, "{}", source.id);
-            schemas.insert(source.id, test_schema(P3_QNAME_ROOT, &source.path));
+            schemas.insert(source.id, test_schema(QNAME_ADVERSARIAL_ROOT, &source.path));
         }
 
         let mut rows = Vec::new();
@@ -503,7 +503,7 @@ mod tests {
             };
             let actual = verdict(
                 schemas.get(&case.schema_id).expect("fixed schema ID"),
-                P3_QNAME_ROOT,
+                QNAME_ADVERSARIAL_ROOT,
                 &case.path,
             );
             rows.push(serde_json::json!({
@@ -519,7 +519,7 @@ mod tests {
             "fixtureRevision": spec.fixture_revision,
             "cases": rows,
         });
-        println!("P3_QNAME_MATRIX_JSON={output}");
+        println!("QNAME_MATRIX_JSON={output}");
         assert!(
             output["cases"]
                 .as_array()
@@ -560,7 +560,7 @@ mod tests {
 
     #[test]
     fn schema_matrix_nine_positive_cases_and_twenty_seven_mutations_match_fixed_verdicts() {
-        let root = Path::new(P3_CORPUS_ROOT);
+        let root = Path::new(VALIDATION_CORPUS_ROOT);
         let lock: serde_json::Value =
             serde_json::from_str(&fixture(root.join("corpus-lock.json"))).unwrap();
         assert_eq!(lock["corpusRevision"], "2026-08-04.1");
@@ -586,7 +586,7 @@ mod tests {
             let relative = case["path"]
                 .as_str()
                 .unwrap()
-                .strip_prefix("fixtures/phase3/")
+                .strip_prefix("fixtures/validation/")
                 .unwrap();
             let path = root.join(relative);
             assert_eq!(file_sha256(&path), case["sha256"]);
@@ -612,7 +612,7 @@ mod tests {
             let relative = case["path"]
                 .as_str()
                 .unwrap()
-                .strip_prefix("fixtures/phase3/")
+                .strip_prefix("fixtures/validation/")
                 .unwrap();
             let path = root.join(relative);
             assert_eq!(file_sha256(&path), case["sha256"]);
@@ -635,7 +635,7 @@ mod tests {
             "corpusRevision": lock["corpusRevision"],
             "cases": rows,
         });
-        println!("P3_SCHEMA_MATRIX_JSON={output}");
+        println!("SCHEMA_MATRIX_JSON={output}");
         assert_eq!(output["cases"].as_array().unwrap().len(), 72);
         assert!(
             output["cases"]
@@ -648,7 +648,7 @@ mod tests {
 
     #[test]
     fn mathml_regression_uses_the_odf_main_schema_and_rejects_the_namespace_counterexample() {
-        let root = Path::new(P3_DIFFERENTIAL_ROOT);
+        let root = Path::new(DIFFERENTIAL_ROOT);
         let spec: serde_json::Value =
             serde_json::from_str(&fixture(root.join("fixtures/mathml-spec.json"))).unwrap();
         assert_eq!(spec["fixtureRevision"], "2026-08-04.1");
@@ -672,7 +672,7 @@ mod tests {
             }));
         }
         println!(
-            "P3_MATHML_MATRIX_JSON={}",
+            "MATHML_MATRIX_JSON={}",
             serde_json::json!({"schemaVersion": 1, "cases": rows})
         );
     }
@@ -684,7 +684,7 @@ mod tests {
         let conformance = [
             (
                 "P0-FIX-NAME-PREFIX",
-                P0_FIXTURE_ROOT,
+                VALIDATOR_FIXES_ROOT,
                 "xml-syntax-name-element-prefix.rng",
                 vec![
                     ("xml-syntax-name-element-prefix.valid.xml", true),
@@ -693,7 +693,7 @@ mod tests {
             ),
             (
                 "P0-FIX-DATATYPE-INHERITANCE",
-                P0_FIXTURE_ROOT,
+                VALIDATOR_FIXES_ROOT,
                 "inherited-xsd-token-pattern.rng",
                 vec![
                     ("inherited-xsd-token-pattern.valid.xml", true),
@@ -702,7 +702,7 @@ mod tests {
             ),
             (
                 "P0-FIX-QNAME-DATA",
-                P0_FIXTURE_ROOT,
+                VALIDATOR_FIXES_ROOT,
                 "xsd-qname-data.rng",
                 vec![
                     ("xsd-qname-data.valid.xml", true),

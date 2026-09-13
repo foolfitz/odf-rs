@@ -26,7 +26,7 @@ from odf_rs_lab.protocol import ProtocolError
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
-FIXTURES = ROOT / "fixtures/p7/repair"
+FIXTURES = ROOT / "fixtures/repair"
 
 TEXT_ORPHANS = "P7-REPAIR-TEXT-ORPHANS.odt"
 

@@ -1632,7 +1632,7 @@ mod tests {
     );
     const ALIEN_FIXTURE_ROOT: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/alien-profile-correction"
+        "/../../fixtures/alien-namespace"
     );
     const RNG_NS: &[u8] = b"http://relaxng.org/ns/structure/1.0";
 
@@ -2674,7 +2674,7 @@ mod tests {
 
     #[test]
     fn five_package_boundaries_pass_at_the_limit_and_fail_one_over() {
-        let bytes = include_bytes!("../../../fixtures/phase3/corpus/P3-ODT-1.4.odt");
+        let bytes = include_bytes!("../../../fixtures/validation/corpus/P3-ODT-1.4.odt");
         let baseline = inspect_package(
             &mut Cursor::new(bytes.as_slice()),
             &ResourceLimits::default(),
@@ -2760,7 +2760,7 @@ mod tests {
             }));
         }
         println!(
-            "P3_RESOURCE_PACKAGE_BOUNDARIES_JSON={}",
+            "RESOURCE_PACKAGE_BOUNDARIES_JSON={}",
             serde_json::json!({
                 "schemaVersion": 1,
                 "cases": rows,
@@ -2825,7 +2825,7 @@ mod tests {
             }));
         }
 
-        let bytes = include_bytes!("../../../fixtures/phase3/corpus/P3-ODT-1.4.odt");
+        let bytes = include_bytes!("../../../fixtures/validation/corpus/P3-ODT-1.4.odt");
         let limits = ResourceLimits::default();
         let controls = {
             let cancelled = ExecutionControl::for_limits(&limits);
@@ -2861,7 +2861,7 @@ mod tests {
             }));
         }
         println!(
-            "P3_RESOURCE_FAILURES_JSON={}",
+            "RESOURCE_FAILURES_JSON={}",
             serde_json::json!({"schemaVersion": 1, "cases": rows})
         );
     }

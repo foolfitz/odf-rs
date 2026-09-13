@@ -32,8 +32,8 @@ from odf_rs_lab import RustToolHost, ToolConfig
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
-EXTENDED = ROOT / "fixtures/p7/extended"
-P7_CORPUS = ROOT / "fixtures/p7/corpus"
+EXTENDED = ROOT / "fixtures/extended-conformance"
+STYLE_CORPUS = ROOT / "fixtures/styles/corpus"
 
 # A source that is non-conformant under `strict-odf` — `apply` must reject
 # it during precondition validation.
@@ -125,7 +125,7 @@ class ReadContractTests(unittest.TestCase):
         )
 
     def test_each_of_the_three_read_only_actions_sends_a_version_stamp_matching_the_advertisement(self) -> None:
-        source_sha256 = self.stage(P7_CORPUS / CONFORMING)
+        source_sha256 = self.stage(STYLE_CORPUS / CONFORMING)
         advertised = self.advertised(CONFORMING, source_sha256)
         self.assertEqual(sorted(advertised), ["inspect", "project", "validate"])
         for action in ("inspect", "project", "validate"):

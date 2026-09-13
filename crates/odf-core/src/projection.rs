@@ -2183,11 +2183,11 @@ mod tests {
     }
 
     fn fixture_parts(name: &str) -> (Vec<u8>, Vec<u8>) {
-        // Some fixtures live in `fixtures/p7/projection/`; the rest are in the corpus.
+        // Some fixtures live in `fixtures/projection/`; the rest are in the corpus.
         let directory = if name.starts_with("P7-PROJ-") {
-            "fixtures/p7/projection"
+            "fixtures/projection"
         } else {
-            "fixtures/p7/corpus"
+            "fixtures/styles/corpus"
         };
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")

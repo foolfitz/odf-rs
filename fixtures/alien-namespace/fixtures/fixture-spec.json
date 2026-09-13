@@ -5,7 +5,7 @@
   "generatedBy": "experiments/EXP-P3-010-alien-profile-correction/probe/generate.py",
   "license": "MIT OR Apache-2.0",
   "base": {
-    "path": "fixtures/phase3/corpus/P3-ODT-1.4.odt",
+    "path": "fixtures/validation/corpus/P3-ODT-1.4.odt",
     "sha256": "caca7ad6cca1ad8f3fb65c58d3571bbe779ef9e6f2bc96259f7c3a7509625fcb"
   },
   "cases": [

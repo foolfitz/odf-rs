@@ -116,13 +116,13 @@
    "sha256": "ad49f575fb893796e41ae4d7e55288290b8fbfd9410cf83c135945b06f57eaea"
   }
  },
- "note": "Synthetic fixtures; they carry no claim about any real-world document. schemaVersion 2 (landed with ADR-0091): this directory now has two fixture sets from different sources, so each row's base and rationale are listed explicitly under `sets`, named by `fixtures[*].set`, rather than relying on a single top-level base/decision -- ADR-0034's six fixtures are rewritten from `fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt`, and ADR-0091's seventeen are rewritten from `fixtures/corpus/CORPUS-ODT-MIN.odt`. `tools/build_projection_fixtures.py` is only the recipe for ADR-0034's six; the recipe for ADR-0091's seventeen is `probes/2026-09-04d-adr-0091-acceptance-instruments/build_syn.py` -- its output has already been committed, and the bytes themselves are what the acceptance criteria name, so it must not be rebuilt and overwritten.",
+ "note": "Synthetic fixtures; they carry no claim about any real-world document. schemaVersion 2 (landed with ADR-0091): this directory now has two fixture sets from different sources, so each row's base and rationale are listed explicitly under `sets`, named by `fixtures[*].set`, rather than relying on a single top-level base/decision -- ADR-0034's six fixtures are rewritten from `fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt`, and ADR-0091's seventeen are rewritten from `fixtures/corpus/CORPUS-ODT-MIN.odt`. `tools/build_projection_fixtures.py` is only the recipe for ADR-0034's six; the recipe for ADR-0091's seventeen is `probes/2026-09-04d-adr-0091-acceptance-instruments/build_syn.py` -- its output has already been committed, and the bytes themselves are what the acceptance criteria name, so it must not be rebuilt and overwritten.",
  "revision": "2026-09-04.1",
  "schemaVersion": 2,
  "sets": {
   "ADR-0034": {
    "base": {
-    "path": "fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt",
+    "path": "fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt",
     "sha256": "c6addac1055af35d31447d028102b42fad6cf8fe99494ec4996ca379fc3b6fa4"
    },
    "decision": "decisions/ADR-0034-projection-table-cell-family.md",

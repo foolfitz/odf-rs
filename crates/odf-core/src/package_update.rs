@@ -2743,7 +2743,7 @@ mod tests {
     fn fixture_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join("fixtures/phase2")
+            .join("fixtures/preservation")
     }
 
     fn setup_from(
@@ -2770,24 +2770,24 @@ mod tests {
         setup_from(&fixture_root(), case_name)
     }
 
-    fn phase5_fixture_root() -> PathBuf {
+    fn operations_fixture_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join("fixtures/phase5/corpus")
+            .join("fixtures/operations/corpus")
     }
 
-    fn setup_phase5_odt() -> (PathBuf, Vec<u8>) {
+    fn setup_operations_odt() -> (PathBuf, Vec<u8>) {
         let root = test_dir();
         fs::create_dir(root.join("output")).unwrap();
-        let bytes = fs::read(phase5_fixture_root().join("P5-ODT-MIN.odt")).unwrap();
+        let bytes = fs::read(operations_fixture_root().join("P5-ODT-MIN.odt")).unwrap();
         fs::write(root.join("input.odt"), &bytes).unwrap();
         (root, bytes)
     }
 
-    fn setup_phase5_family(fixture: &str, source_name: &str) -> (PathBuf, Vec<u8>) {
+    fn setup_operations_family(fixture: &str, source_name: &str) -> (PathBuf, Vec<u8>) {
         let root = test_dir();
         fs::create_dir(root.join("output")).unwrap();
-        let bytes = fs::read(phase5_fixture_root().join(fixture)).unwrap();
+        let bytes = fs::read(operations_fixture_root().join(fixture)).unwrap();
         fs::write(root.join(source_name), &bytes).unwrap();
         (root, bytes)
     }
@@ -2938,7 +2938,7 @@ mod tests {
 
     #[test]
     fn ascii_entry_only_allows_narrow_utf8_and_descriptor_classification() {
-        let correction_root = fixture_root().parent().unwrap().join("phase2-corrections");
+        let correction_root = fixture_root().parent().unwrap().join("preservation-odp-v2");
         let (root, case, source_bytes) = setup_from(&correction_root, "P2-ODP-v2");
         let workspace = Workspace::open(&root).unwrap();
         let report = update_content_xml(
@@ -3192,7 +3192,7 @@ mod tests {
     /// `create_paragraph_style` via `update_style_operation_validated`
     /// had been. The three tests below each take that operation's
     /// existing passing-test literal, set flag bits 1-2 on **every
-    /// Deflate member** of the phase 5 family's minimal fixtures, and
+    /// Deflate member** of the operations corpus's minimal fixtures, and
     /// require commit to succeed, validation to pass, and
     /// `DEFLATE_LEVEL_HINT_NORMALIZATION` to appear in
     /// `classified_differences`. Red case: reverting the mask in
@@ -3203,7 +3203,7 @@ mod tests {
         source_name: &str,
         operation: RepresentativeOperation,
     ) {
-        let (root, source_bytes) = setup_phase5_family(fixture, source_name);
+        let (root, source_bytes) = setup_operations_family(fixture, source_name);
         let (patched, touched) = set_level_bits(&source_bytes, |_, method| method == 8);
         assert!(touched >= 2, "{fixture} has at least one Deflate member, one at the local header and one at the central directory");
         assert_ne!(patched, source_bytes);
@@ -3615,7 +3615,7 @@ mod tests {
 
     #[test]
     fn representative_plan_is_read_only_and_reports_target_and_postcondition() {
-        let (root, source_bytes) = setup_phase5_odt();
+        let (root, source_bytes) = setup_operations_odt();
         let workspace = Workspace::open(&root).unwrap();
         let operation = text_operation("section-summary", "原始執行摘要", "核准後摘要");
         let plan = plan_representative_operation_update(
@@ -3646,7 +3646,7 @@ mod tests {
 
     #[test]
     fn representative_commit_publishes_exactly_one_complete_artifact_after_validation() {
-        let (root, source_bytes) = setup_phase5_odt();
+        let (root, source_bytes) = setup_operations_odt();
         let workspace = Workspace::open(&root).unwrap();
         let operation = text_operation("section-summary", "原始執行摘要", "核准後摘要");
         let report = update_representative_operations_validated(
@@ -3679,7 +3679,7 @@ mod tests {
 
     #[test]
     fn representative_batch_publishes_nothing_if_any_entry_is_stale() {
-        let (root, source_bytes) = setup_phase5_odt();
+        let (root, source_bytes) = setup_operations_odt();
         let workspace = Workspace::open(&root).unwrap();
         let operations = [
             text_operation("section-summary", "原始執行摘要", "核准後摘要"),
@@ -3725,7 +3725,7 @@ mod tests {
             (Fault::DeadlineBeforePublish, "DEADLINE_EXCEEDED"),
         ];
         for (fault, expected) in cases {
-            let (root, source_bytes) = setup_phase5_odt();
+            let (root, source_bytes) = setup_operations_odt();
             let workspace = Workspace::open(&root).unwrap();
             let operation = text_operation("section-summary", "原始執行摘要", "核准後摘要");
             let error = update_representative_operations_inner(
@@ -3823,7 +3823,7 @@ mod tests {
 
         for (family, fixture, source_name, operation) in families {
             for (fault, expected) in faults {
-                let (root, source_bytes) = setup_phase5_family(fixture, source_name);
+                let (root, source_bytes) = setup_operations_family(fixture, source_name);
                 let workspace = Workspace::open(&root).unwrap();
                 let error = update_representative_operations_inner(
                     &workspace,
@@ -3856,7 +3856,7 @@ mod tests {
 
     #[test]
     fn representative_publish_race_does_not_overwrite_competitor() {
-        let (root, source_bytes) = setup_phase5_odt();
+        let (root, source_bytes) = setup_operations_odt();
         let workspace = Workspace::open(&root).unwrap();
         let operation = text_operation("section-summary", "原始執行摘要", "核准後摘要");
         let error = update_representative_operations_inner(

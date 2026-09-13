@@ -286,7 +286,7 @@ class RepairCapabilityTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-repair-cap-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         shutil.copyfile(
-            ROOT / "fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt", self.workspace / "doc.odt"
+            ROOT / "fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt", self.workspace / "doc.odt"
         )
         self.host = RustToolHost(
             ToolConfig.create(BINARY.resolve(), self.workspace, ROOT.resolve())
@@ -378,7 +378,7 @@ class ProtocolTestOperationBuildTests(unittest.TestCase):
 
     def test_repair_side_test_operation_is_accepted_by_the_feature_build(self) -> None:
         """`experimental_drop_unused_paragraph_styles` v0: the repair-side feature-gated operation."""
-        source_sha256 = self.stage_fixture("fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt")
+        source_sha256 = self.stage_fixture("fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt")
         result = self.host.invoke(
             {
                 "protocolVersion": 1,
@@ -402,7 +402,7 @@ class ProtocolTestOperationBuildTests(unittest.TestCase):
 
     def test_apply_side_test_operation_is_accepted_by_the_feature_build(self) -> None:
         """`experimental_replace_text` v0: the apply-side feature-gated operation."""
-        source_sha256 = self.stage_fixture("fixtures/phase2/P2-ODT.odt")
+        source_sha256 = self.stage_fixture("fixtures/preservation/P2-ODT.odt")
         result = self.host.invoke(
             {
                 "protocolVersion": 1,

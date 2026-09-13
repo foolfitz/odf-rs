@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Acceptance gate for `delete_unused_automatic_styles`.
 
-Built entirely on **self-produced** fixtures (`fixtures/p7/repair/`), so it
+Built entirely on **self-produced** fixtures (`fixtures/repair/`), so it
 runs to completion without any corpus — real-document corpora are allowed to
 be skipped and are explicitly not a regression gate.
 
@@ -33,7 +33,7 @@ from odf_rs_lab import RustToolHost, ToolConfig
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
-FIXTURES = ROOT / "fixtures/p7/repair"
+FIXTURES = ROOT / "fixtures/repair"
 
 NS_OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 NS_STYLE = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"

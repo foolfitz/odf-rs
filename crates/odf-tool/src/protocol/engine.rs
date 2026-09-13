@@ -2068,7 +2068,7 @@ mod tests {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&path).unwrap();
-        let bytes = include_bytes!("../../../../fixtures/phase3/corpus/P3-ODT-1.4.odt");
+        let bytes = include_bytes!("../../../../fixtures/validation/corpus/P3-ODT-1.4.odt");
         fs::write(path.join("sample.odt"), bytes).unwrap();
         path
     }
@@ -2082,7 +2082,7 @@ mod tests {
         ));
         fs::create_dir(&path).unwrap();
         fs::create_dir(path.join("output")).unwrap();
-        let bytes = include_bytes!("../../../../fixtures/phase2/P2-ODT.odt");
+        let bytes = include_bytes!("../../../../fixtures/preservation/P2-ODT.odt");
         fs::write(path.join("P2-ODT.odt"), bytes).unwrap();
         path
     }
@@ -2173,7 +2173,7 @@ mod tests {
         fs::create_dir(path.join("output")).unwrap();
         let bytes = fs::read(
             repository_root()
-                .join("fixtures/phase5/corpus")
+                .join("fixtures/operations/corpus")
                 .join(fixture),
         )
         .unwrap();
@@ -2727,7 +2727,7 @@ mod tests {
     #[test]
     fn repair_projection_failure_is_carried_by_per_cause_message_with_zero_diagnostics() {
         let (root, source) =
-            fixture_workspace("fixtures/p7/projection/P7-PROJ-UNCLASSIFIED-REF.odt");
+            fixture_workspace("fixtures/projection/P7-PROJ-UNCLASSIFIED-REF.odt");
         let request = repair_request(&sha256_hex(&source), "plan");
         let (exit, stdout) = run_protocol(
             &root,
@@ -2762,8 +2762,8 @@ mod tests {
     #[test]
     fn repair_family_mismatch_uses_the_operation_code_with_zero_diagnostics() {
         for fixture in [
-            "fixtures/phase5/corpus/P5-ODS-MIN.ods",
-            "fixtures/phase5/corpus/P5-ODP-MIN.odp",
+            "fixtures/operations/corpus/P5-ODS-MIN.ods",
+            "fixtures/operations/corpus/P5-ODP-MIN.odp",
         ] {
             for operation in [
                 "delete_unused_automatic_styles",
@@ -2917,7 +2917,7 @@ mod tests {
     /// document with both parts present, past the projection gate, where all four
     /// production repair operations' `plan` reaches past the parser (either succeeding
     /// or returning `REPAIR_METRIC_NOT_IMPROVED`).
-    const CAPABILITY_BINDING_FIXTURE: &str = "fixtures/p7/repair/P7-REPAIR-ORPHANS.odt";
+    const CAPABILITY_BINDING_FIXTURE: &str = "fixtures/repair/P7-REPAIR-ORPHANS.odt";
 
     fn registry_json() -> Value {
         serde_json::from_slice(
@@ -3223,7 +3223,7 @@ mod tests {
 
     #[test]
     fn both_parts_absent_keeps_true_invalid_behaviour() {
-        let fixture = "fixtures/p7/extended/P7-EXT-BOTH-PARTS-ABSENT.odt";
+        let fixture = "fixtures/extended-conformance/P7-EXT-BOTH-PARTS-ABSENT.odt";
         for action in ["inspect", "project"] {
             let (root, source) = fixture_workspace(fixture);
             let request = simple_action_request(action, &sha256_hex(&source));
