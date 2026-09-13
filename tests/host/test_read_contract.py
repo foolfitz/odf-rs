@@ -1,19 +1,25 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""ADR-0069 `K-6`：三個唯讀 kind 的讀取契約版本戳，**自呼叫端觀測**。
+"""The read-contract version stamp for the three read-only kinds, observed from the caller's side.
 
-`K-6` 課下的 cargo 測試比的是 schema 的兩處宣告與 build 常數；它從不觀測引擎
-送出什麼。ADR-0069 落地時 `"kind": "validate"` 有**三個**送出點而只改了兩個，
-於是 `apply` 對不合規來源的拒絕回應缺 required 的 `readContractVersion`——
-431 根 cargo 測試、177 根 host 測試、`verify-protocol` 全數保持綠色，因為
-**沒有任何測試以 `action: apply` 打一份不合規的來源**
-（`adr-0069-rev1-review.md` 的 `A1`）。
+The cargo tests covering this compare two schema declarations against a build
+constant; they never observe what the engine actually sends. At one point,
+`"kind": "validate"` had **three** send sites but only two of them were
+updated when the read-contract stamp was introduced, so `apply`'s rejection
+response for a non-conformant source was missing the required
+`readContractVersion` — 431 cargo tests, 177 host tests, and the protocol
+verifier all stayed green, because **no test drove `action: apply` against a
+non-conformant source**.
 
-本檔補的就是那個缺口，而且是自消費端補：`RustToolHost.invoke()` 以 response
-schema 驗證工具的回應，缺欄位即 `HOST_RESPONSE_SCHEMA_INVALID`。修法落地前，
-本檔的 `test_apply拒絕不合規來源時附帶的validateResult帶版本戳` 直接拋該錯誤。
+This file fills exactly that gap, and fills it from the consumer's side:
+`RustToolHost.invoke()` validates the tool's response against the response
+schema, so a missing field raises `HOST_RESPONSE_SCHEMA_INVALID` right there.
+Before the fix landed, this file's regression test for that gap raised that
+error directly.
 
-`readContracts` 的廣告面另在此比對——廣告與回應分歧，呼叫端會拿到一個
-「廣告說 1、回應說別的」的管道，那正是版本戳存在的理由被抵銷。
+The `readContracts` advertisement is also compared here — if the
+advertisement and the response disagree, the caller ends up with a channel
+where "the advertisement says 1, the response says something else," which
+defeats the whole point of having a version stamp.
 """
 import hashlib
 import os
@@ -29,7 +35,8 @@ BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/
 EXTENDED = ROOT / "fixtures/p7/extended"
 P7_CORPUS = ROOT / "fixtures/p7/corpus"
 
-# 一份 `strict-odf` 下不合規的來源——`apply` 必須在前置驗證即拒絕。
+# A source that is non-conformant under `strict-odf` — `apply` must reject
+# it during precondition validation.
 NON_CONFORMING = "P7-EXT-FOREIGN.odt"
 CONFORMING = "P7-ODT-STYLE-CHAIN.odt"
 
@@ -37,7 +44,7 @@ CONFORMING = "P7-ODT-STYLE-CHAIN.odt"
 class ReadContractTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.fail("先建置 odf-tool binary")
+            self.fail("build the odf-tool binary first")
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-readcontract-host-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         (self.workspace / "output").mkdir()
@@ -53,7 +60,7 @@ class ReadContractTests(unittest.TestCase):
         return hashlib.sha256((self.workspace / source.name).read_bytes()).hexdigest()
 
     def advertised(self, fixture: str, source_sha256: str) -> dict:
-        """capability 廣告只在 `inspect` 的回應裡——沒有獨立的 capabilities action。"""
+        """The capability advertisement only appears in `inspect`'s response — there is no separate capabilities action."""
         response = self.host.invoke(
             {
                 "protocolVersion": 1,
@@ -101,10 +108,11 @@ class ReadContractTests(unittest.TestCase):
             },
         }
 
-    def test_apply拒絕不合規來源時附帶的validateResult帶版本戳(self) -> None:
-        """`A1` 的回歸測試。這條路徑此前完全沒有測試走過。"""
+    def test_apply_rejection_of_a_nonconforming_source_carries_a_version_stamp(self) -> None:
+        """Regression test for the gap described above. This path previously had no test coverage at all."""
         source_sha256 = self.stage(EXTENDED / NON_CONFORMING)
-        # invoke() 本身以 response schema 驗證工具回應；缺欄位在此即拋出。
+        # invoke() itself validates the tool's response against the response
+        # schema; a missing field raises here.
         result = self.host.invoke(self.apply_request(NON_CONFORMING, source_sha256))
         self.assertEqual(result.response["status"], "error")
         self.assertEqual(result.response["error"]["code"], "SOURCE_DOCUMENT_INVALID")
@@ -113,10 +121,10 @@ class ReadContractTests(unittest.TestCase):
         self.assertEqual(
             attached["readContractVersion"],
             self.advertised(NON_CONFORMING, source_sha256)["validate"],
-            "apply 拒絕所附的驗證報告，其讀取契約戳記與 capability 廣告分歧",
+            "the read-contract stamp on the validation report attached to an apply rejection disagrees with the capability advertisement",
         )
 
-    def test_三個唯讀動作各自送出與廣告一致的版本戳(self) -> None:
+    def test_each_of_the_three_read_only_actions_sends_a_version_stamp_matching_the_advertisement(self) -> None:
         source_sha256 = self.stage(P7_CORPUS / CONFORMING)
         advertised = self.advertised(CONFORMING, source_sha256)
         self.assertEqual(sorted(advertised), ["inspect", "project", "validate"])
@@ -139,7 +147,7 @@ class ReadContractTests(unittest.TestCase):
                 self.assertEqual(
                     response["result"]["readContractVersion"],
                     advertised[action],
-                    f"{action}：回應的讀取契約戳記與 capability 廣告分歧",
+                    f"{action}: the response's read-contract stamp disagrees with the capability advertisement",
                 )
 
 

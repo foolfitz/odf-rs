@@ -1,14 +1,21 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""ADR-0029 §4：`repair` action 的驗收 gate。
+"""Acceptance gate for the `repair` action.
 
-最承重的案例是 `test_輸出仍不合規仍回成功且如實回報`——那是 §2.5 的核心語意
-（`repair` 的 success 意義是「產出了一份如實描述的文件」，不是「產出了一份
-合規文件」）。沒有它，整份 ADR 的語意就沒有被釘住。
+The most load-bearing case is
+`test_output_is_still_nonconformant_but_still_returns_success_and_reports_it_honestly`
+— that is the core semantics: `repair`'s notion of success is "produced a
+document that honestly describes itself," not "produced a conformant
+document." Without it, nothing pins down what this whole action actually
+means.
 
-輸入為 `fixtures/real-world/corpus-lock.json` 登錄的真實文件（ADR-0028 以引用
-登錄，不收錄）。corpus 不可得時 `RepairActionTests` 整組 **skip**——依 ADR-0028 §2.2，
-該 corpus 不是回歸 gate，缺檔時靜默通過比沒有 gate 更糟，故明確 skip 而非假裝通過。
-`RepairCapabilityTests` 與 `ProtocolTestOperationBuildTests` 不需要 corpus、永不 skip。
+Inputs are real-world documents registered in
+`fixtures/real-world/corpus-lock.json` (registered by reference, not
+vendored). When the corpus is unavailable, the whole `RepairActionTests`
+class is **skipped** — that corpus is not a regression gate, and silently
+passing when the files are missing would be worse than having no gate at
+all, so it skips explicitly instead of pretending to pass.
+`RepairCapabilityTests` and `ProtocolTestOperationBuildTests` need no
+corpus and never skip.
 """
 import hashlib
 import json
@@ -27,9 +34,10 @@ BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/
 LOCK = ROOT / "fixtures/real-world/corpus-lock.json"
 CHECKOUT_ENV = "ODF_RS_REAL_WORLD_CORPUS"
 
-# 有未使用 paragraph automatic style、且驗證判定為 invalid（非 undetermined）者。
+# Has an unused paragraph automatic style, and its validation verdict is
+# invalid (not undetermined).
 REPAIRABLE = "商業登記申請書.odt"
-# paragraph automatic style 全部有使用者 → G-2 必然不改善。
+# Every paragraph automatic style has a user -> the metric cannot improve.
 UNIMPROVABLE = "02子女教育補助預借與請領.odt"
 
 
@@ -59,11 +67,11 @@ def fetch(checkout: pathlib.Path, name: str) -> bytes | None:
 CHECKOUT = corpus_checkout()
 
 
-@unittest.skipIf(CHECKOUT is None, f"真實文件 corpus 不可得（可設 ${CHECKOUT_ENV}）")
+@unittest.skipIf(CHECKOUT is None, f"the real-world document corpus is unavailable (set ${CHECKOUT_ENV})")
 class RepairActionTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.fail("先建置帶 protocol-test-operation feature 的 odf-tool binary")
+            self.fail("build the odf-tool binary with the protocol-test-operation feature first")
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-repair-host-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         (self.workspace / "output").mkdir()
@@ -77,7 +85,7 @@ class RepairActionTests(unittest.TestCase):
     def stage(self, name: str) -> str:
         data = fetch(CHECKOUT, name)
         if data is None:
-            self.skipTest(f"corpus 缺 {name} 或指紋不符")
+            self.skipTest(f"corpus is missing {name} or its fingerprint does not match")
         (self.workspace / "doc.odt").write_bytes(data)
         return hashlib.sha256(data).hexdigest()
 
@@ -122,9 +130,9 @@ class RepairActionTests(unittest.TestCase):
         )
         return plan, commit
 
-    # ---- §4 gate 2 ----
+    # ---- Happy path ----
 
-    def test_對schema不合規來源可完成plan_commit(self) -> None:
+    def test_plan_and_commit_succeed_for_a_schema_nonconformant_source(self) -> None:
         plan, commit = self.plan_then_commit(REPAIRABLE)
         self.assertEqual(plan.exit_code, 0, plan.response)
         self.assertEqual(commit.exit_code, 0, commit.response)
@@ -134,27 +142,27 @@ class RepairActionTests(unittest.TestCase):
         self.assertEqual(result["rewrittenParts"], ["content.xml"])
         self.assertTrue((self.workspace / "output/fixed.odt").is_file())
 
-    def test_輸出仍不合規仍回成功且如實回報(self) -> None:
-        """ADR-0029 §2.5 的核心語意；`R-3` 指出的最承重案例。"""
+    def test_output_is_still_nonconformant_but_still_returns_success_and_reports_it_honestly(self) -> None:
+        """The core semantics of this action; the most load-bearing case."""
         plan, commit = self.plan_then_commit(REPAIRABLE)
         self.assertEqual(commit.exit_code, 0, commit.response)
         self.assertEqual(commit.response["status"], "success")
 
         result = commit.response["result"]
         self.assertEqual(
-            result["sourceValidation"]["verdict"], "invalid", "輸入本來就不合規"
+            result["sourceValidation"]["verdict"], "invalid", "the input was already non-conformant"
         )
         self.assertEqual(
             result["outputValidation"]["verdict"],
             "invalid",
-            "輸出仍不合規——但這不影響 success",
+            "the output is still non-conformant -- but that does not affect success",
         )
         self.assertIn("errorCodes", result["outputValidation"])
-        self.assertTrue(result["outputValidation"]["errorCodes"], "須如實列出 error 碼")
+        self.assertTrue(result["outputValidation"]["errorCodes"], "must honestly list the error codes")
         self.assertTrue(result["baselineAvailable"])
-        self.assertEqual(result["newErrorCodes"], [], "修復不得使判定變壞")
+        self.assertEqual(result["newErrorCodes"], [], "the repair must not make the verdict worse")
 
-    def test_度量未改善時拒絕且零輸出(self) -> None:
+    def test_rejected_with_zero_output_when_the_metric_does_not_improve(self) -> None:
         plan, _ = self.plan_then_commit(UNIMPROVABLE)
         self.assertEqual(plan.exit_code, 5, plan.response)
         self.assertEqual(
@@ -162,8 +170,8 @@ class RepairActionTests(unittest.TestCase):
         )
         self.assertFalse((self.workspace / "output/fixed.odt").exists())
 
-    def test_冪等重跑第二次以終止訊號失敗(self) -> None:
-        """ADR-0029 §2.3 `R-10`：嚴格改善的語意後果，是終止訊號不是異常。"""
+    def test_a_second_idempotent_run_fails_with_a_termination_signal(self) -> None:
+        """A consequence of requiring strict improvement: this is a termination signal, not an exception."""
         _, commit = self.plan_then_commit(REPAIRABLE)
         self.assertEqual(commit.exit_code, 0, commit.response)
 
@@ -176,22 +184,22 @@ class RepairActionTests(unittest.TestCase):
         self.assertEqual(again.exit_code, 5, again.response)
         self.assertEqual(again.response["error"]["code"], "REPAIR_METRIC_NOT_IMPROVED")
 
-    def test_g1違反時拒絕且零輸出(self) -> None:
+    def test_rejected_with_zero_output_on_a_preservation_violation(self) -> None:
         source_sha256 = self.stage(REPAIRABLE)
         plan = self.host.invoke(
             self.repair_request(source_sha256, "plan", sabotage=True, output="output/sab.odt")
         )
-        # plan 必須預測 commit：G-1 於 plan 階段即攔下。
+        # plan must predict commit: the preservation violation is caught already at the plan stage.
         self.assertEqual(plan.exit_code, 5, plan.response)
         self.assertEqual(
             plan.response["error"]["code"], "REPAIR_PRESERVATION_VIOLATION"
         )
-        self.assertTrue(plan.response["diagnostics"], "須指出是哪個未宣告的 part")
+        self.assertTrue(plan.response["diagnostics"], "must name which undeclared part it is")
         self.assertEqual(plan.response["diagnostics"][0]["part"], "styles.xml")
         self.assertFalse((self.workspace / "output/sab.odt").exists())
 
-    def test_未修改的part逐byte保留(self) -> None:
-        """`G-1` 的實質：宣告集合以外的 part 一個 byte 都不得變。"""
+    def test_unmodified_parts_are_preserved_byte_for_byte(self) -> None:
+        """The substance of the preservation obligation: not one byte outside the declared set of parts may change."""
         source_sha256 = self.stage(REPAIRABLE)
         before = {}
         with zipfile.ZipFile(self.workspace / "doc.odt") as archive:
@@ -208,13 +216,13 @@ class RepairActionTests(unittest.TestCase):
             for info in archive.infolist():
                 digest = hashlib.sha256(archive.read(info.filename)).hexdigest()
                 if info.filename == "content.xml":
-                    self.assertNotEqual(digest, before[info.filename], "宣告的 part 應已改變")
+                    self.assertNotEqual(digest, before[info.filename], "the declared part should have changed")
                 else:
                     self.assertEqual(
-                        digest, before.get(info.filename), f"{info.filename} 必須逐 byte 保留"
+                        digest, before.get(info.filename), f"{info.filename} must be preserved byte for byte"
                     )
 
-    def test_來源檔本身不被改動(self) -> None:
+    def test_the_source_file_itself_is_not_modified(self) -> None:
         source_sha256 = self.stage(REPAIRABLE)
         plan = self.host.invoke(self.repair_request(source_sha256, "plan"))
         self.host.invoke(
@@ -223,9 +231,9 @@ class RepairActionTests(unittest.TestCase):
         actual = hashlib.sha256((self.workspace / "doc.odt").read_bytes()).hexdigest()
         self.assertEqual(actual, source_sha256)
 
-    # ---- §2.6 分區 ----
+    # ---- Section membership ----
 
-    def test_repair拒絕production操作(self) -> None:
+    def test_repair_rejects_production_operations(self) -> None:
         source_sha256 = self.stage(REPAIRABLE)
         request = self.repair_request(source_sha256, "plan")
         request["operations"] = [
@@ -242,10 +250,11 @@ class RepairActionTests(unittest.TestCase):
             }
         ]
         with self.assertRaises(Exception):
-            # host 端的 request schema 驗證即應拒絕（repairOperation 的 oneOf 不含它）
+            # The host-side request-schema validation should reject this
+            # already (repairOperation's oneOf does not include it).
             self.host.invoke(request)
 
-    def test_apply拒絕repair操作(self) -> None:
+    def test_apply_rejects_repair_operations(self) -> None:
         source_sha256 = self.stage(REPAIRABLE)
         request = {
             "protocolVersion": 1,
@@ -269,11 +278,11 @@ class RepairActionTests(unittest.TestCase):
 
 
 class RepairCapabilityTests(unittest.TestCase):
-    """不需要 corpus：capabilities 的形態（`R-9`）。"""
+    """Needs no corpus: the shape of the capabilities."""
 
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.fail("先建置 odf-tool binary")
+            self.fail("build the odf-tool binary first")
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-repair-cap-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         shutil.copyfile(
@@ -286,7 +295,7 @@ class RepairCapabilityTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
-    def test_capabilities列出repair且與production操作分開(self) -> None:
+    def test_capabilities_lists_repair_separately_from_production_operations(self) -> None:
         digest = hashlib.sha256((self.workspace / "doc.odt").read_bytes()).hexdigest()
         result = self.host.invoke(
             {
@@ -304,40 +313,47 @@ class RepairCapabilityTests(unittest.TestCase):
         self.assertIn("repairOperations", capabilities)
         production = {item["name"] for item in capabilities["operations"]}
         repairs = {item["name"] for item in capabilities["repairOperations"]}
-        self.assertFalse(production & repairs, "兩套詞彙不得相交")
+        self.assertFalse(production & repairs, "the two vocabularies must not intersect")
         self.assertNotIn(
             "experimental_drop_unused_paragraph_styles",
             repairs,
-            "測試操作不得出現在 capabilities（ADR-0029 §2.6.1）",
+            "test operations must not appear in capabilities",
         )
 
 
 class ProtocolTestOperationBuildTests(unittest.TestCase):
-    """不需要 corpus、永不 skip：證明受測 binary 帶 `protocol-test-operation` feature 建置。
+    """Needs no corpus, never skips: proves the tested binary was built with
+    the `protocol-test-operation` feature.
 
-    `T-0087-6`（`reviews/LEDGER.md` 缺陷工單池）：ADR-0087 §5 判準 4 的指令是
-    `python3 -m unittest tests.host.test_repair -v`。corpus 不可得時 `RepairActionTests`
-    整組 skip，剩下的 `RepairCapabilityTests` 不送任何 feature 專屬操作，故一個過期的
-    普通 binary 也能讓該指令 `OK`，feature 專屬路徑零行使。
+    A past defect: a certain acceptance check's command was just
+    `python3 -m unittest tests.host.test_repair -v`. When the corpus is
+    unavailable, the whole `RepairActionTests` class skips, and the
+    remaining `RepairCapabilityTests` sends no feature-specific operation at
+    all, so an out-of-date plain binary could make that command report `OK`
+    with zero exercise of the feature-gated path.
 
-    本類對兩個 feature-gated 測試操作各送一個 plan request，斷言它**未被當作未知操作
-    拒絕**（不是 `OPERATION_UNSUPPORTED`／`PROTOCOL_INVALID_REQUEST`）。沒有 feature 的
-    binary 對兩者皆回 `PROTOCOL_INVALID_REQUEST`——apply 側於 `valid_operation_request`、
-    repair 側於 `parse_repair_operation`，皆以 `cfg!(feature = "protocol-test-operation")`
-    守門——本類即 **FAIL**（非 skip）。只斷言接受，不釘 fixture 上的操作結果
-    （P7-ODT-STYLE-CHAIN 的 repair plan 回 `REPAIR_METRIC_NOT_IMPROVED` 是 fixture 性質，
-    與 feature 無關）。
+    This class sends one plan request for each of the two feature-gated
+    test operations, and asserts it is **not rejected as an unknown
+    operation** (not `OPERATION_UNSUPPORTED`/`PROTOCOL_INVALID_REQUEST`). A
+    binary built without the feature returns `PROTOCOL_INVALID_REQUEST` for
+    both — gated on the apply side in `valid_operation_request` and on the
+    repair side in `parse_repair_operation`, both behind
+    `cfg!(feature = "protocol-test-operation")` — so this class **fails**
+    (rather than skipping) in that case. It only asserts acceptance, not any
+    particular operation result on the fixture (the repair plan for
+    P7-ODT-STYLE-CHAIN returning `REPAIR_METRIC_NOT_IMPROVED` is a property
+    of the fixture, unrelated to the feature).
     """
 
     REJECTED_AS_UNKNOWN = ("OPERATION_UNSUPPORTED", "PROTOCOL_INVALID_REQUEST")
     BUILD_HINT = (
-        "binary 未帶 protocol-test-operation feature："
-        "先 cargo build -p odf-tool --features protocol-test-operation"
+        "the binary was not built with the protocol-test-operation feature: "
+        "run cargo build -p odf-tool --features protocol-test-operation first"
     )
 
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.fail("先建置帶 protocol-test-operation feature 的 odf-tool binary")
+            self.fail("build the odf-tool binary with the protocol-test-operation feature first")
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-feature-build-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         (self.workspace / "output").mkdir()
@@ -358,10 +374,10 @@ class ProtocolTestOperationBuildTests(unittest.TestCase):
         if response["status"] == "success":
             return
         code = response["error"]["code"]
-        self.assertNotIn(code, self.REJECTED_AS_UNKNOWN, f"{self.BUILD_HINT}（回 {code}）")
+        self.assertNotIn(code, self.REJECTED_AS_UNKNOWN, f"{self.BUILD_HINT} (returned {code})")
 
-    def test_repair測試操作被feature_build接受(self) -> None:
-        """`experimental_drop_unused_paragraph_styles` v0：repair 側的 feature-gated 操作。"""
+    def test_repair_side_test_operation_is_accepted_by_the_feature_build(self) -> None:
+        """`experimental_drop_unused_paragraph_styles` v0: the repair-side feature-gated operation."""
         source_sha256 = self.stage_fixture("fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt")
         result = self.host.invoke(
             {
@@ -384,8 +400,8 @@ class ProtocolTestOperationBuildTests(unittest.TestCase):
         )
         self.assert_accepted(result)
 
-    def test_apply測試操作被feature_build接受(self) -> None:
-        """`experimental_replace_text` v0：apply 側的 feature-gated 操作。"""
+    def test_apply_side_test_operation_is_accepted_by_the_feature_build(self) -> None:
+        """`experimental_replace_text` v0: the apply-side feature-gated operation."""
         source_sha256 = self.stage_fixture("fixtures/phase2/P2-ODT.odt")
         result = self.host.invoke(
             {

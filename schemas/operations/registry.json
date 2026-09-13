@@ -50,7 +50,7 @@
    "part": "content.xml|styles.xml",
    "canonicalValueKind": "style-property",
    "schemaPath": "schemas/operations/set_style_properties-v7.schema.json",
-   "schemaSha256": "879819ae8afa478efd2485bd2f316986f27f3b9ec5bf8f7cf5ba98fd1f0eeb70",
+   "schemaSha256": "91bb2207c299fc04721dbb9d2140f7c4269fb0bfe4acaf2195c60e2c5269126a",
    "decision": "decisions/ADR-0095-set-style-properties-table-family.md",
    "evidence": "experiments/EXP-P7-004-style-operations"
   },
@@ -94,7 +94,7 @@
    "schemaSha256": "37576b48695e5520bd9d39dc86df95b9b0ed470dac25dfb22e3c0eab3cf3f320",
    "supersededBy": 2,
    "decision": "decisions/ADR-0013-odp-text-frame-contract-v2.md",
-   "reason": "v1 允許的文字長度會在 LibreOffice import 時被 EditEngine 切段；protocol 必須拒絕 v1"
+   "reason": "The text length v1 allowed gets truncated by EditEngine on LibreOffice import; the protocol must reject v1"
   },
   {
    "name": "replace_text_block",
@@ -109,7 +109,7 @@
    "schemaSha256": "95f0fa5c950e0301a95dddd763eafa6d756b4aa32acaa750ec472e3df8b14ebf",
    "supersededBy": 2,
    "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
-   "reason": "ADR-0089 §2.3：header 分類新增 `DEFLATE_LEVEL_HINT_NORMALIZATION`（§2.1）使一批先前於 commit 被 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` 拒絕的來源轉為受理 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "set_cell_range_values",
@@ -124,7 +124,7 @@
    "schemaSha256": "4f4b11749498ac2768de7f237da23f2fb7ea157e32e67cc3d1df8976059ce06c",
    "supersededBy": 2,
    "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
-   "reason": "ADR-0089 §2.3：header 分類新增 `DEFLATE_LEVEL_HINT_NORMALIZATION`（§2.1）使一批先前於 commit 被 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` 拒絕的來源轉為受理 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "replace_text_frame_text",
@@ -139,7 +139,7 @@
    "schemaSha256": "4b2603687834fdece260bf16dd2791775750265433184db85fb361cdb07a9a06",
    "supersededBy": 3,
    "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
-   "reason": "ADR-0089 §2.3：header 分類新增 `DEFLATE_LEVEL_HINT_NORMALIZATION`（§2.1）使一批先前於 commit 被 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` 拒絕的來源轉為受理 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "set_style_properties",
@@ -155,7 +155,7 @@
    "decision": "decisions/ADR-0020-style-operations-graduation.md",
    "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 2,
-   "reason": "ADR-0089 §2.3：header 分類新增 `DEFLATE_LEVEL_HINT_NORMALIZATION`（§2.1）使一批先前於 commit 被 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` 拒絕的來源轉為受理 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "create_paragraph_style",
@@ -171,7 +171,7 @@
    "decision": "decisions/ADR-0020-style-operations-graduation.md",
    "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 2,
-   "reason": "ADR-0089 §2.3：header 分類新增 `DEFLATE_LEVEL_HINT_NORMALIZATION`（§2.1）使一批先前於 commit 被 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` 拒絕的來源轉為受理 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "reanchor_paragraph_style",
@@ -187,7 +187,7 @@
    "decision": "decisions/ADR-0020-style-operations-graduation.md",
    "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 2,
-   "reason": "ADR-0089 §2.3：header 分類新增 `DEFLATE_LEVEL_HINT_NORMALIZATION`（§2.1）使一批先前於 commit 被 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` 拒絕的來源轉為受理 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "replace_text_block",
@@ -202,7 +202,7 @@
    "schemaSha256": "31db7c0bc048b97aafe322ba342b334f3507eef950c6bdade49caf1d82790fa4",
    "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
    "supersededBy": 3,
-   "reason": "ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被 `SOURCE_DOCUMENT_INVALID` 拒絕的來源（構造見證：自任一 fixture 剝除 `content.xml` 之 `office:version`）對每一個 production 操作翻為該操作自身之結局 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "set_cell_range_values",
@@ -217,7 +217,7 @@
    "schemaSha256": "9d826edc5a18402c9a084a732f6e0c905222f5316c9712ffcb5ddfcef8c5ee02",
    "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
    "supersededBy": 3,
-   "reason": "ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被 `SOURCE_DOCUMENT_INVALID` 拒絕的來源（構造見證：自任一 fixture 剝除 `content.xml` 之 `office:version`）對每一個 production 操作翻為該操作自身之結局 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "replace_text_frame_text",
@@ -232,7 +232,7 @@
    "schemaSha256": "50ec52482cfaa49c7d3481ac4457fe13314d64bf1e5b65008db101ef88ebc76f",
    "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
    "supersededBy": 4,
-   "reason": "ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被 `SOURCE_DOCUMENT_INVALID` 拒絕的來源（構造見證：自任一 fixture 剝除 `content.xml` 之 `office:version`）對每一個 production 操作翻為該操作自身之結局 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "set_style_properties",
@@ -248,7 +248,7 @@
    "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
    "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 3,
-   "reason": "ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被 `SOURCE_DOCUMENT_INVALID` 拒絕的來源（構造見證：自任一 fixture 剝除 `content.xml` 之 `office:version`）對每一個 production 操作翻為該操作自身之結局 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "create_paragraph_style",
@@ -264,7 +264,7 @@
    "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
    "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 3,
-   "reason": "ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被 `SOURCE_DOCUMENT_INVALID` 拒絕的來源（構造見證：自任一 fixture 剝除 `content.xml` 之 `office:version`）對每一個 production 操作翻為該操作自身之結局 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "reanchor_paragraph_style",
@@ -280,7 +280,7 @@
    "decision": "decisions/ADR-0089-deflate-level-hint-normalization-second-restart.md",
    "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 3,
-   "reason": "ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被 `SOURCE_DOCUMENT_INVALID` 拒絕的來源（構造見證：自任一 fixture 剝除 `content.xml` 之 `office:version`）對每一個 production 操作翻為該操作自身之結局 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "set_style_properties",
@@ -296,7 +296,7 @@
    "decision": "decisions/ADR-0090-odf-version-detection-follows-odfvalidator.md",
    "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 4,
-   "reason": "ADR-0092 §2.5：`set_style_properties` 的 `paragraph-path` 模式新增 `table:table-cell` 落點，使先前以 `OPERATION_STYLE_TARGET_INVALID` 拒絕的請求轉為該操作自身之結局 ⇒ 受理面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0092 §2.5: `set_style_properties`'s `paragraph-path` mode adds a `table:table-cell` landing point, turning requests previously rejected with `OPERATION_STYLE_TARGET_INVALID` into that operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "set_style_properties",
@@ -312,7 +312,7 @@
    "decision": "decisions/ADR-0092-set-style-properties-table-cell-family.md",
    "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 5,
-   "reason": "ADR-0093 §2.5：同一容器內同 family 同名定義多於一個時，`set_style_properties` 由既有操作結局轉為 `OPERATION_TARGET_AMBIGUOUS` ⇒ 受理面收縮（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0093 §2.5: when a container holds more than one same-family, same-name definition, `set_style_properties` now returns `OPERATION_TARGET_AMBIGUOUS` instead of its prior outcome ⇒ acceptance-surface contraction (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "set_style_properties",
@@ -328,7 +328,7 @@
    "decision": "decisions/ADR-0093-style-operations-fail-closed-on-duplicate-style-name.md",
    "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 6,
-   "reason": "ADR-0094 §2.5：`set_style_properties` 的 `paragraph-path` 模式新增 `draw:frame` 落點，使先前以 `OPERATION_STYLE_TARGET_INVALID` 拒絕的請求轉為該操作自身之結局 ⇒ 受理面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0094 §2.5: `set_style_properties`'s `paragraph-path` mode adds a `draw:frame` landing point, turning requests previously rejected with `OPERATION_STYLE_TARGET_INVALID` into that operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "set_style_properties",
@@ -340,11 +340,11 @@
    "part": "content.xml|styles.xml",
    "canonicalValueKind": "style-property",
    "schemaPath": "schemas/operations/set_style_properties-v6.schema.json",
-   "schemaSha256": "d70d2815e64597f40c9cb355d555c369e3d52aafbad730c59c0a99177bea5557",
+   "schemaSha256": "03cddb80e0be09d4600e739076a6f9f335d0b165a46c4de7edaff21b486760b4",
    "decision": "decisions/ADR-0094-set-style-properties-graphic-family.md",
    "evidence": "experiments/EXP-P7-004-style-operations",
    "supersededBy": 7,
-   "reason": "ADR-0095 §2.5：`set_style_properties` 的 `paragraph-path` 模式新增 `table:table` 落點，使先前以 `OPERATION_STYLE_TARGET_INVALID` 拒絕的請求轉為該操作自身之結局 ⇒ 受理面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0095 §2.5: `set_style_properties`'s `paragraph-path` mode adds a `table:table` landing point, turning requests previously rejected with `OPERATION_STYLE_TARGET_INVALID` into that operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   }
  ],
  "repairOperations": [
@@ -368,7 +368,7 @@
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v3.schema.json",
    "schemaSha256": "07b3b8f921db15559fae4e2bb92b901444b01f54b7665a893c630710aed1c8c8",
    "supersededBy": 4,
-   "reason": "ADR-0075：family 判準改繫於 `office:body` 直接子節點 ⇒ decoy `office:text` 的 spreadsheet 由受理轉拒 ⇒ 接受面收縮"
+   "reason": "ADR-0075: the family criterion is now anchored to the direct child of `office:body` ⇒ a spreadsheet with a decoy `office:text` flips from accepted to rejected ⇒ acceptance-surface contraction"
   },
   {
    "name": "delete_unused_automatic_styles",
@@ -408,7 +408,7 @@
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v1.schema.json",
    "schemaSha256": "d1f038f2f9d83f5c8a6ba48756d6268e1d129a082c77dd3fe6a57d1663548290",
    "supersededBy": 2,
-   "reason": "family 圍欄擴為 paragraph|text，度量名稱隨之更名；ADR-0033"
+   "reason": "The family fence widens to paragraph|text, and the metric name is renamed accordingly; ADR-0033"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -430,7 +430,7 @@
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v5.schema.json",
    "schemaSha256": "92f109d69f5e55728c0e75854c20ab28f77eb7b67f218881cca8a1ee1549f5d3",
    "supersededBy": 6,
-   "reason": "ADR-0075：同上"
+   "reason": "ADR-0075: same as above"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -494,7 +494,7 @@
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v2.schema.json",
    "schemaSha256": "9a0baf714bf93da877881f68a68dc4227b6df07abfdf1a54046e7b553672d402",
    "supersededBy": 3,
-   "reason": "新增 ADR-0066 §3.2 第 9 款前置閘門：載體整值使用者 < 2 但被可指涉本 family 的分類位置引用 ≥ 2 的桶使整個操作被拒，已被接受的輸入（K3-MIXED）轉為拒絕；ADR-0066"
+   "reason": "Added the clause-9 precondition gate from ADR-0066 §3.2: a bucket whose carrier has fewer than 2 whole-value users but is referenced by 2 or more classified locations that can denote this family now rejects the whole operation, flipping a previously accepted input (K3-MIXED) to rejected; ADR-0066"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -516,7 +516,7 @@
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v1.schema.json",
    "schemaSha256": "0b492f0b72a5314c272dea1a9b8a88f4a7775dcfdb7350b69a0477d50f57291b",
    "supersededBy": 2,
-   "reason": "重複群指紋的規範化序列化改為單射且涵蓋全部子節點，納入群與度量分母隨之改變；ADR-0064"
+   "reason": "The canonical serialization used for duplicate-group fingerprints is now injective and covers every child node, changing which groups are included and the metric's denominator; ADR-0064"
   },
   {
    "name": "experimental_drop_unused_paragraph_styles",
@@ -549,7 +549,7 @@
    "decision": "decisions/ADR-0074-delete-unused-converted-named-styles.md",
    "schemaPath": "schemas/operations/delete_unused_converted_named_styles-v1.schema.json",
    "schemaSha256": "22c5a75790467b40798c316bca637f645ffb491e4dce857b5b6bcbc02c782530",
-   "reason": "2026-08-27：由 v2 取代（ADR-0074 §2.5 的版本裁定，依 ADR-0067 §2.2 的構造見證，留底於 `probes/2026-08-27-adr-0074-version-witness/`——同一輸入下 v1 刪掉一個確實被引用的樣式、v2 不刪）。**舊版一律 superseded，protocol 拒絕**，比照 `delete_unused_automatic_styles` v1–v3。原撤下理由（2026-08-26 覆核判不通過的五項 A 類）已逐項修復並經第二輪覆核判通過；歷程與登錄殘餘見 `reviews/LEDGER.md`。依 ADR-0029 §2.6 `R-6` 的區段不相交，本條目留在 `repairOperations` 而不移入 `supersededOperations`"
+   "reason": "Superseded by v2 on 2026-08-27 (a version ruling under ADR-0074 §2.5, backed by the constructive witness under ADR-0067 §2.2 kept in `probes/2026-08-27-adr-0074-version-witness/`: on the same input, v1 deletes a style that is genuinely still referenced, v2 does not). **Older versions are all superseded and the protocol rejects them**, matching `delete_unused_automatic_styles` v1-v3. The five class-A findings that originally failed review on 2026-08-26 have each been fixed and passed a second review round; history and remaining log entries are in `reviews/LEDGER.md`. Per the non-overlapping sections required by ADR-0029 §2.6 `R-6`, this entry stays in `repairOperations` rather than moving to `supersededOperations`"
   },
   {
    "name": "delete_unused_automatic_styles",
@@ -571,7 +571,7 @@
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v4.schema.json",
    "schemaSha256": "f0613d9ae06412a1caa62595059e047ed1a46e822a54bc3bd6e43c7e296e9bc5",
    "supersededBy": 5,
-   "reason": "ADR-0082：分類表補成 part 對稱（55→86 列）使投影閘門放行 39 份文件 ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` 轉為受理 ⇒ 接受面擴張"
+   "reason": "ADR-0082: completing the classification table to part symmetry (55→86 rows) lets the projection gate admit 39 more documents ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance ⇒ acceptance-surface expansion"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -593,7 +593,7 @@
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v6.schema.json",
    "schemaSha256": "0b4cde117ebd480de6dc4199c9abaf843e0aebaefa241f8db70bfbfef9829608",
    "supersededBy": 7,
-   "reason": "ADR-0082：分類表補成 part 對稱（55→86 列）使投影閘門放行 39 份文件 ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` 轉為受理 ⇒ 接受面擴張"
+   "reason": "ADR-0082: completing the classification table to part symmetry (55→86 rows) lets the projection gate admit 39 more documents ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance ⇒ acceptance-surface expansion"
   },
   {
    "name": "delete_unused_converted_named_styles",
@@ -611,7 +611,7 @@
    "schemaPath": "schemas/operations/delete_unused_converted_named_styles-v2.schema.json",
    "schemaSha256": "933d131d289abde9ad9a1bb7d5b1a3caf19fc024f07053099b51593b325e0935",
    "supersededBy": 3,
-   "reason": "ADR-0089 §2.3：header 分類新增 `DEFLATE_LEVEL_HINT_NORMALIZATION`（§2.1）使一批先前於 commit 被 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` 拒絕的來源轉為受理 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "rename_converted_named_styles",
@@ -630,7 +630,7 @@
    "schemaPath": "schemas/operations/rename_converted_named_styles-v1.schema.json",
    "schemaSha256": "ebf8f40afe8610613537f836d7bad2ef39d98fabaca4aee58430a62825db0818",
    "supersededBy": 2,
-   "reason": "ADR-0083 §2.4：分類表補至 172 列使 `rewrite_renamed_part()` 的改寫域自 80 個三元組增為 126 個 ⇒ 同一份輸入、兩側請求逐 byte 相同、`plan` 兩側皆 success，而**發布的 artifact bytes 相異** ⇒ 接受面內成分 2 改變。見證：`probes/2026-08-31f-adr-0083-directed-construction/rename-artifact-diff.json`"
+   "reason": "ADR-0083 §2.4: extending the classification table to 172 rows grows `rewrite_renamed_part()`'s rewrite domain from 80 triples to 126 ⇒ for the same input, byte-identical requests on both sides, both `plan` calls succeed, yet **the published artifact bytes differ** ⇒ a change within acceptance-surface component 2. Witness: `probes/2026-08-31f-adr-0083-directed-construction/rename-artifact-diff.json`"
   },
   {
    "name": "delete_unused_automatic_styles",
@@ -652,7 +652,7 @@
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v5.schema.json",
    "schemaSha256": "e610eec35ca0f00a32195b6996bc2eb770853c80576649b3254a9fb30cc80bc9",
    "supersededBy": 6,
-   "reason": "ADR-0083：分類表補至 172 列（§2.2 的 74 列規範導出 ＋ §2.3 的 12 列 `loext:*`）使投影閘門再放行 328 份文件 ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` 轉為受理 ⇒ 接受面擴張"
+   "reason": "ADR-0083: extending the classification table to 172 rows (74 rows derived from the spec in §2.2 plus 12 `loext:*` rows in §2.3) lets the projection gate admit a further 328 documents ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance ⇒ acceptance-surface expansion"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -674,7 +674,7 @@
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v7.schema.json",
    "schemaSha256": "be12873beabd886d49fb9e647c369798c1da4b382d0ef16621b8a77a1cdffb0a",
    "supersededBy": 8,
-   "reason": "ADR-0083：分類表補至 172 列（§2.2 的 74 列規範導出 ＋ §2.3 的 12 列 `loext:*`）使投影閘門再放行 328 份文件 ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` 轉為受理 ⇒ 接受面擴張"
+   "reason": "ADR-0083: extending the classification table to 172 rows (74 rows derived from the spec in §2.2 plus 12 `loext:*` rows in §2.3) lets the projection gate admit a further 328 documents ⇒ `REPAIR_POSTCONDITION_PROJECTION_FAILED` turns into acceptance ⇒ acceptance-surface expansion"
   },
   {
    "name": "delete_unused_automatic_styles",
@@ -696,7 +696,7 @@
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v6.schema.json",
    "schemaSha256": "755bb9a12a53faad38dbc4cb60fb10eb19ee758f5b923109f29c341ab48fab64",
    "supersededBy": 7,
-   "reason": "ADR-0089 §2.3：header 分類新增 `DEFLATE_LEVEL_HINT_NORMALIZATION`（§2.1）使一批先前於 commit 被 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` 拒絕的來源轉為受理 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -718,7 +718,7 @@
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v8.schema.json",
    "schemaSha256": "9479cb736ea631dd8b5d334c05ff007e341eb333ccbf4e66bed0a0e0cd79c694",
    "supersededBy": 9,
-   "reason": "ADR-0089 §2.3：header 分類新增 `DEFLATE_LEVEL_HINT_NORMALIZATION`（§2.1）使一批先前於 commit 被 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` 拒絕的來源轉為受理 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "rename_converted_named_styles",
@@ -737,7 +737,7 @@
    "schemaPath": "schemas/operations/rename_converted_named_styles-v2.schema.json",
    "schemaSha256": "08d911b382de9c79f28cc27523034285016233cfe7360c2752089d01da1d603f",
    "supersededBy": 3,
-   "reason": "ADR-0089 §2.3：header 分類新增 `DEFLATE_LEVEL_HINT_NORMALIZATION`（§2.1）使一批先前於 commit 被 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` 拒絕的來源轉為受理 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0089 §2.3: adding the `DEFLATE_LEVEL_HINT_NORMALIZATION` header classification (§2.1) turns a batch of sources previously rejected at commit with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` into accepted ones ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "delete_unused_converted_named_styles",
@@ -755,7 +755,7 @@
    "schemaPath": "schemas/operations/delete_unused_converted_named_styles-v3.schema.json",
    "schemaSha256": "b201d62cf55f9f19b80c1d26b7235c45353441a87f1871bb216a1f572d9ef99a",
    "supersededBy": 4,
-   "reason": "ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被 `SOURCE_DOCUMENT_INVALID` 拒絕的來源（構造見證：自任一 fixture 剝除 `content.xml` 之 `office:version`）對每一個 production 操作翻為該操作自身之結局 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "delete_unused_automatic_styles",
@@ -777,7 +777,7 @@
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v7.schema.json",
    "schemaSha256": "bbcc8dfc856dc950b56747c8189c9fdc33457778df5631ffdb4a8bf44fad463f",
    "supersededBy": 8,
-   "reason": "ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被 `SOURCE_DOCUMENT_INVALID` 拒絕的來源（構造見證：自任一 fixture 剝除 `content.xml` 之 `office:version`）對每一個 production 操作翻為該操作自身之結局 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -799,7 +799,7 @@
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v9.schema.json",
    "schemaSha256": "f2a8e638409eb4e9e024c6636fd6acb60875f5a531309cb95a1d1f1999cc941d",
    "supersededBy": 10,
-   "reason": "ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被 `SOURCE_DOCUMENT_INVALID` 拒絕的來源（構造見證：自任一 fixture 剝除 `content.xml` 之 `office:version`）對每一個 production 操作翻為該操作自身之結局 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "rename_converted_named_styles",
@@ -818,7 +818,7 @@
    "schemaPath": "schemas/operations/rename_converted_named_styles-v3.schema.json",
    "schemaSha256": "848fb0215b4a956ab4e8acb531cd3949a672f2c99557142d84950a720819cae7",
    "supersededBy": 4,
-   "reason": "ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被 `SOURCE_DOCUMENT_INVALID` 拒絕的來源（構造見證：自任一 fixture 剝除 `content.xml` 之 `office:version`）對每一個 production 操作翻為該操作自身之結局 ⇒ 接受面擴張（ADR-0067 §2.2）；舊版一律 superseded"
+   "reason": "ADR-0090 §2.5: routing version detection through odfvalidator (§2.1 R-1/R-2) turns a class of sources previously rejected with `SOURCE_DOCUMENT_INVALID` (constructive witness: strip `office:version` from `content.xml` in any fixture) into each production operation's own outcome ⇒ acceptance-surface expansion (ADR-0067 §2.2); older versions are all superseded"
   },
   {
    "name": "delete_unused_converted_named_styles",
@@ -856,7 +856,7 @@
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v8.schema.json",
    "schemaSha256": "177adc6f441dfb32df3c23140a24edaeb10030ff4f3d38fe73095c46028a21c4",
    "supersededBy": 9,
-   "reason": "ADR-0098 §2.1：delete 的 styleFamily 受理 table-cell ⇒ 接受面擴張"
+   "reason": "ADR-0098 §2.1: delete's styleFamily now accepts table-cell ⇒ acceptance-surface expansion"
   },
   {
    "name": "delete_unused_automatic_styles",
@@ -899,7 +899,7 @@
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v10.schema.json",
    "schemaSha256": "9bc6de00a928e348b55388a71ddf4798d9efb74056ae52ee19dfe041d7b3d2e1",
    "supersededBy": 11,
-   "reason": "ADR-0091 §2.7：第 9 款閘門母域退出兩個位置，使非群桶文件可由 blocked 轉為 success ⇒ 接受面擴張"
+   "reason": "ADR-0091 §2.7: the clause-9 gate's parent domain drops two positions, letting non-group-bucket documents flip from blocked to success ⇒ acceptance-surface expansion"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -921,7 +921,7 @@
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v11.schema.json",
    "schemaSha256": "b12c7ab39ab1f652937f1d313e1a8b46a900d0ae4e00aa8e4d6bc268d1d0fd31",
    "supersededBy": 12,
-   "reason": "ADR-0097 §2.1：converge 的 styleFamily 受理 table-cell ⇒ 接受面擴張"
+   "reason": "ADR-0097 §2.1: converge's styleFamily now accepts table-cell ⇒ acceptance-surface expansion"
   },
   {
    "name": "converge_duplicate_automatic_styles",

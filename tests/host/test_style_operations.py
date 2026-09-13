@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""ADR-0020 §2.5：樣式操作的 host 測試與 EXP-P7-004 五案回歸 gate。
+"""Host tests for the style operations: a five-case regression gate.
 
-每案走完整 protocol 流程：plan（決定性）→ 竄改 planSha256 的 commit（必須
-拒絕）→ 正確 commit → entry 層級保留（O-1）→ 目標語意效果（O-3 的針對性
-斷言；完整投影 differ 見已封存的 EXP-P7-004）→ strict-odf 驗證（O-2）。
+Each case walks the full protocol flow: plan (deterministic) -> a commit
+with a tampered planSha256 (which must be rejected) -> the correct commit ->
+entry-level preservation -> targeted semantic-effect assertions ->
+strict-odf validation.
 """
 import hashlib
 import io
@@ -66,7 +67,7 @@ def paragraph_style_names(path: pathlib.Path) -> list[str]:
 class StyleOperationProtocolTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.fail("先建置 odf-tool binary")
+            self.fail("build the odf-tool binary first")
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-style-host-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         (self.workspace / "output").mkdir()
@@ -108,7 +109,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
         return request
 
     def run_case(self, fixture: str, operation: dict, changed_parts: set[str]):
-        """共通流程；回傳（source path, output path, commit response）。"""
+        """Shared flow; returns (source path, output path, commit response)."""
         source_sha256 = self.stage_fixture(fixture)
 
         plan_a = self.host.invoke(
@@ -119,13 +120,13 @@ class StyleOperationProtocolTests(unittest.TestCase):
             self.apply_request(fixture, source_sha256, operation, "plan")
         )
         plan_sha256 = plan_a.response["result"]["planSha256"]
-        # plan 決定性
+        # plan is deterministic
         self.assertEqual(plan_sha256, plan_b.response["result"]["planSha256"])
         status = plan_a.response["result"]["operations"][0]
         self.assertEqual(status["status"], "planned")
         self.assertIn(status["changedPart"], changed_parts)
 
-        # 竄改 planSha256 必須被拒絕且不產生輸出
+        # A tampered planSha256 must be rejected and produce no output
         tampered = self.host.invoke(
             self.apply_request(fixture, source_sha256, operation, "commit", "0" * 64)
         )
@@ -146,7 +147,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
         output = self.workspace / "output/result.odt"
         self.assertTrue(output.exists())
 
-        # O-1：entry 層級保留——僅宣告的 part 允許不同
+        # Entry-level preservation -- only the declared part is allowed to differ
         with zipfile.ZipFile(source) as a, zipfile.ZipFile(output) as b:
             self.assertEqual(
                 [i.filename for i in a.infolist()],
@@ -159,9 +160,9 @@ class StyleOperationProtocolTests(unittest.TestCase):
                     continue
                 same = a.read(x) == b.read(y)
                 if x.filename in changed_parts:
-                    self.assertFalse(same, f"{x.filename} 宣告重寫卻無變化")
+                    self.assertFalse(same, f"{x.filename} was declared rewritten but did not change")
                 else:
-                    self.assertTrue(same, f"{x.filename} 未宣告卻被改動")
+                    self.assertTrue(same, f"{x.filename} was not declared but was changed")
         return source, output
 
     def test_c1_in_place_set_on_unshared_automatic_style(self) -> None:
@@ -185,7 +186,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
         content = part_root(output, "content.xml")
         style = find_style(content, "P1")
         self.assertEqual(style_attr(style, "paragraph-properties", "text-align"), "left")
-        # 原地改：不得產生 CoW 樣式，錨定不變
+        # In-place change: must not produce a CoW style, anchor unchanged
         self.assertIsNone(find_style(content, "P7OP1"))
         self.assertEqual(paragraph_style_names(source), paragraph_style_names(output))
 
@@ -214,7 +215,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
         self.assertEqual(style_attr(cow, "text-properties", "font-weight"), "bold")
         before = paragraph_style_names(source)
         after = paragraph_style_names(output)
-        # 僅位址 1 重錨定；其他節點（含另一個 Standard 使用者）不動
+        # Only address 1 is reanchored; other nodes (including another Standard user) are untouched
         self.assertEqual(after[1], "P7OP1")
         self.assertEqual(before[:1] + before[2:], after[:1] + after[2:])
 
@@ -270,7 +271,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
         )
         content = part_root(output, "content.xml")
         self.assertEqual(paragraph_style_names(output)[2], "P1")
-        # 去重只改參照；P2 定義保留（樣式刪除不在 v1 範圍）
+        # Deduplication only changes the reference; P2's definition is kept (style deletion is out of scope for v1)
         self.assertIsNotNone(find_style(content, "P2"))
 
     def test_c5_style_mode_updates_all_users(self) -> None:
@@ -312,7 +313,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
                 "propertyKey": "style:paragraph-properties/fo:text-align",
                 "propertyValue": "left",
             },
-            "preconditions": {"expectedStyleName": "不是這個樣式"},
+            "preconditions": {"expectedStyleName": "NotThisStyle"},
         }
         plan = self.host.invoke(
             self.apply_request(fixture, source_sha256, operation, "plan")
@@ -322,16 +323,20 @@ class StyleOperationProtocolTests(unittest.TestCase):
             plan.response["error"]["code"], "OPERATION_STYLE_PRECONDITION_MISMATCH"
         )
 
-    def test_儲存格位址被set_style_properties接受(self) -> None:
-        # ADR-0092 §4.13 第 1 條逐字指名之 host 測試；以 `#` 註解而非 docstring
-        # 記述，使「測試名那一行出現 `... ok`」的 verbose 存在性檢查仍看得見它。
+    def test_a_cell_address_is_accepted_by_set_style_properties(self) -> None:
+        # This explanation is deliberately a comment, not a docstring, so
+        # that a verbose-output presence check still sees ` ... ok` on the
+        # test name's own line.
         #
-        # 走完整 protocol 邊界：plan（決定性）→ commit → entry 層級保留 →
-        # 語意效果。fixture 是**合成**的（ADR-0092 §2.8），且是
-        # `fixtures/corpus/CORPUS-ODT-MIN.odt` 的重寫而非手寫的 content.xml：
-        # 手寫者會先被 `SOURCE_DOCUMENT_INVALID` 擋在受測圍欄之前。
+        # Walks the full protocol boundary: plan (deterministic) -> commit
+        # -> entry-level preservation -> semantic effect. The fixture is
+        # **synthetic**, and is a rewrite of
+        # `fixtures/corpus/CORPUS-ODT-MIN.odt` rather than hand-written
+        # content.xml: a hand-written one would be blocked by
+        # `SOURCE_DOCUMENT_INVALID` before it ever reached the boundary
+        # under test.
         #
-        # `operationVersion` 為 **4**：ADR-0092 §2.5 之 v3 → v4 升版。
+        # `operationVersion` is **4**: a v3 -> v4 bump.
         table_ns = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
         automatic = (
             '<style:style style:name="CO1" style:family="table-column">'
@@ -348,9 +353,10 @@ class StyleOperationProtocolTests(unittest.TestCase):
             anchor = f' table:style-name="{style_name}"' if style_name else ""
             return f"<table:table-cell{anchor}><text:p>{text}</text:p></table:table-cell>"
 
-        # `office:text` 的元素子節點：0 是 `text:sequence-decls`、1 是本文段落、
-        # 2 是表格；表格下 0／1 為欄、2／3 為列。故共用儲存格在 `2/2/0`，
-        # 單一使用者儲存格在 `2/3/0`。
+        # `office:text`'s element children: 0 is `text:sequence-decls`, 1
+        # is the body paragraph, 2 is the table; under the table, 0/1 are
+        # columns and 2/3 are rows. So the shared cell is at `2/2/0`, and
+        # the single-user cell is at `2/3/0`.
         body = (
             '<text:p text:style-name="Standard">lead</text:p>'
             '<table:table table:name="T1">'
@@ -422,15 +428,16 @@ class StyleOperationProtocolTests(unittest.TestCase):
             self.assertEqual(status["changedPart"], "content.xml")
             return response.response["result"]["planSha256"], status
 
-        # 單一使用者的儲存格：位址被受理，且臂是 in-place。`mode` 不是回應
-        # 欄位（ADR-0092 §2.3 第 3 點），其 protocol 邊界見證是 audit hash。
+        # A single-user cell: the address is accepted, and the arm is
+        # in-place. `mode` is not a response field, so its protocol-boundary
+        # witness is the audit hash.
         _, in_place = plan_status("2/3/0", "CE2")
         self.assertEqual(
             in_place["replacementValueSha256"],
             hashlib.sha256(b"in-place").hexdigest(),
         )
 
-        # 共用的儲存格：必走 clone。
+        # A shared cell: must go through clone.
         plan_sha256, shared = plan_status("2/2/0", "CE1")
         self.assertEqual(
             shared["replacementValueSha256"],
@@ -448,7 +455,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
 
         output = self.workspace / "output/result.odt"
         self.assertTrue(output.exists())
-        # entry 層級保留：只有宣告的 content.xml 允許不同。
+        # Entry-level preservation: only the declared content.xml may differ.
         with zipfile.ZipFile(target) as a, zipfile.ZipFile(output) as b:
             self.assertEqual(
                 [i.filename for i in a.infolist()], [i.filename for i in b.infolist()]
@@ -463,12 +470,12 @@ class StyleOperationProtocolTests(unittest.TestCase):
         cow = find_style(content, "P7OP1")
         self.assertIsNotNone(cow)
         self.assertEqual(cow.get(f"{{{NS_STYLE}}}family"), "table-cell")
-        # clone 而非 parent 連結（ADR-0092 §2.3 第 1 點）。
+        # Clone rather than a parent link.
         self.assertIsNone(cow.get(f"{{{NS_STYLE}}}parent-style-name"))
         self.assertEqual(
             style_attr(cow, "table-cell-properties", "background-color"), "#ffff00"
         )
-        # 原定義未改，且只有目標儲存格重錨定。
+        # The original definition is unchanged, and only the target cell is reanchored.
         self.assertEqual(
             style_attr(find_style(content, "CE1"), "table-cell-properties", "background-color"),
             "#eeeeee",
@@ -481,24 +488,29 @@ class StyleOperationProtocolTests(unittest.TestCase):
             ["P7OP1", "CE1", "CE2", None],
         )
 
-    def test_同名重複之儲存格目標回OPERATION_TARGET_AMBIGUOUS(self) -> None:
-        # ADR-0093 §4.14 逐字指名之 host 測試；以 `#` 註解而非 docstring 記述，
-        # 使「測試名那一行出現 `... ok`」的 verbose 存在性檢查仍看得見它。
+    def test_a_duplicate_named_cell_target_returns_operation_target_ambiguous(self) -> None:
+        # This explanation is deliberately a comment, not a docstring, so
+        # that a verbose-output presence check still sees ` ... ok` on the
+        # test name's own line.
         #
-        # §2.6 第 1 列在 protocol 邊界上的見證：`content.xml` 的
-        # `office:automatic-styles` 內同 family 同名 `style:style` 有兩個時，
-        # `set_style_properties` 回公開碼 `OPERATION_TARGET_AMBIGUOUS`
-        # （odf-core 的內部碼 `TARGET_DUPLICATE` 由 `engine.rs` 既有臂對映，
-        # engine 零改動）、不產生輸出、來源未動。
+        # A protocol-boundary witness for a specific gate: when
+        # `content.xml`'s `office:automatic-styles` contains two
+        # `style:style` elements of the same family and name,
+        # `set_style_properties` returns the public code
+        # `OPERATION_TARGET_AMBIGUOUS` (mapped from an existing internal
+        # code by an existing arm in `engine.rs`, with zero engine changes),
+        # produces no output, and leaves the source untouched.
         #
-        # **不附 `diagnostics[]`**（§2.2 第 3 點、§2.9「不新增回應欄位」）：
-        # 兩個模式各查一次那個維度，plan 與 commit 皆然。
+        # **Does not attach `diagnostics[]`**: both modes check that
+        # dimension once, for both plan and commit.
         #
-        # fixture 是**合成**的（§2.8），且是 `fixtures/corpus/CORPUS-ODT-MIN.odt`
-        # 的重寫而非手寫的 content.xml：手寫者會先被 `SOURCE_DOCUMENT_INVALID`
-        # 擋在受測圍欄之前。
+        # The fixture is **synthetic**, and is a rewrite of
+        # `fixtures/corpus/CORPUS-ODT-MIN.odt` rather than hand-written
+        # content.xml: a hand-written one would be blocked by
+        # `SOURCE_DOCUMENT_INVALID` before it ever reached the boundary
+        # under test.
         #
-        # `operationVersion` 為 **5**：ADR-0093 §2.5 之 v4 → v5 升版。
+        # `operationVersion` is **5**: a v4 -> v5 bump.
         table_ns = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
 
         def cell_style(name: str, background: str) -> str:
@@ -508,7 +520,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
                 "</style:style>"
             )
 
-        # CE1 有**兩個**同 family 同名定義（內容相異）；CE2 只有一個。
+        # CE1 has **two** same-family, same-name definitions (different content); CE2 has one.
         automatic = (
             '<style:style style:name="CO1" style:family="table-column">'
             '<style:table-column-properties style:column-width="2in"/></style:style>'
@@ -523,9 +535,10 @@ class StyleOperationProtocolTests(unittest.TestCase):
             anchor = f' table:style-name="{style_name}"' if style_name else ""
             return f"<table:table-cell{anchor}><text:p>{text}</text:p></table:table-cell>"
 
-        # `office:text` 的元素子節點：0 是 `text:sequence-decls`、1 是本文段落、
-        # 2 是表格；表格下 0／1 為欄、2／3 為列。故重複名的儲存格在 `2/2/0`，
-        # 唯一解析的儲存格在 `2/3/0`。
+        # `office:text`'s element children: 0 is `text:sequence-decls`, 1
+        # is the body paragraph, 2 is the table; under the table, 0/1 are
+        # columns and 2/3 are rows. So the duplicate-named cell is at
+        # `2/2/0`, and the uniquely-resolving cell is at `2/3/0`.
         body = (
             '<text:p text:style-name="Standard">lead</text:p>'
             '<table:table table:name="T1">'
@@ -570,7 +583,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
                 out.writestr(written, payload)
         source_sha256 = sha256(target)
 
-        # 來源確實帶兩個同名定義——否則下面的拒絕可能只是別的理由。
+        # The source genuinely carries two same-named definitions -- otherwise the rejection below could just have a different cause.
         self.assertEqual(
             [
                 element.get(f"{{{NS_STYLE}}}name")
@@ -598,12 +611,15 @@ class StyleOperationProtocolTests(unittest.TestCase):
                 "preconditions": {"expectedStyleName": expected},
             }
 
-        # `plan` 先跑：`applyCommitRequest` 要求 `expectedPlanSha256`（既有
-        # schema，與本 ADR 無關），故 commit 的請求必須帶一個 plan 雜湊。本案的
-        # plan **被拒**，回應裡沒有 `result.planSha256` 可串接，因此 commit 沿用
-        # `run_case()` 竄改步的同一形（同一個 `"0" * 64` 字面、同一個參數位置）。
-        # 這使斷言更強而非更弱：拒絕必須發生在 plan 雜湊比對**之前**，否則此處
-        # 會得到 `PLAN_HASH_MISMATCH`。
+        # `plan` runs first: `applyCommitRequest` requires
+        # `expectedPlanSha256` (an existing schema constraint, unrelated to
+        # this gate), so the commit request must carry a plan hash. This
+        # case's plan **is rejected**, so there is no `result.planSha256`
+        # in the response to chain from; commit therefore reuses the same
+        # shape as `run_case()`'s tamper step (the same `"0" * 64` literal,
+        # the same argument position). This makes the assertion stronger,
+        # not weaker: the rejection must happen **before** the plan-hash
+        # comparison, or this would instead get `PLAN_HASH_MISMATCH`.
         output = self.workspace / "output/result.odt"
         plan = self.host.invoke(
             self.apply_request(fixture, source_sha256, operation("2/2/0", "CE1"), "plan")
@@ -631,14 +647,15 @@ class StyleOperationProtocolTests(unittest.TestCase):
                 "OPERATION_TARGET_AMBIGUOUS",
                 mode,
             )
-            # §2.2 第 3 點：不附 `diagnostics[]`。
+            # Does not attach `diagnostics[]`.
             self.assertEqual(response.response.get("diagnostics", []), [], mode)
             self.assertFalse(output.exists(), mode)
-        # 來源逐 byte 未動。
+        # The source is untouched, byte for byte.
         self.assertEqual(sha256(target), source_sha256)
 
-        # 綠側（`BD-7`）：同一份來源上，唯一解析的儲存格仍被受理——拒的是那個
-        # 名字，不是這份文件、不是這個版本字面。
+        # The accepted side: on the same source, the uniquely-resolving
+        # cell is still accepted -- what's rejected is that name, not this
+        # document and not this operation version.
         planned = self.host.invoke(
             self.apply_request(fixture, source_sha256, operation("2/3/0", "CE2"), "plan")
         )
@@ -648,19 +665,24 @@ class StyleOperationProtocolTests(unittest.TestCase):
         self.assertEqual(status["matchedTarget"], "paragraph-path:2/3/0")
         self.assertEqual(status["changedPart"], "content.xml")
 
-    def test_frame落點之graphic樣式指派(self) -> None:
-        # ADR-0094 §4.14 逐字指名之 host 測試；以 `#` 註解而非 docstring 記述，
-        # 使「測試名那一行出現 `... ok`」的 verbose 存在性檢查仍看得見它。
+    def test_a_graphic_style_assignment_lands_on_a_frame(self) -> None:
+        # This explanation is deliberately a comment, not a docstring, so
+        # that a verbose-output presence check still sees ` ... ok` on the
+        # test name's own line.
         #
-        # 走完整 protocol 邊界：plan（決定性）→ commit（帶 `expectedPlanSha256`）
-        # → entry 層級保留 → 語意效果。fixture 是**合成**的（§2.8），且是
-        # `fixtures/corpus/CORPUS-ODT-MIN.odt` 的重寫而非手寫的 XML：手寫者會先
-        # 被 `SOURCE_DOCUMENT_INVALID` 擋在受測圍欄之前。
+        # Walks the full protocol boundary: plan (deterministic) -> commit
+        # (with `expectedPlanSha256`) -> entry-level preservation ->
+        # semantic effect. The fixture is **synthetic**, and is a rewrite
+        # of `fixtures/corpus/CORPUS-ODT-MIN.odt` rather than hand-written
+        # XML: a hand-written one would be blocked by
+        # `SOURCE_DOCUMENT_INVALID` before it ever reached the boundary
+        # under test.
         #
-        # 重建 ZIP 時逐項保留 `create_system`：不保留會使 plan 成功而 commit 回
-        # `OPERATION_POSTCONDITION_FAILED`。
+        # Rebuilding the ZIP preserves each entry's `create_system`: not
+        # preserving it would make plan succeed and commit return
+        # `OPERATION_POSTCONDITION_FAILED`.
         #
-        # `operationVersion` 為 **6**：§2.5 之 v5 → v6。
+        # `operationVersion` is **6**: a v5 -> v6 bump.
         ns_draw = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
 
         def graphic_style(name: str, parent: str | None, fill: str) -> str:
@@ -677,9 +699,10 @@ class StyleOperationProtocolTests(unittest.TestCase):
                 f"<draw:text-box><text:p>{text}</text:p></draw:text-box></draw:frame>"
             )
 
-        # `office:text` 的元素子節點：0 是 `text:sequence-decls`、1 是本文段落；
-        # 三個 frame 掛在該段落之下，故位址是 `1/0`／`1/1`／`1/2`。
-        # GR1 被兩個 frame 共用（⇒ clone），GR2 只有一個使用者（⇒ in-place）。
+        # `office:text`'s element children: 0 is `text:sequence-decls`, 1
+        # is the body paragraph; three frames hang under that paragraph, so
+        # the addresses are `1/0`/`1/1`/`1/2`. GR1 is shared by two frames
+        # (⇒ clone), GR2 has a single user (⇒ in-place).
         automatic = graphic_style("GR1", "Graphics", "solid") + graphic_style(
             "GR2", None, "none"
         )
@@ -741,7 +764,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
                     "anchor": anchor,
                 },
                 "arguments": {
-                    # `style:` 前綴的環繞屬性——§6.1 的頭條能力就在這個鍵上。
+                    # A wrap attribute with the `style:` prefix -- the headline capability rides on this key.
                     "propertyKey": "style:graphic-properties/style:wrap",
                     "propertyValue": "parallel",
                 },
@@ -761,15 +784,16 @@ class StyleOperationProtocolTests(unittest.TestCase):
             self.assertEqual(status["changedPart"], "content.xml")
             return response.response["result"]["planSha256"], status
 
-        # 單一使用者的 frame：位址被受理，且臂是 in-place。`mode` 不是回應欄位
-        # （§2.3 第 4 點），其 protocol 邊界見證是 audit hash。
+        # A single-user frame: the address is accepted, and the arm is
+        # in-place. `mode` is not a response field, so its protocol-boundary
+        # witness is the audit hash.
         _, in_place = plan_status("1/2", "GR2")
         self.assertEqual(
             in_place["replacementValueSha256"],
             hashlib.sha256(b"in-place").hexdigest(),
         )
 
-        # 共用的 frame：必走 clone。plan 決定性一併釘。
+        # A shared frame: must go through clone. Also pins plan determinism.
         plan_sha256, shared = plan_status("1/0", "GR1")
         self.assertEqual(plan_sha256, plan_status("1/0", "GR1")[0])
         self.assertEqual(
@@ -788,7 +812,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
 
         output = self.workspace / "output/result.odt"
         self.assertTrue(output.exists())
-        # entry 層級保留：只有宣告的 content.xml 允許不同。
+        # Entry-level preservation: only the declared content.xml may differ.
         with zipfile.ZipFile(target) as a, zipfile.ZipFile(output) as b:
             self.assertEqual(
                 [i.filename for i in a.infolist()], [i.filename for i in b.infolist()]
@@ -810,19 +834,21 @@ class StyleOperationProtocolTests(unittest.TestCase):
         cow = find_style(content, "P7OP1")
         self.assertIsNotNone(cow)
         self.assertEqual(cow.get(f"{{{NS_STYLE}}}family"), "graphic")
-        # clone 保留原 `style:parent-style-name`，且**不**新增指向原自動樣式者。
+        # Clone keeps the original `style:parent-style-name`, and does
+        # **not** add one pointing at the original automatic style.
         self.assertEqual(cow.get(f"{{{NS_STYLE}}}parent-style-name"), "Graphics")
-        # 深複製：原有的 `draw:fill` 隨之保留，指派加在同一個屬性元素上。
+        # Deep copy: the original `draw:fill` is carried over, and the
+        # assignment is added on the same properties element.
         self.assertEqual(graphic_attr(cow, ns_draw, "fill"), "solid")
         self.assertEqual(graphic_attr(cow, NS_STYLE, "wrap"), "parallel")
-        # 原定義逐項未改。
+        # The original definition is unchanged in every field.
         original_definition = find_style(content, "GR1")
         self.assertEqual(
             original_definition.get(f"{{{NS_STYLE}}}parent-style-name"), "Graphics"
         )
         self.assertEqual(graphic_attr(original_definition, ns_draw, "fill"), "solid")
         self.assertIsNone(graphic_attr(original_definition, NS_STYLE, "wrap"))
-        # 只有目標 frame 重錨定。
+        # Only the target frame is reanchored.
         self.assertEqual(
             [
                 element.get(f"{{{ns_draw}}}style-name")
@@ -831,19 +857,24 @@ class StyleOperationProtocolTests(unittest.TestCase):
             ["P7OP1", "GR1", "GR2"],
         )
 
-    def test_table落點之table樣式指派(self) -> None:
-        # ADR-0095 §4.14 逐字指名之 host 測試；以 `#` 註解而非 docstring 記述，
-        # 使「測試名那一行出現 `... ok`」的 verbose 存在性檢查仍看得見它。
+    def test_a_table_style_assignment_lands_on_a_table(self) -> None:
+        # This explanation is deliberately a comment, not a docstring, so
+        # that a verbose-output presence check still sees ` ... ok` on the
+        # test name's own line.
         #
-        # 走完整 protocol 邊界：plan（決定性）→ commit（帶 `expectedPlanSha256`）
-        # → entry 層級保留 → 語意效果。fixture 是**合成**的（§2.8），且是
-        # `fixtures/corpus/CORPUS-ODT-MIN.odt` 的重寫而非手寫的 XML：手寫者會先
-        # 被 `SOURCE_DOCUMENT_INVALID` 擋在受測圍欄之前。
+        # Walks the full protocol boundary: plan (deterministic) -> commit
+        # (with `expectedPlanSha256`) -> entry-level preservation ->
+        # semantic effect. The fixture is **synthetic**, and is a rewrite
+        # of `fixtures/corpus/CORPUS-ODT-MIN.odt` rather than hand-written
+        # XML: a hand-written one would be blocked by
+        # `SOURCE_DOCUMENT_INVALID` before it ever reached the boundary
+        # under test.
         #
-        # 重建 ZIP 時逐項保留 `create_system`：不保留會使 plan 成功而 commit 回
-        # `OPERATION_POSTCONDITION_FAILED`。
+        # Rebuilding the ZIP preserves each entry's `create_system`: not
+        # preserving it would make plan succeed and commit return
+        # `OPERATION_POSTCONDITION_FAILED`.
         #
-        # `operationVersion` 為 **7**：§2.5 之 v6 → v7。
+        # `operationVersion` is **7**: a v6 -> v7 bump.
         ns_table = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
 
         def table_style(name: str, extra: str, width: str) -> str:
@@ -862,10 +893,12 @@ class StyleOperationProtocolTests(unittest.TestCase):
                 "</table:table-row></table:table>"
             )
 
-        # `office:text` 的元素子節點：0 是 `text:sequence-decls`、1 是本文段落、
-        # 2／3／4 是三個表格。TB1 被兩個表格共用（⇒ clone）、TB2 只有一個
-        # 使用者（⇒ in-place）。TB1 另帶 `style:master-page-name`（母體 86 例）
-        # 與指向 common style 的 `style:parent-style-name`，以釘 clone 之逐項保留。
+        # `office:text`'s element children: 0 is `text:sequence-decls`, 1
+        # is the body paragraph, 2/3/4 are three tables. TB1 is shared by
+        # two tables (⇒ clone), TB2 has a single user (⇒ in-place). TB1
+        # additionally carries `style:master-page-name` (seen in 86
+        # examples in the corpus) and a `style:parent-style-name` pointing
+        # at a common style, to pin that clone preserves every field.
         automatic = table_style(
             "TB1",
             ' style:master-page-name="Standard"'
@@ -932,8 +965,10 @@ class StyleOperationProtocolTests(unittest.TestCase):
                 "preconditions": {"expectedStyleName": expected},
             }
 
-        # `table:align` 是母體最頻之屬性、`table:` 前綴——`parse_property_key()`
-        # 的前綴表若未擴 `table`，本鍵於協定邊界即被拒（§2.4 第 2 點）。
+        # `table:align` is the corpus's most frequent attribute with the
+        # `table:` prefix -- if `parse_property_key()`'s prefix table were
+        # not extended with `table`, this key would be rejected right at
+        # the protocol boundary.
         align = ("style:table-properties/table:align", "margins")
 
         def plan_status(anchor: str, expected: str) -> tuple[str, dict]:
@@ -952,15 +987,16 @@ class StyleOperationProtocolTests(unittest.TestCase):
             self.assertEqual(status["changedPart"], "content.xml")
             return response.response["result"]["planSha256"], status
 
-        # 單一使用者的表格：位址被受理，且臂是 in-place。`mode` 不是回應欄位
-        # （§2.3 第 3 點），其 protocol 邊界見證是 audit hash。
+        # A single-user table: the address is accepted, and the arm is
+        # in-place. `mode` is not a response field, so its protocol-boundary
+        # witness is the audit hash.
         _, in_place = plan_status("4", "TB2")
         self.assertEqual(
             in_place["replacementValueSha256"],
             hashlib.sha256(b"in-place").hexdigest(),
         )
 
-        # 共用的表格：必走 clone。plan 決定性一併釘。
+        # A shared table: must go through clone. Also pins plan determinism.
         plan_sha256, shared = plan_status("2", "TB1")
         self.assertEqual(plan_sha256, plan_status("2", "TB1")[0])
         self.assertEqual(
@@ -968,7 +1004,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
             hashlib.sha256(b"copy-on-write:P7OP1").hexdigest(),
         )
 
-        # 落點圍欄：`table:table-row`／`table:table-column` 不受理（§2.6 第 1 列）。
+        # Landing-point fence: `table:table-row`/`table:table-column` are not accepted.
         for anchor in ("2/0", "2/1"):
             refused = self.host.invoke(
                 self.apply_request(
@@ -982,7 +1018,9 @@ class StyleOperationProtocolTests(unittest.TestCase):
                 anchor,
             )
 
-        # 鍵白名單：`style:table-properties` 以外之元素段與三前綴以外之前綴皆拒。
+        # Key allow-list: any element segment other than
+        # `style:table-properties`, and any prefix other than the three
+        # allowed ones, are both rejected.
         for key in (
             "style:table-properties/svg:width",
             "style:table-cell-properties/fo:border",
@@ -1017,7 +1055,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
 
         output = self.workspace / "output/result.odt"
         self.assertTrue(output.exists())
-        # entry 層級保留：只有宣告的 content.xml 允許不同。
+        # Entry-level preservation: only the declared content.xml may differ.
         with zipfile.ZipFile(target) as a, zipfile.ZipFile(output) as b:
             self.assertEqual(
                 [i.filename for i in a.infolist()], [i.filename for i in b.infolist()]
@@ -1039,21 +1077,24 @@ class StyleOperationProtocolTests(unittest.TestCase):
         cow = find_style(content, "P7OP1")
         self.assertIsNotNone(cow)
         self.assertEqual(cow.get(f"{{{NS_STYLE}}}family"), "table")
-        # clone 逐項保留 `style:master-page-name` 與原 `style:parent-style-name`，
-        # 且**不**新增指向原自動樣式的 parent。
+        # Clone preserves `style:master-page-name` and the original
+        # `style:parent-style-name` in full, and does **not** add a parent
+        # link to the original automatic style.
         self.assertEqual(cow.get(f"{{{NS_STYLE}}}master-page-name"), "Standard")
         self.assertEqual(cow.get(f"{{{NS_STYLE}}}parent-style-name"), "TableCommon")
-        # 深複製：原有的 `style:width` 隨之保留，指派加在同一個屬性元素上。
+        # Deep copy: the original `style:width` is carried over, and the
+        # assignment is added on the same properties element.
         self.assertEqual(table_attr(cow, NS_STYLE, "width"), "12cm")
         self.assertEqual(table_attr(cow, ns_table, "align"), "margins")
-        # 原定義逐項未改。
+        # The original definition is unchanged in every field.
         original_definition = find_style(content, "TB1")
         self.assertEqual(
             original_definition.get(f"{{{NS_STYLE}}}master-page-name"), "Standard"
         )
         self.assertEqual(table_attr(original_definition, NS_STYLE, "width"), "12cm")
         self.assertIsNone(table_attr(original_definition, ns_table, "align"))
-        # 只有目標表格重錨定；使用者母體以載體種類封閉，故儲存格未被動到。
+        # Only the target table is reanchored; the user population is
+        # closed by carrier kind, so cells are untouched.
         self.assertEqual(
             [
                 element.get(f"{{{ns_table}}}style-name")

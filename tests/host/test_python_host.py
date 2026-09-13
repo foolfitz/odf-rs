@@ -93,7 +93,7 @@ class PythonHostTests(unittest.TestCase):
             host.invoke(self.request("fake-child-hang"))
         self.assertEqual(caught.exception.code, "HOST_TIMEOUT")
         pid_file = self.workspace / "fake-child-hang.pid"
-        self.assertTrue(pid_file.is_file(), "fake child未在timeout前完成handshake")
+        self.assertTrue(pid_file.is_file(), "fake child did not complete the handshake before the timeout")
         pid = int(pid_file.read_text())
         deadline = time.monotonic() + 2.0
         while time.monotonic() < deadline:

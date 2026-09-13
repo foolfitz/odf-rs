@@ -1,20 +1,24 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""ADR-0030 §4：`delete_unused_automatic_styles` 的驗收 gate。
+"""Acceptance gate for `delete_unused_automatic_styles`.
 
-全部建立在**自產** fixture（`fixtures/p7/repair/`）上，故無 corpus 亦可完整
-執行——ADR-0030 §4 第 4 項要求如此，因為真實文件 corpus 依 ADR-0028 §2.2
-可 skip 且明文不是回歸 gate。
+Built entirely on **self-produced** fixtures (`fixtures/p7/repair/`), so it
+runs to completion without any corpus — real-document corpora are allowed to
+be skipped and are explicitly not a regression gate.
 
-`test_清單型引用屬性保護樣式不被刪` 是 §2.2.1 的永久回歸案例：
-第二審 `R-1` 指出整值比對會漏 `text:class-names`，實測 723 個被天真掃描判為
-未使用的樣式中有 10 個其實被引用。
+`test_list_valued_reference_attributes_protect_a_style_from_deletion` is a
+permanent regression case: a second review round found that whole-value
+comparison misses `text:class-names` — in practice, 10 of the 723 styles a
+naive scan judged unused were actually still referenced.
 
-**ADR-0051 §3.6 起，fail-closed 的具體原因由 `error.message` 承載，不再由
-`diagnostics[].cause`**：收攏臂不再附 validation diagnostic（`ODF_PACKAGE_INVALID`／
-`package` 對本臂為假）。**machine-readable 的縮小是明文接受的損失**——`spec/07` §5
-明定程式不得依 `message` 分支，故失去的是「**以程式分辨**」，不是「知道是哪一個」
-（ADR-0051 §3.7 第 1 項）。`test_條件樣式與automatic鏈皆fail_closed` 因此改為
-斷言逐 cause 靜態訊息，並保留「兩個原因的訊息必須相異」這個承重性質。
+**The specific reason for a fail-closed rejection now moves through
+`error.message` instead of `diagnostics[].cause`**: the collapse arm no
+longer attaches a validation diagnostic (`ODF_PACKAGE_INVALID`/`package` is
+false for this arm). **The narrowing of the machine-readable channel is an
+explicitly accepted loss** — code must not branch on `message`, so what is
+lost is **telling the two apart programmatically**, not knowing which one it
+is. `test_conditional_styles_and_automatic_chains_are_both_fail_closed`
+therefore now asserts the static per-cause messages, while keeping the
+load-bearing property that the two reasons' messages must differ.
 """
 import hashlib
 import json
@@ -34,10 +38,13 @@ FIXTURES = ROOT / "fixtures/p7/repair"
 NS_OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 NS_STYLE = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
 
-# delete 的 production 版本自 registry 取，**不寫死**——寫死的版本在升版後
-# 會被 protocol 的版本閘擋成 `PROTOCOL_INVALID_REQUEST`，於是本檔的測試改成
-# 在測「舊版被拒」，而它們**宣稱**在測的東西一根都沒跑到
-# （converge 側已有同一則註記；delete 側於 ADR-0070 落地 v2 → v3 時同樣發生）。
+# delete's production version is read from the registry and **not
+# hardcoded** — a hardcoded version would, after the next bump, get blocked
+# by the protocol's version gate as `PROTOCOL_INVALID_REQUEST`, silently
+# turning this file's tests into tests of "an old version gets rejected"
+# while none of what they **claim** to test would actually run (the converge
+# side carries the same note; this happened on the delete side too, the last
+# time its production version was bumped).
 DELETE_VERSION = next(
     entry["operationVersion"]
     for entry in json.loads(
@@ -52,7 +59,7 @@ def sha256(data: bytes) -> str:
 
 
 def paragraph_automatic_styles(path: pathlib.Path) -> set[str]:
-    """獨立 oracle：以 ElementTree 直讀，與 Rust + xot 無共用程式碼。"""
+    """An independent oracle: reads directly with ElementTree, sharing no code with Rust + xot."""
     import xml.etree.ElementTree as ET
 
     with zipfile.ZipFile(path) as archive:
@@ -67,7 +74,7 @@ def paragraph_automatic_styles(path: pathlib.Path) -> set[str]:
 
 
 def unreferenced_oracle(path: pathlib.Path) -> set[str]:
-    """ADR-0030 §2.6 的差分 oracle：§2.2 保守掃描的 Python 獨立實作。"""
+    """A differential oracle: an independent Python implementation of the conservative scan."""
     import xml.etree.ElementTree as ET
 
     with zipfile.ZipFile(path) as archive:
@@ -85,7 +92,7 @@ def unreferenced_oracle(path: pathlib.Path) -> set[str]:
 class DeleteUnusedStylesTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.fail("先建置 odf-tool binary")
+            self.fail("build the odf-tool binary first")
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-delete-host-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         (self.workspace / "output").mkdir()
@@ -136,9 +143,9 @@ class DeleteUnusedStylesTests(unittest.TestCase):
         )
         return plan, commit
 
-    # ---- §4 gate 5：獨立 oracle 差分 ----
+    # ---- Independent oracle differential ----
 
-    def test_度量與獨立oracle一致(self) -> None:
+    def test_metric_agrees_with_the_independent_oracle(self) -> None:
         for fixture in ("P7-REPAIR-ORPHANS.odt", "P7-REPAIR-CLASS-NAMES.odt"):
             with self.subTest(fixture=fixture):
                 source_sha256 = self.stage(fixture)
@@ -147,21 +154,21 @@ class DeleteUnusedStylesTests(unittest.TestCase):
                 measured = plan.response["result"]["operations"][0]["metric"]["before"]
                 expected = unreferenced_oracle(FIXTURES / fixture)
                 self.assertEqual(
-                    measured, len(expected), f"Rust 度量與 Python oracle 不一致：{sorted(expected)}"
+                    measured, len(expected), f"Rust metric disagrees with the Python oracle: {sorted(expected)}"
                 )
 
-    # ---- §2.2.1：`R-1` 的永久回歸案例 ----
+    # ---- Permanent regression case ----
 
-    def test_清單型引用屬性保護樣式不被刪(self) -> None:
+    def test_list_valued_reference_attributes_protect_a_style_from_deletion(self) -> None:
         _, commit = self.plan_then_commit("P7-REPAIR-CLASS-NAMES.odt")
         self.assertEqual(commit.exit_code, 0, commit.response)
         retained = paragraph_automatic_styles(self.workspace / "output/fixed.odt")
-        self.assertIn("CLASSREF", retained, "被 text:class-names 引用者不得被刪")
-        self.assertNotIn("ORPHAN0", retained, "真正未引用者應被刪")
+        self.assertIn("CLASSREF", retained, "a style referenced via text:class-names must not be deleted")
+        self.assertNotIn("ORPHAN0", retained, "a genuinely unreferenced style should be deleted")
 
-    # ---- §4 gate 2 的正向路徑與 §2.5 後置條件 ----
+    # ---- Happy path and postcondition ----
 
-    def test_刪除未引用樣式且計算樣式零變化(self) -> None:
+    def test_deletes_unused_styles_with_zero_computed_style_change(self) -> None:
         source_sha256 = self.stage("P7-REPAIR-ORPHANS.odt")
         before_projection = self.projection(source_sha256)
 
@@ -176,7 +183,7 @@ class DeleteUnusedStylesTests(unittest.TestCase):
         retained = paragraph_automatic_styles(self.workspace / "output/fixed.odt")
         self.assertFalse({f"ORPHAN{index}" for index in range(12)} & retained)
 
-        # P-2 的外部再確認：輸出投影的節點與輸入完全相同
+        # External re-confirmation: the output projection's nodes are identical to the input's.
         output_sha256 = sha256((self.workspace / "output/fixed.odt").read_bytes())
         shutil.copyfile(self.workspace / "output/fixed.odt", self.workspace / "after.odt")
         after_projection = self.projection(output_sha256, source="after.odt")
@@ -196,7 +203,7 @@ class DeleteUnusedStylesTests(unittest.TestCase):
         self.assertEqual(result.exit_code, 0, result.response)
         return result.response["result"]
 
-    def test_來源未被改動且未宣告的part逐byte保留(self) -> None:
+    def test_source_is_untouched_and_undeclared_parts_are_preserved_byte_for_byte(self) -> None:
         source_sha256 = self.stage("P7-REPAIR-ORPHANS.odt")
         before = {}
         with zipfile.ZipFile(self.workspace / "doc.odt") as archive:
@@ -217,9 +224,9 @@ class DeleteUnusedStylesTests(unittest.TestCase):
                 else:
                     self.assertEqual(digest, before.get(info.filename), info.filename)
 
-    # ---- §4 gate 3：fail closed ----
+    # ---- fail closed ----
 
-    def test_條件樣式與automatic鏈皆fail_closed(self) -> None:
+    def test_conditional_styles_and_automatic_chains_are_both_fail_closed(self) -> None:
         cases = {
             "P7-REPAIR-STYLE-MAP.odt": (
                 "The source contains a conditional style map"
@@ -235,23 +242,24 @@ class DeleteUnusedStylesTests(unittest.TestCase):
             with self.subTest(fixture=fixture):
                 source_sha256 = self.stage(fixture)
                 plan = self.host.invoke(self.request(source_sha256, "plan"))
-                # 於 plan 階段即攔下（`R-8`）
+                # Caught already at the plan stage.
                 self.assertEqual(plan.exit_code, 5, plan.response)
                 self.assertEqual(
                     plan.response["error"]["code"], "REPAIR_PRECONDITION_UNSUPPORTED"
                 )
-                # ADR-0051 §3.2：具體原因必須帶出，不得摺疊為單一泛句。
+                # The specific reason must be surfaced, not collapsed into one generic sentence.
                 self.assertEqual(plan.response["error"]["message"], message)
-                # ADR-0051 §3.1：本臂不得再附假診斷。
+                # This arm must not attach a spurious diagnostic.
                 self.assertEqual(plan.response.get("diagnostics", []), [])
                 self.assertFalse((self.workspace / "output/fixed.odt").exists())
                 messages.add(plan.response["error"]["message"])
-        # ADR-0051 §5.1 第 6 項：同碼不同原因的訊息必須相異。
-        self.assertEqual(len(messages), 2, f"訊息未區分：{messages}")
+        # Messages for the same code but different reasons must differ.
+        self.assertEqual(len(messages), 2, f"messages were not distinguished: {messages}")
 
-    def test_無未引用樣式時以終止訊號拒絕(self) -> None:
+    def test_rejects_with_a_termination_signal_when_there_is_nothing_left_to_delete(self) -> None:
         source_sha256 = self.stage("P7-REPAIR-AUTO-CHAIN.odt")
-        # 該 fixture 先被 fail closed 擋下；改用已修復過的輸出驗證冪等性
+        # That fixture gets blocked by fail-closed first; use the
+        # already-repaired output instead to verify idempotence.
         source_sha256 = self.stage("P7-REPAIR-ORPHANS.odt")
         plan = self.host.invoke(self.request(source_sha256, "plan"))
         self.host.invoke(
@@ -263,9 +271,9 @@ class DeleteUnusedStylesTests(unittest.TestCase):
         self.assertEqual(again.exit_code, 5, again.response)
         self.assertEqual(again.response["error"]["code"], "REPAIR_METRIC_NOT_IMPROVED")
 
-    # ---- §2.6 分區 ----
+    # ---- Section membership ----
 
-    def test_操作出現在capabilities的repair區(self) -> None:
+    def test_operation_appears_in_capabilities_repair_section(self) -> None:
         source_sha256 = self.stage("P7-REPAIR-ORPHANS.odt")
         result = self.host.invoke(
             {

@@ -1,15 +1,20 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""ADR-0057 §5.2：`validate` 的判定可得性與兩個交付表面的等值。
+"""The verdict's availability for `validate`, and the equivalence of the two delivery surfaces.
 
-ADR-0057 之前，protocol 表面對 **24/106** 份 package-invalid 文件既不回 `result`
-也不回任何 diagnostic——共用前置 `inspect_package()` 失敗即提前返回，
-`validate_success()` 從未被呼叫（`engine.rs`）。同一份 core 在 CLI 表面對這 24 份
-全部給得出 `valid=false` 與具體 `cause`。那與 `spec/07` §6 明文牴觸。
+Before this was fixed, the protocol surface returned neither a `result` nor
+any diagnostic for **24 of 106** package-invalid documents — the shared
+`inspect_package()` precondition failed and returned early, so
+`validate_success()` was never called (`engine.rs`). The same core, on the
+CLI surface, produced `valid=false` with a specific cause for all 24 of
+those. That directly contradicted the specification.
 
-本檔釘住修復後的性質。**最承重的是 `T2`：全母體逐份等值**——
-它是 `spec/01` §8.2 `SC-VALIDATION` 的 protocol 交付子面除外得以解除的機器可查條件
-（獨立裁決要求，見 ADR-0057 §3.5）。它刻意**不抽樣**：抽樣會讓「某一類文件在
-protocol 面悄悄失去判定」重新變成可能。
+This file pins the corrected behaviour. The most load-bearing case is
+**full-population, document-by-document equivalence** — it is the
+machine-checkable condition under which the protocol delivery sub-surface is
+allowed an exception to the general preservation obligation (an independent
+ruling requires this). It deliberately **does not sample**: sampling would
+reopen the possibility that some class of document silently loses its
+verdict on the protocol surface.
 """
 import hashlib
 import json
@@ -28,7 +33,7 @@ EXTENSIONS = {".odt", ".ods", ".odp", ".odg", ".otp", ".ots", ".ott", ".otg", ".
 
 
 def corpus() -> list[pathlib.Path]:
-    """`EXP-P7-018-R02` 的母體定義：`fixtures/` 排除 `real-world/`（依 ADR-0028 只引用不收錄）。"""
+    """The population definition: everything under `fixtures/` excluding `real-world/` (referenced only, not vendored)."""
     return sorted(
         path
         for path in (ROOT / "fixtures").rglob("*")
@@ -41,7 +46,7 @@ def corpus() -> list[pathlib.Path]:
 class ValidateVerdictAvailabilityTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.skipTest("ODF_RS_TOOL_BINARY 未指向已建置的 odf-tool")
+            self.skipTest("ODF_RS_TOOL_BINARY does not point to a built odf-tool")
         self.temporary = tempfile.TemporaryDirectory()
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         self.host = RustToolHost(
@@ -87,9 +92,9 @@ class ValidateVerdictAvailabilityTests(unittest.TestCase):
             }
         )
 
-    def test_T2_全母體逐份protocol判定等值CLI判定(self) -> None:
+    def test_protocol_verdict_matches_cli_verdict_for_every_document_in_the_corpus(self) -> None:
         fixtures = corpus()
-        self.assertGreaterEqual(len(fixtures), 100, "母體異常縮小，等值斷言失去意義")
+        self.assertGreaterEqual(len(fixtures), 100, "the population shrank unexpectedly; the equivalence assertion would be meaningless")
         missing_result: list[str] = []
         mismatched: list[str] = []
         for index, source in enumerate(fixtures):
@@ -99,7 +104,7 @@ class ValidateVerdictAvailabilityTests(unittest.TestCase):
             result = self._protocol(name, digest, f"t2-{index}").response.get("result")
             relative = str(source.relative_to(ROOT))
             if result is None:
-                # ADR-0057 §3.1：`validate` 在任何 document-invalid 條件下都必須交付判定。
+                # `validate` must deliver a verdict under every document-invalid condition.
                 missing_result.append(relative)
                 continue
             validation = result["validation"]
@@ -108,14 +113,15 @@ class ValidateVerdictAvailabilityTests(unittest.TestCase):
                 or validation["diagnosticCount"] != len(report.get("diagnostics") or [])
             ):
                 mismatched.append(relative)
-        self.assertEqual(missing_result, [], "protocol 表面缺席判定")
-        self.assertEqual(mismatched, [], "兩個交付表面的判定不一致")
+        self.assertEqual(missing_result, [], "the protocol surface is missing a verdict")
+        self.assertEqual(mismatched, [], "the two delivery surfaces disagree on the verdict")
 
-    def test_T3_T4_package_invalid拿到result與非空診斷(self) -> None:
-        """`fixtures/invalid/` 的 package 層案例：exit 3 ＋ `result` ＋ 非空診斷。
+    def test_package_invalid_documents_get_a_result_and_nonempty_diagnostics(self) -> None:
+        """The package-layer cases under `fixtures/invalid/`: exit 3 plus `result` plus non-empty diagnostics.
 
-        同時釘住 ADR-0057 §2.7 的不變量（`T4`）：inspection 失敗蘊含 `valid == false`。
-        該不變量若破裂，成功臂的 `source_summary()` 會拿不到 `package_media_type`。
+        Also pins the invariant that an inspection failure implies
+        `valid == false`. If that invariant broke, the success arm's
+        `source_summary()` would have no `package_media_type` to report.
         """
         sources = sorted((ROOT / "fixtures/invalid").glob("*"))
         checked = 0
@@ -139,18 +145,18 @@ class ValidateVerdictAvailabilityTests(unittest.TestCase):
                 source.name,
             )
             checked += 1
-        self.assertGreaterEqual(checked, 15, "invalid 母體異常縮小")
+        self.assertGreaterEqual(checked, 15, "the invalid population shrank unexpectedly")
 
-    def test_T5_結構壞且指紋不符回HASH_MISMATCH(self) -> None:
-        """ADR-0057 §3.2 的順序變更：契約層先於內容層。"""
+    def test_structurally_broken_source_with_a_mismatched_fingerprint_returns_hash_mismatch(self) -> None:
+        """An ordering change: the contract layer is checked before the content layer."""
         source = ROOT / "fixtures/invalid/INVALID-MANIFEST-DUPLICATE-PATH.odt"
         name, _ = self._stage(source)
         result = self._protocol(name, "0" * 64, "t5")
         self.assertEqual(result.exit_code, 3)
         self.assertEqual(result.response["error"]["code"], "SOURCE_HASH_MISMATCH")
 
-    def test_T6_結構壞且指紋相符仍回result(self) -> None:
-        """順序變更不得吃掉正確路徑。"""
+    def test_structurally_broken_source_with_a_matching_fingerprint_still_returns_a_result(self) -> None:
+        """The ordering change must not swallow the correct path."""
         source = ROOT / "fixtures/invalid/INVALID-MANIFEST-DUPLICATE-PATH.odt"
         name, digest = self._stage(source)
         result = self._protocol(name, digest, "t6")

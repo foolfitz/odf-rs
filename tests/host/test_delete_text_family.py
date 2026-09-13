@@ -1,14 +1,17 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""ADR-0033 §4：`delete_unused_automatic_styles` v2 的 family 圍欄驗收 gate。
+"""Acceptance gate for `delete_unused_automatic_styles`'s family fence.
 
-全部建立在自產 fixture 上，無 corpus 亦可完整執行。
+Built entirely on self-produced fixtures, so it runs to completion without
+any corpus.
 
-三個承重案例：
+Three load-bearing cases:
 
-- `test_text_family孤兒被刪且他family不受波及`——gate 2。
-- `test_圍欄外的family被拒`——gate 4：`table-row` 等值不得被接受。
-- `test_superseded的v1被拒`——ADR-0033 §2.1.1：v1 已 superseded，
-  protocol 必須拒絕（比照 `replace_text_frame_text` v1 的既有前例）。
+- `test_text_family_orphans_are_deleted_without_affecting_other_families`.
+- `test_families_outside_the_fence_are_rejected`: values such as `table-row`
+  must not be accepted.
+- `test_a_superseded_v1_is_rejected`: v1 is superseded, and the protocol must
+  reject it (matching the existing precedent for `replace_text_frame_text`
+  v1).
 """
 import hashlib
 import json
@@ -29,10 +32,13 @@ FIXTURES = ROOT / "fixtures/p7/repair"
 TEXT_ORPHANS = "P7-REPAIR-TEXT-ORPHANS.odt"
 
 REGISTRY = json.loads((ROOT / "schemas/operations/registry.json").read_text())
-# delete 的 production 版本自 registry 取，**不寫死**——寫死的版本在升版後
-# 會被 protocol 的版本閘擋成 `PROTOCOL_INVALID_REQUEST`，於是本檔的 family
-# 圍欄測試改成在測「舊版被拒」，而它們**宣稱**在測的東西一根都沒跑到
-# （converge 側已有同一則註記；delete 側於 ADR-0070 落地 v2 → v3 時同樣發生）。
+# delete's production version is read from the registry and **not hardcoded**
+# — a hardcoded version would, after the next bump, get blocked by the
+# protocol's version gate as `PROTOCOL_INVALID_REQUEST`, silently turning this
+# file's family-fence tests into tests of "an old version gets rejected"
+# while none of what they **claim** to test would actually run (the converge
+# side carries the same note; this happened on the delete side too, the last
+# time its production version was bumped).
 DELETE_VERSION = next(
     entry["operationVersion"]
     for entry in REGISTRY["repairOperations"]
@@ -47,7 +53,7 @@ def sha256(data: bytes) -> str:
 class DeleteTextFamilyTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.fail("先建置 odf-tool binary")
+            self.fail("build the odf-tool binary first")
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-delete-text-host-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         (self.workspace / "output").mkdir()
@@ -92,7 +98,7 @@ class DeleteTextFamilyTests(unittest.TestCase):
             value["expectedPlanSha256"] = plan_sha256
         return value
 
-    def test_text_family孤兒被刪且他family不受波及(self) -> None:
+    def test_text_family_orphans_are_deleted_without_affecting_other_families(self) -> None:
         plan = self.host.invoke(self.request("plan"))
         self.assertEqual(plan.exit_code, 0, plan.response)
         operation = plan.response["result"]["operations"][0]
@@ -108,30 +114,30 @@ class DeleteTextFamilyTests(unittest.TestCase):
 
         with zipfile.ZipFile(self.workspace / "output/fixed.odt") as archive:
             content = archive.read("content.xml").decode()
-        self.assertNotIn("TORPHAN", content, "text family 孤兒必須被刪除")
-        self.assertIn('style:name="TKEEP"', content, "被 text:span 引用者必須保留")
+        self.assertNotIn("TORPHAN", content, "text family orphans must be deleted")
+        self.assertIn('style:name="TKEEP"', content, "a style referenced by text:span must be kept")
         self.assertIn(
-            'style:name="PKEEP"', content, "paragraph family 不在本次 target，不得被波及"
+            'style:name="PKEEP"', content, "the paragraph family is not this run's target and must be unaffected"
         )
 
-    def test_paragraph視角看不到text孤兒(self) -> None:
-        """family 確實限縮候選集合：同一份文件以 paragraph 為 target 時無病灶。"""
+    def test_paragraph_view_does_not_see_text_orphans(self) -> None:
+        """The family genuinely narrows the candidate set: the same document has no defect when targeted as paragraph."""
         plan = self.host.invoke(self.request("plan", style_family="paragraph"))
         self.assertNotEqual(plan.exit_code, 0)
         self.assertEqual(plan.response["error"]["code"], "REPAIR_METRIC_NOT_IMPROVED")
 
-    def test_圍欄外的family被拒(self) -> None:
-        """ADR-0098 §2.1：`table-row` 等仍在受理圍欄外，schema 層即擋。"""
+    def test_families_outside_the_fence_are_rejected(self) -> None:
+        """Values such as `table-row` are still outside the acceptance fence, blocked at the schema layer."""
         for family in ("table-row", "table-column", "table", "graphic"):
             with self.subTest(family=family):
                 with self.assertRaises(ProtocolError):
                     self.host.invoke(self.request("plan", style_family=family))
 
-    def test_superseded的v1被拒(self) -> None:
+    def test_a_superseded_v1_is_rejected(self) -> None:
         with self.assertRaises(ProtocolError):
             self.host.invoke(self.request("plan", operation_version=1))
 
-    def test_registry同時記錄production版與全部被superseded版(self) -> None:
+    def test_registry_records_both_the_production_version_and_every_superseded_version(self) -> None:
         entries = [
             entry
             for entry in REGISTRY["repairOperations"]
@@ -139,7 +145,7 @@ class DeleteTextFamilyTests(unittest.TestCase):
         ]
         versions = {entry["operationVersion"]: entry for entry in entries}
         current = DELETE_VERSION
-        # ADR-0030 v1 → ADR-0033 v2 → ADR-0070 v3：版本號連續、無缺口。
+        # Version numbers are consecutive, with no gaps.
         self.assertEqual(set(versions), set(range(1, current + 1)))
         self.assertTrue(versions[current]["production"])
         for version in range(1, current):
@@ -148,7 +154,7 @@ class DeleteTextFamilyTests(unittest.TestCase):
         self.assertEqual(
             versions[current]["styleFamily"], ["paragraph", "text", "table-cell"]
         )
-        # ADR-0029 §2.6 `R-6`：repairOperations 的名稱不得出現在其餘三區段。
+        # A name in repairOperations must not appear in any of the other three sections.
         for section in ("productionOperations", "supersededOperations", "testOperations"):
             names = {entry["name"] for entry in REGISTRY[section]}
             self.assertNotIn("delete_unused_automatic_styles", names)

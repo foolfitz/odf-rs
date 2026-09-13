@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""ADR-0042：validationSummary.validatedParts 的 Host 可觀察契約。"""
+"""The host-observable contract for validationSummary.validatedParts."""
 
 import hashlib
 import os
@@ -23,7 +23,7 @@ VERSION_CONFLICT = (
 class ValidatedPartsTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.fail("先建置 odf-tool binary")
+            self.fail("build the odf-tool binary first")
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-validated-parts-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         self.host = RustToolHost(
@@ -48,7 +48,7 @@ class ValidatedPartsTests(unittest.TestCase):
             }
         )
 
-    def test_正常odt回報五個已驗證part且依字典序(self) -> None:
+    def test_valid_odt_reports_five_validated_parts_in_lexicographic_order(self) -> None:
         result = self.validate(VALID, "adr0042-validated-parts-nonempty")
         self.assertEqual(result.exit_code, 0, result.response)
         validated = result.response["result"]["validation"]["validatedParts"]
@@ -59,11 +59,14 @@ class ValidatedPartsTests(unittest.TestCase):
         parts = [part["part"] for part in validated]
         self.assertEqual(parts, sorted(parts))
 
-    def test_版本無法決定時validatedParts存在且為空陣列(self) -> None:
-        # 此來源是已封存的 EXP-P3-004 package-crosschecks 實驗 fixture。
-        # 測試只唯讀原檔，先複製到臨時 workspace，實際工具不會接觸封存檔。
-        # 這是 Host 測試首次依賴 experiments/：fixtures/ 無同類版本衝突檔，另複製
-        # 一份進 fixtures/ 只會重複完全相同的 bytes，故直接引用封存來源較誠實。
+    def test_validated_parts_is_empty_array_when_version_cannot_be_determined(self) -> None:
+        # This source is an archived package-crosschecks experiment fixture. The
+        # test only reads the original file; it is copied into a temporary
+        # workspace first, so the tool itself never touches the archived copy.
+        # This is the first host test to depend on experiments/: fixtures/ has
+        # no equivalent version-conflict file, and copying the identical bytes
+        # into fixtures/ would just duplicate them, so referencing the archived
+        # source directly is more honest.
         result = self.validate(VERSION_CONFLICT, "adr0042-validated-parts-empty")
         self.assertNotEqual(result.exit_code, 0, result.response)
         validation = result.response["result"]["validation"]

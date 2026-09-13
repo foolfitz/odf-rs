@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Phase 4 Host fault injection用；不得作產品tool。"""
+"""Host fault-injection double for tests; must never be used as the production tool."""
 
 import hashlib
 import json
@@ -74,8 +74,10 @@ def main() -> int:
         },
         "result": {
             "kind": "inspect",
-            # ADR-0069 `K-6`：三個唯讀 kind 各有一條讀取契約管道，版本戳為
-            # required const。假工具照送，否則它產不出合乎 schema 的回應。
+            # Each of the three read-only kinds has its own read-contract
+            # channel, whose version stamp is a required const. The fake
+            # tool sends it too, or it could not produce a schema-valid
+            # response.
             "readContractVersion": 2,
             "entryCount": 1,
             "declaredUncompressedBytes": 1,
@@ -131,7 +133,7 @@ def main() -> int:
                     "schemaValid": True,
                     "preservationAssertionsPassed": None,
                     "diagnosticCount": 0,
-                    # ADR-0038 §2.4：一律存在；非 extended profile 下為零值。
+                    # Always present; zero-valued outside the extended profile.
                     "filteredForeign": {
                         "elements": 0,
                         "attributes": 0,

@@ -1,4 +1,4 @@
-"""固定binary、bounded stdio與strict JSON response的Python Host。"""
+"""A Python host for a pinned binary, bounded stdio, and strict JSON responses."""
 
 from __future__ import annotations
 
@@ -22,16 +22,22 @@ REQUEST_LIMIT = 1024 * 1024
 STDOUT_LIMIT = 4 * 1024 * 1024
 STDERR_LIMIT = 16 * 1024 * 1024
 DEFAULT_TIMEOUT_SECONDS = 75.0
-# ADR-0089 §2.3：header 分類放寬（`DEFLATE_LEVEL_HINT_NORMALIZATION`）使接受面擴張，
-# 六個 `apply` 側 production 操作各加一；舊版移入 registry `supersededOperations`，Host 不得再接受。
-# ADR-0090 §2.5：版本路由改依 odfvalidator（§2.1 R-1／R-2）使一類先前被 `SOURCE_DOCUMENT_INVALID`
-# 拒絕的來源轉為受理 ⇒ 接受面擴張，六個再各加一；舊版同樣移入 `supersededOperations`。
+# Widening the header classification (`DEFLATE_LEVEL_HINT_NORMALIZATION`)
+# expanded the acceptance surface, bumping each of the six `apply`-side
+# production operations by one version; older versions moved into the
+# registry's `supersededOperations`, and the host must no longer accept them.
+# Routing version detection through odfvalidator turned a class of sources
+# previously rejected with `SOURCE_DOCUMENT_INVALID` into accepted ones ⇒
+# another acceptance-surface expansion, bumping each of the six by one more
+# version; older versions likewise moved into `supersededOperations`.
 PRODUCTION_OPERATION_ASSETS = {
     ("replace_text_block", 3): "schemas/operations/replace_text_block-v3.schema.json",
     ("set_cell_range_values", 3): "schemas/operations/set_cell_range_values-v3.schema.json",
-    # ADR-0013：ODP 契約升為 v2；v1 已 superseded，Host 不得再接受。ADR-0089：v2 → v3；ADR-0090：v3 → v4。
+    # The ODP contract was raised to v2; v1 is superseded and the host must
+    # no longer accept it. Later raised v2 -> v3, then v3 -> v4.
     ("replace_text_frame_text", 4): "schemas/operations/replace_text_frame_text-v4.schema.json",
-    # ADR-0020：樣式操作 graduation（EXP-P7-004）；ADR-0089：v1 → v2；ADR-0090：v2 → v3。
+    # The style operations graduated to production; later raised v1 -> v2,
+    # then v2 -> v3.
     ("set_style_properties", 7): "schemas/operations/set_style_properties-v7.schema.json",
     ("create_paragraph_style", 3): "schemas/operations/create_paragraph_style-v3.schema.json",
     ("reanchor_paragraph_style", 3): "schemas/operations/reanchor_paragraph_style-v3.schema.json",
@@ -40,9 +46,10 @@ PRODUCTION_OPERATION_ASSETS = {
 
 @dataclass
 class ProtocolError(RuntimeError):
-    """理由與 `SchemaViolation` 相同，見 `schema.py`——**例外類別不得
-    `frozen=True`**，否則 `unittest` 附不上 traceback，任何觸發它的測試
-    都會變成 `FrozenInstanceError`。
+    """Same reason as `SchemaViolation`, see `schema.py` — **the exception
+    class must not be `frozen=True`**, or `unittest` cannot attach a
+    traceback, and any test that triggers it turns into a
+    `FrozenInstanceError`.
     """
 
     code: str
@@ -128,7 +135,7 @@ class ToolResult:
 
 
 class RustToolHost:
-    """Host只驗protocol與artifact；不解析ODF package內容。"""
+    """The host validates only the protocol and the artifact; it does not parse ODF package content."""
 
     def __init__(self, config: ToolConfig) -> None:
         self._config = config

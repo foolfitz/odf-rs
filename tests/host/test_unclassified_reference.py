@@ -1,22 +1,27 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""ADR-0035 §4 gate 6：未分類樣式引用的**消費端視角**。
+"""The consumer-side view of the gate for unclassified style references.
 
-核心測試已證明拒絕會發生。本檔驗的是不同的東西：
-「**為什麼被拒**」真的到得了呼叫端。ADR-0034 §2.7.1 第 5 項記錄的缺陷正是
-「core 知道原因、protocol 把它吞掉」——呼叫端只拿到一個公開碼，
-而當時那個碼是 `SOURCE_DOCUMENT_INVALID`，既不說「你的來源有我們不支援的
-東西」也不說「引擎壞了」。core 端的斷言看不到那道轉換。
+The core tests already prove that the rejection happens. What this file
+checks is different: whether the **reason for the rejection** actually
+reaches the caller. A defect recorded once here was that the core knew the
+reason but the protocol swallowed it — the caller got only a public code, and
+at the time that code was `SOURCE_DOCUMENT_INVALID`, which says neither "your
+source uses something we don't support" nor "the engine is broken". The
+core-side assertions could not see that translation happen.
 
-**ADR-0048／0049 之後，承載者換了。** 公開碼成為
-`PROJECTION_SOURCE_UNSUPPORTED`（自己就區分了那兩件事，對照
-`TOOL_INTERNAL_FAILURE`），具體原因由**逐 cause 的靜態訊息**帶出，
-而 `diagnostics[]` **刻意為空**——附診斷的登錄理由已被新碼清償
-（ADR-0049 §3.2），而凍結的 8 值 diagnostic category **無一為真**
-（同 §2.2）。本檔因此改為釘住新的承載者，**目的不變**。
+**The carrier later changed.** The public code became
+`PROJECTION_SOURCE_UNSUPPORTED` (which by itself distinguishes those two
+cases, as opposed to `TOOL_INTERNAL_FAILURE`), the specific reason is now
+carried by a static, per-cause message, and `diagnostics[]` is
+**deliberately empty** — the reason for attaching a diagnostic no longer
+applies now that the new code covers it, and none of the eight frozen
+diagnostic categories is actually true here. This file therefore now pins
+the new carrier; the **goal is unchanged**.
 
-**已知的縮小**：`cause` 的**機器可讀**三元組（碼＋定位＋part）不再上浮。
-訊息是人讀／模型讀的通道，`spec/07` §5 明定程式不得依它分支。
-該取捨與其回退路徑登錄於 ADR-0049 §3.3 與 §6 第 1 項。
+**A known narrowing**: the machine-readable triple for `cause` (code +
+location + part) no longer surfaces. The message is a channel for humans and
+models to read, and code must not branch on it. That trade-off and its
+fallback path are recorded elsewhere.
 """
 import hashlib
 import os
@@ -39,7 +44,7 @@ STYLED_TABLE = "P7-PROJ-STYLED-TABLE.odt"
 class UnclassifiedReferenceTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.fail("先建置 odf-tool binary")
+            self.fail("build the odf-tool binary first")
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-unclassified-host-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         (self.workspace / "output").mkdir()
@@ -62,35 +67,39 @@ class UnclassifiedReferenceTests(unittest.TestCase):
             "options": {},
         })
 
-    def test_未分類引用被拒且原因到得了呼叫端(self) -> None:
-        """ADR-0048／0049：拒絕的理由由**公開碼＋訊息**承載，不再由診斷承載。"""
+    def test_unclassified_reference_is_rejected_and_the_reason_reaches_the_caller(self) -> None:
+        """The rejection reason is carried by the public code and message, not by diagnostics."""
         result = self.project(UNCLASSIFIED)
         self.assertNotEqual(result.exit_code, 0, result.response)
         self.assertEqual(result.response["status"], "error")
 
         error = result.response["error"]
         self.assertEqual(error["code"], "PROJECTION_SOURCE_UNSUPPORTED")
-        # 逐 cause 的靜態訊息（ADR-0048 §4.1.1）——它是把這一格
-        # 與其他五個投影拒絕原因區分開來的東西。
+        # A static, per-cause message — this is what distinguishes this case
+        # from the other five projection-rejection reasons.
         self.assertEqual(
             error["message"],
             "The projection cannot classify a style reference in the source",
         )
-        # envelope 的其餘欄位未被本批動到（ADR-0048 §4.2）。
+        # The rest of the envelope's fields are untouched by this change.
         self.assertEqual(result.exit_code, 3)
         self.assertEqual(error["category"], "document")
         self.assertFalse(error["retryable"])
-        # ADR-0049 §3.1：**刻意**為空。凍結的 8 值 diagnostic category
-        # 對「投影不支援這份來源」無一為真，附診斷就必然有一欄說假話。
+        # Deliberately empty: none of the eight frozen diagnostic categories
+        # is true of "the projection does not support this source", so
+        # attaching a diagnostic would necessarily make one field lie.
         self.assertEqual(result.response["diagnostics"], [], result.response)
 
-    def test_投影的文件相依拒絕彼此可區分(self) -> None:
-        """ADR-0034 §2.7.1 第 5 項要防的性質仍成立，換了承載者。
+    def test_document_dependent_projection_rejections_are_distinguishable(self) -> None:
+        """The property a past defect threatened still holds, under the new carrier.
 
-        該項要防的是「你的文件用了未實作的來源」與「引擎壞了」不可區分。
-        **公開碼現在自己就做了那個區分**（對照 `TOOL_INTERNAL_FAILURE`），
-        而**兩個不同的投影拒絕原因彼此**由訊息區分——本測試釘住後者，
-        因為前者若失守，這兩格會退回同一個 `SOURCE_DOCUMENT_INVALID`。
+        That defect was that "your document uses an unimplemented source" and
+        "the engine is broken" were indistinguishable. **The public code by
+        itself now makes that distinction** (as opposed to
+        `TOOL_INTERNAL_FAILURE`), and **two different projection-rejection
+        reasons** are distinguished from each other by the message — this
+        test pins the latter, because if it broke, these two cases would
+        collapse back into the same `SOURCE_DOCUMENT_INVALID`.
         """
         column = self.project(COLUMN_DEFAULT)
         self.assertNotEqual(column.exit_code, 0, column.response)
@@ -103,7 +112,8 @@ class UnclassifiedReferenceTests(unittest.TestCase):
         )
         self.assertEqual(column.response["diagnostics"], [], column.response)
 
-        # 同一個公開碼、不同的原因 ⇒ 訊息必須不同，否則兩格不可區分。
+        # Same public code, different reason ⇒ the messages must differ, or
+        # the two cases would be indistinguishable.
         unclassified = self.project(UNCLASSIFIED)
         self.assertEqual(
             unclassified.response["error"]["code"],
@@ -114,8 +124,8 @@ class UnclassifiedReferenceTests(unittest.TestCase):
             column.response["error"]["message"],
         )
 
-    def test_已分類的文件不受掃描影響(self) -> None:
-        """掃描是 fail-closed，不是「凡有樣式引用就拒」。"""
+    def test_already_classified_documents_are_unaffected_by_the_scan(self) -> None:
+        """The scan is fail-closed, not "reject whenever there is any style reference"."""
         result = self.project(STYLED_TABLE)
         self.assertEqual(result.exit_code, 0, result.response)
         self.assertEqual(result.response["result"]["kind"], "project")

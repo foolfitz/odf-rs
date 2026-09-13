@@ -41,10 +41,12 @@ ENVELOPE_KINDS = ("successResponse", "errorResponse")
 KNOWN_KEYWORDS = {
     "$schema", "$id", "title", "description", "$defs", "$ref",
     "type", "const", "enum", "properties", "required", "additionalProperties",
-    # `uniqueItems` 是**值域約束**，不增不減任何 path（同 `minItems`／`maxItems`）。
-    # 它在 `$defs.capabilities` 內已存在，而本枚舉器走不到那裡，所以缺席一直沒有
-    # 後果——這是 `adr-0067-rev4-review.md` `A1` 在 Python 側的鏡像。由
-    # `凍結資產用到的關鍵字三份白名單都認得` 這一根在其首次執行時查出。
+    # `uniqueItems` is a **value-domain constraint**; it neither adds nor
+    # removes any path (same as `minItems`/`maxItems`). It was already
+    # present inside `$defs.capabilities`, which this enumerator never
+    # reaches, so its absence here had no consequence until a Rust test
+    # asserting that all three keyword allow-lists recognize every keyword
+    # the frozen assets actually use caught it on its first run.
     "items", "minItems", "maxItems", "uniqueItems", "minLength", "maxLength", "pattern",
     "minimum", "maximum", "oneOf", "anyOf", "format",
 }
@@ -115,10 +117,12 @@ def constraint_sha256(payload):
 
 
 def ref_siblings(node):
-    """`$ref` 節點上的兄弟鍵。JSON Schema 2020-12 下它們與被引 schema 取合取，故依
-    `C-24` 的「`$ref` 全數解析後的 subschema 全樹」入片段。舊版在看到 `$ref` 的瞬間
-    離開節點，兄弟鍵一個都不進——面內欄位的值域可被收緊而全綠
-    （`adr-0067-rev6-review.md` 的 `A1`）。"""
+    """Sibling keys on a `$ref` node. Under JSON Schema 2020-12 they are
+    conjoined with the referenced schema, so per `C-24` they belong in the
+    fragment as part of the fully-resolved subschema tree. An earlier
+    version left the node the instant it saw `$ref`, so no sibling key ever
+    entered the fragment -- an in-surface field's value domain could be
+    tightened with everything still green."""
     return {k: v for k, v in node.items() if k != "$ref"}
 
 
@@ -232,7 +236,7 @@ def enumerate_keys(document):
                 if kind == "successResponse":
                     # `C-12`: sound on the success side -- the four in-surface result
                     # kinds are enumerated separately and the three unversioned ones
-                    # are outside this判準 by ADR-0067 §3.4, and a success result of
+                    # are outside this criterion by ADR-0067 §3.4, and a success result of
                     # kind X occurs only under action X.
                     out.append((kind, ".result", "*",
                                 value_fingerprint(

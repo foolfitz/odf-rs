@@ -100,43 +100,62 @@ class ProtocolSchemaTests(unittest.TestCase):
                 (ROOT / f"schemas/protocol/v1/{name}.schema.json").read_text()
             )
             observed[name] = audit_closed_objects(document)
-        # ADR-0013 新增 frameTextOperationArguments，closed object 由 23 增為 24；
-        # ADR-0020 新增三個樣式操作與其共用 defs，由 24 增為 37；
-        # ADR-0023 新增 project：request 增 projectOptions／projectRequest（37→39），
-        # response 增 computedStyleProperty／projectionNode／projectionStats／
-        # projectResult（34→38）。
-        # ADR-0025 新增 projectionWindow（response 38→39）；request 僅在既有
-        # projectOptions 內追加 offset 欄位，物件數不變。
-        # ADR-0029 新增 repair：request 增 repairPlanOptions／repairCommitOptions／
-        # experimentalRepairOperation（含 target／arguments）／repairPlanRequest／
-        # repairCommitRequest（39→46）；response 增 validationVerdict／repairMetric／
-        # repairOperationStatus／repairPlanResult／repairCommitResult／repairOutput（39→45）。
-        # ADR-0030 新增 deleteUnusedAutomaticStylesOperation（含 target／arguments）：46→49。
-        # ADR-0031 把 validationVerdict 改為 oneOf 兩分支（undetermined 必帶 cause）：
-        # 外層不再是 object schema（−1），兩個分支各為 closed object（+2），
-        # response 45→46。
-        # ADR-0032 新增 convergeDuplicateAutomaticStylesOperation（含 target／
-        # arguments）：request 49→52。ADR-0033 只把既有 styleFamily 由 const 改為
-        # enum，物件數不變。
-        # ADR-0038 新增 filteredForeign（response 46→47）；request 端只把三處
-        # validationProfile 的 enum 加一個值，物件數不變。
-        # ADR-0042 新增 validationSummary.validatedParts 的 items 物件
-        # （response 47→48）；同批新增的 diagnostic.subject 是純量欄位，
-        # 不增物件數。request 端未動。
-        # ADR-0069 `K-6` 新增 capabilities.readContracts（closed object，
-        # response 48→49）；三個 readContractVersion 與 autoContentStyles 的
-        # `description` 都不是物件，不增數。request 端未動。
-        # ADR-0074 新增 deleteUnusedConvertedNamedStylesOperation（含 target／
-        # arguments）：request 52→55。該操作的圍欄由**指紋**決定而非 style:family，
-        # 故其 target 沒有 styleFamily 欄位——那是與前兩個修復操作的實質差異，
-        # 不是漏寫。
-        # ADR-0079 新增 renameConvertedNamedStylesOperation（含 target／arguments）：
-        # request 55→58。同 ADR-0074，其 target 無 styleFamily 欄位——圍欄由指紋
-        # 決定；本操作另外沒有任何 argument（`arguments` 為空 closed object）。
-        # ADR-0084 新增 repairCommitOperationStatus 與其 renamed[] 的 items 物件
-        # （response 49→51）：`repairOperationStatus`（plan 側）逐 byte 不動，
-        # 故是 +2 而非改寫。**本哨兵不在起草時所引探針的封閉集合內**——該探針只跑
-        # `cargo test -p odf-tool --lib surface`，碰不到 host 測試。request 端未動。
+        # This sentinel tracks the schema's closed-object count so any change to
+        # its shape has to touch this test deliberately. History of how the two
+        # numbers below were reached, oldest first:
+        # - Adding frameTextOperationArguments took the count from 23 to 24.
+        # - Adding three style operations and their shared defs took it from 24
+        #   to 37.
+        # - Adding project added projectOptions/projectRequest to the request
+        #   (37->39) and computedStyleProperty/projectionNode/projectionStats/
+        #   projectResult to the response (34->38).
+        # - Adding projectionWindow took the response from 38 to 39; the
+        #   request side only appended an offset field inside the existing
+        #   projectOptions, so its object count was unchanged.
+        # - Adding repair added repairPlanOptions/repairCommitOptions/
+        #   experimentalRepairOperation (with target/arguments)/
+        #   repairPlanRequest/repairCommitRequest to the request (39->46), and
+        #   validationVerdict/repairMetric/repairOperationStatus/
+        #   repairPlanResult/repairCommitResult/repairOutput to the response
+        #   (39->45).
+        # - Adding deleteUnusedAutomaticStylesOperation (with target/
+        #   arguments) took the request from 46 to 49.
+        # - Turning validationVerdict into a two-branch oneOf (an
+        #   "undetermined" verdict must carry a cause) removed the outer
+        #   object schema (-1) and added one closed object per branch (+2),
+        #   taking the response from 45 to 46.
+        # - Adding convergeDuplicateAutomaticStylesOperation (with target/
+        #   arguments) took the request from 49 to 52. A later change turned
+        #   the existing styleFamily from a const into an enum, which left the
+        #   object count unchanged.
+        # - Adding filteredForeign took the response from 46 to 47; on the
+        #   request side, three validationProfile enums each gained one value,
+        #   leaving the object count unchanged.
+        # - Adding the items object for validationSummary.validatedParts took
+        #   the response from 47 to 48; diagnostic.subject, added in the same
+        #   batch, is a scalar field and does not add to the object count. The
+        #   request side was untouched.
+        # - Adding capabilities.readContracts (a closed object) took the
+        #   response from 48 to 49; the three readContractVersion and
+        #   autoContentStyles `description` fields are not objects and do not
+        #   add to the count. The request side was untouched.
+        # - Adding deleteUnusedConvertedNamedStylesOperation (with target/
+        #   arguments) took the request from 52 to 55. That operation's fence
+        #   is decided by a *fingerprint* rather than by style:family, so its
+        #   target has no styleFamily field — that is a substantive difference
+        #   from the earlier two repair operations, not an omission.
+        # - Adding renameConvertedNamedStylesOperation (with target/
+        #   arguments) took the request from 55 to 58. As with the previous
+        #   operation, its target has no styleFamily field because its fence
+        #   is decided by a fingerprint; this operation additionally takes no
+        #   arguments at all (`arguments` is an empty closed object).
+        # - Adding repairCommitOperationStatus and the items object for its
+        #   renamed[] took the response from 49 to 51: repairOperationStatus
+        #   (the plan side) is unchanged byte-for-byte, so this is a +2
+        #   addition rather than a rewrite. This sentinel was not covered by
+        #   the probe run when that change was drafted — that probe only ran
+        #   `cargo test -p odf-tool --lib surface`, which does not reach the
+        #   host tests. The request side was untouched.
         self.assertEqual(observed["request"], (58, []))
         self.assertEqual(observed["response"], (51, []))
 

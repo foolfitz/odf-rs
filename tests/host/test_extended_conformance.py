@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""ADR-0038：`extended-odf` profile 的**消費端視角**。
+"""The consumer-side view of the `extended-odf` profile.
 
-核心測試證明濾除規則本身正確。本檔驗的是不同的東西：那個判定與它跳過了
-多少，**到得了呼叫端**，且形狀凍結。
+The core tests prove the filtering rule itself is correct. What this file
+checks is different: that the verdict, and how much it skipped, **reach the
+caller**, in a frozen shape.
 
-`validate` 對不合規文件回 `status: error` ＋ `SOURCE_DOCUMENT_INVALID`
-（既有的凍結行為），故本檔以「成功 ⇔ valid」讀取判定。
+`validate` returns `status: error` plus `SOURCE_DOCUMENT_INVALID` for a
+non-conformant document (existing, frozen behaviour), so this file reads the
+verdict as "success ⇔ valid".
 """
 import hashlib
 import os
@@ -27,7 +29,7 @@ LOEXT = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
 class ExtendedConformanceTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.fail("先建置 odf-tool binary")
+            self.fail("build the odf-tool binary first")
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-extended-host-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         (self.workspace / "output").mkdir()
@@ -50,7 +52,7 @@ class ExtendedConformanceTests(unittest.TestCase):
             "options": {"validationProfile": profile},
         })
 
-    def test_外來內容使strict不過而extended通過(self) -> None:
+    def test_foreign_content_fails_strict_but_passes_extended(self) -> None:
         source = EXTENDED / "P7-EXT-FOREIGN.odt"
 
         strict = self.validate(source, "strict-odf")
@@ -63,16 +65,17 @@ class ExtendedConformanceTests(unittest.TestCase):
         self.assertTrue(validation["valid"])
         self.assertEqual(validation["profile"], "extended-odf")
 
-        # ADR-0038 §2.4：跳過了多少必須看得見，否則 `valid` 隱藏了它的代價。
+        # How much was skipped must be visible, or `valid` would be hiding its cost.
         filtered = validation["filteredForeign"]
         self.assertEqual(filtered["elements"], 1)
         self.assertEqual(filtered["attributes"], 1)
         self.assertEqual(filtered["namespaces"], [LOEXT])
 
-    def test_真實結構錯誤在兩個profile下都不過(self) -> None:
-        """ADR-0038 §4 gate 7 的安全網：`extended-odf` **不是**「什麼都放行」。
+    def test_a_genuine_structural_error_fails_under_both_profiles(self) -> None:
+        """A safety net: `extended-odf` is **not** "anything goes".
 
-        沒有這一條，一個永遠回 `valid` 的實作也會通過上一個測試。
+        Without this test, an implementation that always returned `valid`
+        would also pass the previous test.
         """
         source = EXTENDED / "P7-EXT-REAL-ERROR.odt"
         for profile in ("strict-odf", "extended-odf"):
@@ -83,10 +86,11 @@ class ExtendedConformanceTests(unittest.TestCase):
                     result.response["error"]["code"], "SOURCE_DOCUMENT_INVALID"
                 )
 
-    def test_filteredForeign在非extended下存在且為零(self) -> None:
-        """§2.4 凍結的表示法：**一律存在**，不省略。
+    def test_filtered_foreign_is_present_and_zero_outside_extended(self) -> None:
+        """The frozen representation: **always present**, never omitted.
 
-        省略會使「不存在」與「濾了零個」對不知道 profile 的消費端不可區分。
+        Omitting it would make "absent" and "filtered zero" indistinguishable
+        to a consumer that does not know the profile.
         """
         source = P7_CORPUS / "P7-ODT-STYLE-CHAIN.odt"
         for profile in ("strict-odf", "preservation-lab", "extended-odf"):
@@ -98,15 +102,16 @@ class ExtendedConformanceTests(unittest.TestCase):
                 self.assertEqual(
                     validation["filteredForeign"],
                     {"elements": 0, "attributes": 0, "namespaces": []},
-                    "無外來內容的文件，三個 profile 的濾除量都應為零",
+                    "a document with no foreign content should filter zero under all three profiles",
                 )
                 self.assertEqual(validation["profile"], profile)
 
-    def test_不含外來內容時extended與strict判定相同(self) -> None:
-        """§2.2.1 末段的可觀察後果。
+    def test_extended_and_strict_agree_when_there_is_no_foreign_content(self) -> None:
+        """An observable consequence of the filtering design.
 
-        `extended-odf` 在沒濾到東西時**不重新序列化**，故序列化來回本身
-        不會成為判定差異的來源。
+        `extended-odf` does **not** re-serialize when it filters nothing, so
+        a serialization round trip cannot itself become a source of
+        divergence between the two verdicts.
         """
         source = P7_CORPUS / "P7-ODT-STYLE-CHAIN.odt"
         strict = self.validate(source, "strict-odf").response["result"]["validation"]

@@ -1,16 +1,20 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""ADR-0031 §4：`repair` 驗證判定嘗試政策的驗收 gate。
+"""Acceptance gate for `repair`'s validation-verdict attempt policy.
 
-全部建立在自產 fixture（`fixtures/p7/repair/P7-REPAIR-OVERSIZE.odt`，受驗
-XML bytes 總和 589,047 > 門檻 524,288）上，無 corpus 亦可完整執行。
+Built entirely on a self-produced fixture
+(`fixtures/p7/repair/P7-REPAIR-OVERSIZE.odt`, whose XML under validation
+totals 589,047 bytes against a 524,288 threshold), so it runs to completion
+without any corpus.
 
-兩個承重案例：
+Two load-bearing cases:
 
-- `test_超門檻修復不嘗試判定且commit完成`——gate 6 的釘子：判定回
-  `undetermined` ＋ `VALIDATION_NOT_ATTEMPTED_SIZE_LIMIT`，commit 不再被
-  wall-clock 洩漏燒穿。
-- `test_同一文件validate仍取得判定`——ADR-0031 §2.3 的範圍界線：預判只
-  存在於 `repair` 的回報路徑，`validate` action 的契約仍是取得判定。
+- `test_oversize_repair_skips_the_verdict_attempt_and_commit_still_completes`:
+  pins the verdict to `undetermined` plus
+  `VALIDATION_NOT_ATTEMPTED_SIZE_LIMIT`, so commit is no longer burned
+  through by a wall-clock leak.
+- `test_validate_on_the_same_document_still_gets_a_verdict`: the scope
+  boundary — skipping the attempt applies only to `repair`'s reporting path,
+  and `validate`'s contract is still to obtain a verdict.
 """
 import hashlib
 import json
@@ -31,10 +35,12 @@ OVERSIZE = "P7-REPAIR-OVERSIZE.odt"
 UNDERSIZE = "P7-REPAIR-ORPHANS.odt"
 SIZE_LIMIT = "VALIDATION_NOT_ATTEMPTED_SIZE_LIMIT"
 PLAN_PHASE = "VALIDATION_NOT_ATTEMPTED_PLAN_PHASE"
-# 本檔全部請求都用 strict-odf；ADR-0038 §2.5 起判定必帶 profile。
+# Every request in this file uses strict-odf; a verdict must carry a profile.
 PROFILE = "strict-odf"
-# delete 的 production 版本自 registry 取，**不寫死**——寫死的版本在升版後
-# 會被版本閘擋成 `PROTOCOL_INVALID_REQUEST`，本檔宣稱在測的判定路徑一步都跑不到。
+# delete's production version is read from the registry and **not
+# hardcoded** — a hardcoded version would, after the next bump, get blocked
+# by the version gate as `PROTOCOL_INVALID_REQUEST`, and none of the verdict
+# path this file claims to test would run at all.
 DELETE_VERSION = next(
     entry["operationVersion"]
     for entry in json.loads(
@@ -51,7 +57,7 @@ def sha256(data: bytes) -> str:
 class VerdictAttemptPolicyTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.fail("先建置 odf-tool binary")
+            self.fail("build the odf-tool binary first")
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-verdict-host-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         (self.workspace / "output").mkdir()
@@ -105,9 +111,9 @@ class VerdictAttemptPolicyTests(unittest.TestCase):
         )
         return plan, commit
 
-    # ---- ADR-0031 §4 gate 2：超門檻 → 不嘗試，commit 完成 ----
+    # ---- Over the threshold -> skip the attempt, commit still completes ----
 
-    def test_超門檻修復不嘗試判定且commit完成(self) -> None:
+    def test_oversize_repair_skips_the_verdict_attempt_and_commit_still_completes(self) -> None:
         plan, commit = self.plan_then_commit(OVERSIZE)
         self.assertEqual(commit.exit_code, 0, commit.response)
         self.assertEqual(commit.response["status"], "success")
@@ -116,30 +122,31 @@ class VerdictAttemptPolicyTests(unittest.TestCase):
         for side in ("sourceValidation", "outputValidation"):
             self.assertEqual(
                 result[side],
-                # ADR-0038 §2.5：判定必帶 `profile`——三個 profile 並存後，
-                # 「沒去驗」也要說是**哪一個一致性類別**沒去驗。
+                # A verdict must carry `profile` -- with three profiles now
+                # coexisting, "not validated" must also say **which**
+                # conformance class was not validated.
                 {"verdict": "undetermined", "cause": SIZE_LIMIT,
                  "profile": PROFILE},
-                f"{side} 須為未嘗試（超門檻），且 cause 與 profile 如實",
+                f"{side} must be not-attempted (over the threshold), with the cause and profile reported faithfully",
             )
-        self.assertFalse(result["baselineAvailable"], "兩端皆無判定，基準線不可得")
+        self.assertFalse(result["baselineAvailable"], "neither side has a verdict, so no baseline is available")
         self.assertNotIn("newErrorCodes", result)
         self.assertTrue((self.workspace / "output/fixed.odt").is_file())
 
-    def test_plan階段cause為依設計不取得(self) -> None:
+    def test_plan_phase_cause_is_by_design_not_attempted(self) -> None:
         source_sha256 = self.stage(OVERSIZE)
         plan = self.host.invoke(self.repair_request(source_sha256, "plan"))
         self.assertEqual(plan.exit_code, 0, plan.response)
         self.assertEqual(
             plan.response["result"]["sourceValidation"],
-            # plan 依設計不取得判定，但仍須說明是哪個 profile 沒去驗
-            # （ADR-0038 §2.5）。
+            # plan does not obtain a verdict by design, but it must still
+            # state which profile was not validated.
             {"verdict": "undetermined", "cause": PLAN_PHASE, "profile": PROFILE},
         )
 
-    # ---- ADR-0031 §2.3 範圍界線：validate action 不預判 ----
+    # ---- Scope boundary: the validate action does not pre-judge ----
 
-    def test_同一文件validate仍取得判定(self) -> None:
+    def test_validate_on_the_same_document_still_gets_a_verdict(self) -> None:
         source_sha256 = self.stage(OVERSIZE)
         validate = self.host.invoke(
             {
@@ -155,29 +162,29 @@ class VerdictAttemptPolicyTests(unittest.TestCase):
         self.assertIs(
             validate.response["result"]["validation"]["valid"],
             True,
-            "超門檻文件的 validate 仍須取得判定——預判只存在於 repair 的回報路徑",
+            "validate on an over-threshold document must still obtain a verdict -- skipping the attempt applies only to repair's reporting path",
         )
 
-    # ---- 門檻下零回歸 ----
+    # ---- No regression below the threshold ----
 
-    def test_門檻下文件判定照常取得(self) -> None:
+    def test_documents_below_the_threshold_still_get_a_verdict_as_before(self) -> None:
         _, commit = self.plan_then_commit(UNDERSIZE)
         self.assertEqual(commit.exit_code, 0, commit.response)
         result = commit.response["result"]
         for side in ("sourceValidation", "outputValidation"):
             self.assertEqual(
-                result[side]["verdict"], "valid", f"{side} 須為完成的判定"
+                result[side]["verdict"], "valid", f"{side} must be a completed verdict"
             )
-            self.assertNotIn("cause", result[side], "cause 只屬於 undetermined")
+            self.assertNotIn("cause", result[side], "cause belongs only to undetermined")
             self.assertEqual(result[side]["profile"], PROFILE,
-                             "完成的判定同樣要說明依哪個一致性類別")
+                             "a completed verdict must likewise state which conformance class it is against")
         self.assertFalse(
-            result["baselineAvailable"], "兩端皆非 invalid，error 碼基準線不成立"
+            result["baselineAvailable"], "neither side is invalid, so no error-code baseline applies"
         )
 
-    # ---- ADR-0031 §2.2：cause 是 schema 強制，不是約定 ----
+    # ---- cause is schema-enforced, not a convention ----
 
-    def test_undetermined無cause被response_schema拒絕(self) -> None:
+    def test_undetermined_without_a_cause_is_rejected_by_the_response_schema(self) -> None:
         document = json.loads(
             (ROOT / "schemas/protocol/v1/response.schema.json").read_text()
         )
@@ -194,8 +201,9 @@ class VerdictAttemptPolicyTests(unittest.TestCase):
             {"verdict": "valid", "cause": SIZE_LIMIT, "profile": PROFILE},
             {"verdict": "undetermined", "cause": "NOT_A_REGISTERED_CAUSE",
              "profile": PROFILE},
-            # ADR-0038 §2.5：缺 `profile` 同樣須被 schema 拒絕——
-            # 沒有它，`"verdict": "valid"` 在三個 profile 並存後是個有歧義的字。
+            # A missing `profile` must likewise be rejected by the schema --
+            # without it, `"verdict": "valid"` is ambiguous now that three
+            # profiles coexist.
             {"verdict": "undetermined", "cause": SIZE_LIMIT},
             {"verdict": "valid"},
         ):

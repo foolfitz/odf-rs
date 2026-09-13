@@ -22,7 +22,7 @@ def sha256(path: pathlib.Path) -> str:
 class RealToolProtocolTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.fail("先以protocol-test-operation feature建置固定binary")
+            self.fail("build the pinned binary with the protocol-test-operation feature first")
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-real-host-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         (self.workspace / "output").mkdir()

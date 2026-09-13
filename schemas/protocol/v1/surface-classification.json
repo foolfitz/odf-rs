@@ -71,7 +71,7 @@
    "constraintSha256": "0c798f388bc4ddebfc3ca722066919fa133f3b7411aa44b332431d031775331f",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "三者皆 `const`；(kind, mode) 唯一決定被產出的 result kind，`wouldPublish` 是 `mode` 的函數。三者的任一改動皆為受理編碼的改動"
+   "note": "All three are `const`; (kind, mode) alone determines which result kind is produced, and `wouldPublish` is a function of `mode`. A change to any of the three is a change to the acceptance encoding"
   },
   {
    "kind": "applyCommitResult",
@@ -80,7 +80,7 @@
    "constraintSha256": "55db0478198f27b88cbb4b6096ce2780c88aa66344e8d5d055082e0ea0e7c88e",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "三者皆 `const`；(kind, mode) 唯一決定被產出的 result kind，`wouldPublish` 是 `mode` 的函數。三者的任一改動皆為受理編碼的改動"
+   "note": "All three are `const`; (kind, mode) alone determines which result kind is produced, and `wouldPublish` is a function of `mode`. A change to any of the three is a change to the acceptance encoding"
   },
   {
    "kind": "applyCommitResult",
@@ -89,7 +89,7 @@
    "constraintSha256": "ec7622658da3e91572ab37c03c507b13a9a9b1a4d0d7d66b76876c220b3ac2bf",
    "attribution": "component:3",
    "clause": "C-2",
-   "note": "其欄位名即 metric 身分，該身分依成分 4 的紀律——欄位更名或計數對象改變皆為版本面改變，「值在可達輸入上恆同」不得豁免"
+   "note": "The field name itself is the metric's identity; under component 4's discipline, renaming the field or changing what it counts is always a version-surface change — \"the value is constant across every reachable input\" is not an exemption"
   },
   {
    "kind": "applyCommitResult",
@@ -98,7 +98,7 @@
    "constraintSha256": "499f93fce3b6c9e3824c56c6e48d2b398cafe9c5909ab7ffd609f3063d6829e2",
    "attribution": "component:5",
    "clause": "C-2",
-   "note": "part 形狀"
+   "note": "The part's shape"
   },
   {
    "kind": "applyCommitResult",
@@ -107,7 +107,7 @@
    "constraintSha256": "83c6147e0df72ff5352194547a9cbb1368aeec39de4458ae8d9af25bf93fd286",
    "attribution": "component:2",
    "clause": "C-2",
-   "note": "以摘要觀測的重寫前後內容"
+   "note": "Before/after rewrite content observed through a digest"
   },
   {
    "kind": "applyCommitResult",
@@ -116,7 +116,7 @@
    "constraintSha256": "b5420b5d9db895d1b7505d763058d18615254ab6b407dcd633a8937a14cd37b7",
    "attribution": "outside:d-double-prime",
    "clause": "C-6",
-   "note": "與 request operations[] 的位置對應"
+   "note": "Corresponds by position to request operations[]"
   },
   {
    "kind": "applyCommitResult",
@@ -125,7 +125,7 @@
    "constraintSha256": "a6300efba4324d5d2dedd3aaa01842d43d0737a3217e7fb6e05b4d062dd1c237",
    "attribution": "component:3",
    "clause": "C-2",
-   "note": "其欄位名即 metric 身分，該身分依成分 4 的紀律——欄位更名或計數對象改變皆為版本面改變，「值在可達輸入上恆同」不得豁免"
+   "note": "The field name itself is the metric's identity; under component 4's discipline, renaming the field or changing what it counts is always a version-surface change — \"the value is constant across every reachable input\" is not an exemption"
   },
   {
    "kind": "applyCommitResult",
@@ -134,7 +134,7 @@
    "constraintSha256": "1728478aca18e527bae3f274962f16dcc56085593e4a080da11ebde5ada55879",
    "attribution": "component:1",
    "clause": "C-2",
-   "note": "目標選取結果是受理讀出的一部分；選取規則改變即版本面事件"
+   "note": "The target-selection result is part of the acceptance read-out; a change to the selection rule is a version-surface event"
   },
   {
    "kind": "applyCommitResult",
@@ -143,7 +143,7 @@
    "constraintSha256": "622ae9a3ee957df0e9fc0fb2c2e74e2fafa9b4b3952c71e2ad61b428a065c507",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的身分讀出"
+   "note": "An identity read-out from the acceptance mapping"
   },
   {
    "kind": "applyCommitResult",
@@ -152,7 +152,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -161,7 +161,7 @@
    "constraintSha256": "570eb8ac9f31ba06bedf6cb75148613e031c3de59a661298e2c769aea229adb1",
    "attribution": "component:1",
    "clause": "C-11",
-   "note": "正規形的一部分，依 C-3"
+   "note": "Part of the canonical form, per C-3"
   },
   {
    "kind": "applyCommitResult",
@@ -170,7 +170,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -179,7 +179,7 @@
    "constraintSha256": "1728478aca18e527bae3f274962f16dcc56085593e4a080da11ebde5ada55879",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -188,7 +188,7 @@
    "constraintSha256": "be97d9ed1776f9d75dbcb89fa288d6efd18fe575b04818cac1cb3919a755cda0",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -197,7 +197,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -206,7 +206,7 @@
    "constraintSha256": "a2c80af03c4cec2dad96b0651bba723f427ca2501ea6c4f4243f0f79689ee05b",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -215,7 +215,7 @@
    "constraintSha256": "d3adce57b3b7c3bb3a2c1d318378c015cc4aa7b38a863d75626532805c2f7809",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -224,7 +224,7 @@
    "constraintSha256": "78bdef2abf1493152a1fd458e23307ee178e5251ba48fcbbd6b9827a3bf4927b",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -233,7 +233,7 @@
    "constraintSha256": "6fadcb42969335ec56b1c69b2e4bcb085c758bd7d920485573d7450bc333a8a7",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -242,7 +242,7 @@
    "constraintSha256": "214b463cf69ac84812bf7823d6324688e7e094565fe6295de5b675b58c21039c",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -251,7 +251,7 @@
    "constraintSha256": "8490b18c5a24d0f05fd5dccbd928d2bb346acbb3ab5d1c464090fa674fa71880",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -260,7 +260,7 @@
    "constraintSha256": "722c4dc866f6247db41d56f3598de94cecd213f4fe84f0865f065487668fe1ba",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -269,7 +269,7 @@
    "constraintSha256": "be8775a5cddfface94739844396f696ca8c3f0c666854c264d37b274791d7dad",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -278,7 +278,7 @@
    "constraintSha256": "a9c9418aa559401131340c40fd018164e1a473865ffa1c163bd4b1f1921b5daa",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -287,7 +287,7 @@
    "constraintSha256": "8821a7f941239ad00f40d6aecde8fb40ef49d4c85787506883dea73921f86aea",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -296,7 +296,7 @@
    "constraintSha256": "240cea1ffcc6ff515d82e07a0e3154ea18611f13135916c3b354d183607517fc",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -305,7 +305,7 @@
    "constraintSha256": "83c6147e0df72ff5352194547a9cbb1368aeec39de4458ae8d9af25bf93fd286",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -314,7 +314,7 @@
    "constraintSha256": "fcd44319526b1197704e3e9971740b08bb06128a1b29e7a82eb8c210faf7d12d",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -323,7 +323,7 @@
    "constraintSha256": "338e088257b92d8e16e92880907c83c4390fbe436afc9b81d50994965980facd",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -332,7 +332,7 @@
    "constraintSha256": "df590181b5d9c80ed76abd29bc8e5de6ca0c6733a1081ddc800d299d175d26b6",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -341,7 +341,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -350,7 +350,7 @@
    "constraintSha256": "83c6147e0df72ff5352194547a9cbb1368aeec39de4458ae8d9af25bf93fd286",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -359,7 +359,7 @@
    "constraintSha256": "1728478aca18e527bae3f274962f16dcc56085593e4a080da11ebde5ada55879",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -368,7 +368,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -377,7 +377,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -386,7 +386,7 @@
    "constraintSha256": "d287d92140a9c1ac616ee0aa4ac087007085bf1a96a7a817f28fed6f32338e85",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -395,7 +395,7 @@
    "constraintSha256": "ed159cf516a5cb8a6671e8f17c1d0fab694d44f262f8e27fc8d9ef6a5f6ed97a",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -404,7 +404,7 @@
    "constraintSha256": "cab565704c76d380af4535d0e6a506fcc2ea29ed19cd0b0da8cf8308321ab7e4",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -413,7 +413,7 @@
    "constraintSha256": "baa4ed41f66bd1d5a9bf6eccb9fbff0f081c57682a4f41ec1fe27ddff0bb29fb",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -422,7 +422,7 @@
    "constraintSha256": "7f05ce2c3d4f00418457a375c397cedb30b64a0db3450ea65fda08a471abc077",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -431,7 +431,7 @@
    "constraintSha256": "7f05ce2c3d4f00418457a375c397cedb30b64a0db3450ea65fda08a471abc077",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -440,7 +440,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -449,7 +449,7 @@
    "constraintSha256": "dbc90a3a8e51acd28eb4f05e2087874bb48a74183ba49ae0c69bd98b4546fc51",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -458,7 +458,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -467,7 +467,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyCommitResult",
@@ -476,7 +476,7 @@
    "constraintSha256": "240cea1ffcc6ff515d82e07a0e3154ea18611f13135916c3b354d183607517fc",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的身分讀出"
+   "note": "An identity read-out from the acceptance mapping"
   },
   {
    "kind": "applyCommitResult",
@@ -485,7 +485,7 @@
    "constraintSha256": "d3dba28d968b985e2e90d7c678236665b0b14fb9bfd2ed0662e38edeb04d1101",
    "attribution": "component:1",
    "clause": "C-2",
-   "note": "契約閘門通過與否的受理編碼"
+   "note": "The acceptance encoding of whether the contract gate passed"
   },
   {
    "kind": "applyCommitResult",
@@ -494,7 +494,7 @@
    "constraintSha256": "beccdd8c0c399b5263f9ec3c3b64a429476aadd0e6e8cd6e61f8ff2d5dc0903f",
    "attribution": "component:1",
    "clause": "C-2",
-   "note": "契約閘門通過與否的受理編碼"
+   "note": "The acceptance encoding of whether the contract gate passed"
   },
   {
    "kind": "applyCommitResult",
@@ -503,7 +503,7 @@
    "constraintSha256": "83c6147e0df72ff5352194547a9cbb1368aeec39de4458ae8d9af25bf93fd286",
    "attribution": "component:2",
    "clause": "C-2",
-   "note": "以摘要觀測的重寫前後內容"
+   "note": "Before/after rewrite content observed through a digest"
   },
   {
    "kind": "applyCommitResult",
@@ -512,7 +512,7 @@
    "constraintSha256": "3d1cea9cab9f7719c6574f90ae27173caaac07c690c8ca49e580692a0516b6ba",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "現行實作上由 mode 決定；schema 允許逐操作不同，該自由度若被啟用，值本身即受理結局編碼"
+   "note": "In the current implementation this is decided by mode; the schema allows it to vary per operation, and if that freedom is ever exercised, the value itself becomes part of the acceptance-outcome encoding"
   },
   {
    "kind": "applyCommitResult",
@@ -521,7 +521,7 @@
    "constraintSha256": "beccdd8c0c399b5263f9ec3c3b64a429476aadd0e6e8cd6e61f8ff2d5dc0903f",
    "attribution": "component:1",
    "clause": "C-2",
-   "note": "契約閘門通過與否的受理編碼"
+   "note": "The acceptance encoding of whether the contract gate passed"
   },
   {
    "kind": "applyCommitResult",
@@ -530,7 +530,7 @@
    "constraintSha256": "181da862bf443d1825b6f8fd911eb109faea83432b235b52b9dc9991c1187b0b",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "applyCommitResult",
@@ -539,7 +539,7 @@
    "constraintSha256": "d7e246d17332a536a37e841197a1b03c08d68a0ca5c2d399e83d2a6514970c3a",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "前者為呼叫端指定值的 echo、後者為輸出的事後描述"
+   "note": "The former echoes the value the caller specified; the latter is an after-the-fact description of the output"
   },
   {
    "kind": "applyCommitResult",
@@ -548,7 +548,7 @@
    "constraintSha256": "4ef4a088c34486fb011de7ee36a36411bd336d59fa2c40bcc96202ed853ca10e",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "前者為呼叫端指定值的 echo、後者為輸出的事後描述"
+   "note": "The former echoes the value the caller specified; the latter is an after-the-fact description of the output"
   },
   {
    "kind": "applyCommitResult",
@@ -557,7 +557,7 @@
    "constraintSha256": "40c2a03890330434919d428a700f97def1442e78ed413706ef289e3f16a56cd0",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "applyCommitResult",
@@ -566,7 +566,7 @@
    "constraintSha256": "181da862bf443d1825b6f8fd911eb109faea83432b235b52b9dc9991c1187b0b",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "validationSummary 全樹"
+   "note": "The whole validationSummary subtree"
   },
   {
    "kind": "applyCommitResult",
@@ -575,7 +575,7 @@
    "constraintSha256": "181da862bf443d1825b6f8fd911eb109faea83432b235b52b9dc9991c1187b0b",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "validationSummary 全樹"
+   "note": "The whole validationSummary subtree"
   },
   {
    "kind": "applyCommitResult",
@@ -584,7 +584,7 @@
    "constraintSha256": "181da862bf443d1825b6f8fd911eb109faea83432b235b52b9dc9991c1187b0b",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "validationSummary 全樹"
+   "note": "The whole validationSummary subtree"
   },
   {
    "kind": "applyCommitResult",
@@ -593,7 +593,7 @@
    "constraintSha256": "d4ff7dbf9bab102ec09604a518c8fd714ba8192d4b8638302574516982ec0da8",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "validationSummary 全樹"
+   "note": "The whole validationSummary subtree"
   },
   {
    "kind": "applyCommitResult",
@@ -602,7 +602,7 @@
    "constraintSha256": "1c7537cc6696d0df6f0ccb61fa34a92b197509940d452c08b5e022186312f651",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "validationSummary 全樹"
+   "note": "The whole validationSummary subtree"
   },
   {
    "kind": "applyCommitResult",
@@ -611,7 +611,7 @@
    "constraintSha256": "8b67b9020d1cef2d0d250ab2e9c151ba8da3a9a5ffe02b5914543470fa338edc",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "validationSummary 全樹"
+   "note": "The whole validationSummary subtree"
   },
   {
    "kind": "applyCommitResult",
@@ -620,7 +620,7 @@
    "constraintSha256": "c8fa9d0f09fa8f7b77dd1abb29dfda90b0ec6041e2ba21923f5db6e4cc6343fd",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "validationSummary 全樹"
+   "note": "The whole validationSummary subtree"
   },
   {
    "kind": "applyCommitResult",
@@ -629,7 +629,7 @@
    "constraintSha256": "c8fa9d0f09fa8f7b77dd1abb29dfda90b0ec6041e2ba21923f5db6e4cc6343fd",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "validationSummary 全樹"
+   "note": "The whole validationSummary subtree"
   },
   {
    "kind": "applyCommitResult",
@@ -638,7 +638,7 @@
    "constraintSha256": "c8fa9d0f09fa8f7b77dd1abb29dfda90b0ec6041e2ba21923f5db6e4cc6343fd",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "validationSummary 全樹"
+   "note": "The whole validationSummary subtree"
   },
   {
    "kind": "applyCommitResult",
@@ -647,7 +647,7 @@
    "constraintSha256": "01f2ffc576d20a795eff000bb5a8bb4b6f73a5dba4d2d6c887fbd921a75c1390",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "validationSummary 全樹"
+   "note": "The whole validationSummary subtree"
   },
   {
    "kind": "applyCommitResult",
@@ -656,7 +656,7 @@
    "constraintSha256": "01f2ffc576d20a795eff000bb5a8bb4b6f73a5dba4d2d6c887fbd921a75c1390",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "validationSummary 全樹"
+   "note": "The whole validationSummary subtree"
   },
   {
    "kind": "applyCommitResult",
@@ -665,7 +665,7 @@
    "constraintSha256": "bb2b39c850cab8ec216281c6c4fe920a05fe0acdca3b1af5795883bec35f4147",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "validationSummary 全樹"
+   "note": "The whole validationSummary subtree"
   },
   {
    "kind": "applyCommitResult",
@@ -674,7 +674,7 @@
    "constraintSha256": "40c2a03890330434919d428a700f97def1442e78ed413706ef289e3f16a56cd0",
    "attribution": "outside:d-prime",
    "clause": "§2.3 (d′)",
-   "note": "現行唯一成員；值出面、echo 關係入面"
+   "note": "Currently the only member; the value is in-surface, the echo relationship is out-of-surface"
   },
   {
    "kind": "applyCommitResult",
@@ -683,7 +683,7 @@
    "constraintSha256": "61ac86fb64121d516d43cefd741988098cd9c95c719ae7451ba1f6358cc2b55b",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "三者皆 `const`；(kind, mode) 唯一決定被產出的 result kind，`wouldPublish` 是 `mode` 的函數。三者的任一改動皆為受理編碼的改動"
+   "note": "All three are `const`; (kind, mode) alone determines which result kind is produced, and `wouldPublish` is a function of `mode`. A change to any of the three is a change to the acceptance encoding"
   },
   {
    "kind": "applyPlanResult",
@@ -692,7 +692,7 @@
    "constraintSha256": "0c798f388bc4ddebfc3ca722066919fa133f3b7411aa44b332431d031775331f",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "三者皆 `const`；(kind, mode) 唯一決定被產出的 result kind，`wouldPublish` 是 `mode` 的函數。三者的任一改動皆為受理編碼的改動"
+   "note": "All three are `const`; (kind, mode) alone determines which result kind is produced, and `wouldPublish` is a function of `mode`. A change to any of the three is a change to the acceptance encoding"
   },
   {
    "kind": "applyPlanResult",
@@ -701,7 +701,7 @@
    "constraintSha256": "aa92a493ecc47733ba7923dfbd77f4bb1d2f50a5b3fb383179a549e748de83e3",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "三者皆 `const`；(kind, mode) 唯一決定被產出的 result kind，`wouldPublish` 是 `mode` 的函數。三者的任一改動皆為受理編碼的改動"
+   "note": "All three are `const`; (kind, mode) alone determines which result kind is produced, and `wouldPublish` is a function of `mode`. A change to any of the three is a change to the acceptance encoding"
   },
   {
    "kind": "applyPlanResult",
@@ -710,7 +710,7 @@
    "constraintSha256": "ec7622658da3e91572ab37c03c507b13a9a9b1a4d0d7d66b76876c220b3ac2bf",
    "attribution": "component:3",
    "clause": "C-2",
-   "note": "其欄位名即 metric 身分，該身分依成分 4 的紀律——欄位更名或計數對象改變皆為版本面改變，「值在可達輸入上恆同」不得豁免"
+   "note": "The field name itself is the metric's identity; under component 4's discipline, renaming the field or changing what it counts is always a version-surface change — \"the value is constant across every reachable input\" is not an exemption"
   },
   {
    "kind": "applyPlanResult",
@@ -719,7 +719,7 @@
    "constraintSha256": "499f93fce3b6c9e3824c56c6e48d2b398cafe9c5909ab7ffd609f3063d6829e2",
    "attribution": "component:5",
    "clause": "C-2",
-   "note": "part 形狀"
+   "note": "The part's shape"
   },
   {
    "kind": "applyPlanResult",
@@ -728,7 +728,7 @@
    "constraintSha256": "83c6147e0df72ff5352194547a9cbb1368aeec39de4458ae8d9af25bf93fd286",
    "attribution": "component:2",
    "clause": "C-2",
-   "note": "以摘要觀測的重寫前後內容"
+   "note": "Before/after rewrite content observed through a digest"
   },
   {
    "kind": "applyPlanResult",
@@ -737,7 +737,7 @@
    "constraintSha256": "b5420b5d9db895d1b7505d763058d18615254ab6b407dcd633a8937a14cd37b7",
    "attribution": "outside:d-double-prime",
    "clause": "C-6",
-   "note": "與 request operations[] 的位置對應"
+   "note": "Corresponds by position to request operations[]"
   },
   {
    "kind": "applyPlanResult",
@@ -746,7 +746,7 @@
    "constraintSha256": "a6300efba4324d5d2dedd3aaa01842d43d0737a3217e7fb6e05b4d062dd1c237",
    "attribution": "component:3",
    "clause": "C-2",
-   "note": "其欄位名即 metric 身分，該身分依成分 4 的紀律——欄位更名或計數對象改變皆為版本面改變，「值在可達輸入上恆同」不得豁免"
+   "note": "The field name itself is the metric's identity; under component 4's discipline, renaming the field or changing what it counts is always a version-surface change — \"the value is constant across every reachable input\" is not an exemption"
   },
   {
    "kind": "applyPlanResult",
@@ -755,7 +755,7 @@
    "constraintSha256": "1728478aca18e527bae3f274962f16dcc56085593e4a080da11ebde5ada55879",
    "attribution": "component:1",
    "clause": "C-2",
-   "note": "目標選取結果是受理讀出的一部分；選取規則改變即版本面事件"
+   "note": "The target-selection result is part of the acceptance read-out; a change to the selection rule is a version-surface event"
   },
   {
    "kind": "applyPlanResult",
@@ -764,7 +764,7 @@
    "constraintSha256": "622ae9a3ee957df0e9fc0fb2c2e74e2fafa9b4b3952c71e2ad61b428a065c507",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的身分讀出"
+   "note": "An identity read-out from the acceptance mapping"
   },
   {
    "kind": "applyPlanResult",
@@ -773,7 +773,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -782,7 +782,7 @@
    "constraintSha256": "570eb8ac9f31ba06bedf6cb75148613e031c3de59a661298e2c769aea229adb1",
    "attribution": "component:1",
    "clause": "C-11",
-   "note": "正規形的一部分，依 C-3"
+   "note": "Part of the canonical form, per C-3"
   },
   {
    "kind": "applyPlanResult",
@@ -791,7 +791,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -800,7 +800,7 @@
    "constraintSha256": "1728478aca18e527bae3f274962f16dcc56085593e4a080da11ebde5ada55879",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -809,7 +809,7 @@
    "constraintSha256": "be97d9ed1776f9d75dbcb89fa288d6efd18fe575b04818cac1cb3919a755cda0",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -818,7 +818,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -827,7 +827,7 @@
    "constraintSha256": "a2c80af03c4cec2dad96b0651bba723f427ca2501ea6c4f4243f0f79689ee05b",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -836,7 +836,7 @@
    "constraintSha256": "d3adce57b3b7c3bb3a2c1d318378c015cc4aa7b38a863d75626532805c2f7809",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -845,7 +845,7 @@
    "constraintSha256": "78bdef2abf1493152a1fd458e23307ee178e5251ba48fcbbd6b9827a3bf4927b",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -854,7 +854,7 @@
    "constraintSha256": "6fadcb42969335ec56b1c69b2e4bcb085c758bd7d920485573d7450bc333a8a7",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -863,7 +863,7 @@
    "constraintSha256": "214b463cf69ac84812bf7823d6324688e7e094565fe6295de5b675b58c21039c",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -872,7 +872,7 @@
    "constraintSha256": "8490b18c5a24d0f05fd5dccbd928d2bb346acbb3ab5d1c464090fa674fa71880",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -881,7 +881,7 @@
    "constraintSha256": "722c4dc866f6247db41d56f3598de94cecd213f4fe84f0865f065487668fe1ba",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -890,7 +890,7 @@
    "constraintSha256": "be8775a5cddfface94739844396f696ca8c3f0c666854c264d37b274791d7dad",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -899,7 +899,7 @@
    "constraintSha256": "a9c9418aa559401131340c40fd018164e1a473865ffa1c163bd4b1f1921b5daa",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -908,7 +908,7 @@
    "constraintSha256": "8821a7f941239ad00f40d6aecde8fb40ef49d4c85787506883dea73921f86aea",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -917,7 +917,7 @@
    "constraintSha256": "240cea1ffcc6ff515d82e07a0e3154ea18611f13135916c3b354d183607517fc",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -926,7 +926,7 @@
    "constraintSha256": "83c6147e0df72ff5352194547a9cbb1368aeec39de4458ae8d9af25bf93fd286",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -935,7 +935,7 @@
    "constraintSha256": "fcd44319526b1197704e3e9971740b08bb06128a1b29e7a82eb8c210faf7d12d",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -944,7 +944,7 @@
    "constraintSha256": "338e088257b92d8e16e92880907c83c4390fbe436afc9b81d50994965980facd",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -953,7 +953,7 @@
    "constraintSha256": "df590181b5d9c80ed76abd29bc8e5de6ca0c6733a1081ddc800d299d175d26b6",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -962,7 +962,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -971,7 +971,7 @@
    "constraintSha256": "83c6147e0df72ff5352194547a9cbb1368aeec39de4458ae8d9af25bf93fd286",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -980,7 +980,7 @@
    "constraintSha256": "1728478aca18e527bae3f274962f16dcc56085593e4a080da11ebde5ada55879",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -989,7 +989,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -998,7 +998,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -1007,7 +1007,7 @@
    "constraintSha256": "d287d92140a9c1ac616ee0aa4ac087007085bf1a96a7a817f28fed6f32338e85",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -1016,7 +1016,7 @@
    "constraintSha256": "ed159cf516a5cb8a6671e8f17c1d0fab694d44f262f8e27fc8d9ef6a5f6ed97a",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -1025,7 +1025,7 @@
    "constraintSha256": "cab565704c76d380af4535d0e6a506fcc2ea29ed19cd0b0da8cf8308321ab7e4",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -1034,7 +1034,7 @@
    "constraintSha256": "baa4ed41f66bd1d5a9bf6eccb9fbff0f081c57682a4f41ec1fe27ddff0bb29fb",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -1043,7 +1043,7 @@
    "constraintSha256": "7f05ce2c3d4f00418457a375c397cedb30b64a0db3450ea65fda08a471abc077",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -1052,7 +1052,7 @@
    "constraintSha256": "7f05ce2c3d4f00418457a375c397cedb30b64a0db3450ea65fda08a471abc077",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -1061,7 +1061,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -1070,7 +1070,7 @@
    "constraintSha256": "dbc90a3a8e51acd28eb4f05e2087874bb48a74183ba49ae0c69bd98b4546fc51",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -1079,7 +1079,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -1088,7 +1088,7 @@
    "constraintSha256": "e3168bd16de0d8e1f57c30a07173fb9a4279cfdb7a4620455b9c43758b109916",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的正規形；echo 與執行分歧是缺陷，不是版本事件"
+   "note": "The canonical form produced by the acceptance mapping; a divergence between the echo and the execution is a bug, not a version event"
   },
   {
    "kind": "applyPlanResult",
@@ -1097,7 +1097,7 @@
    "constraintSha256": "240cea1ffcc6ff515d82e07a0e3154ea18611f13135916c3b354d183607517fc",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的身分讀出"
+   "note": "An identity read-out from the acceptance mapping"
   },
   {
    "kind": "applyPlanResult",
@@ -1106,7 +1106,7 @@
    "constraintSha256": "d3dba28d968b985e2e90d7c678236665b0b14fb9bfd2ed0662e38edeb04d1101",
    "attribution": "component:1",
    "clause": "C-2",
-   "note": "契約閘門通過與否的受理編碼"
+   "note": "The acceptance encoding of whether the contract gate passed"
   },
   {
    "kind": "applyPlanResult",
@@ -1115,7 +1115,7 @@
    "constraintSha256": "beccdd8c0c399b5263f9ec3c3b64a429476aadd0e6e8cd6e61f8ff2d5dc0903f",
    "attribution": "component:1",
    "clause": "C-2",
-   "note": "契約閘門通過與否的受理編碼"
+   "note": "The acceptance encoding of whether the contract gate passed"
   },
   {
    "kind": "applyPlanResult",
@@ -1124,7 +1124,7 @@
    "constraintSha256": "83c6147e0df72ff5352194547a9cbb1368aeec39de4458ae8d9af25bf93fd286",
    "attribution": "component:2",
    "clause": "C-2",
-   "note": "以摘要觀測的重寫前後內容"
+   "note": "Before/after rewrite content observed through a digest"
   },
   {
    "kind": "applyPlanResult",
@@ -1133,7 +1133,7 @@
    "constraintSha256": "3d1cea9cab9f7719c6574f90ae27173caaac07c690c8ca49e580692a0516b6ba",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "現行實作上由 mode 決定；schema 允許逐操作不同，該自由度若被啟用，值本身即受理結局編碼"
+   "note": "In the current implementation this is decided by mode; the schema allows it to vary per operation, and if that freedom is ever exercised, the value itself becomes part of the acceptance-outcome encoding"
   },
   {
    "kind": "applyPlanResult",
@@ -1142,7 +1142,7 @@
    "constraintSha256": "beccdd8c0c399b5263f9ec3c3b64a429476aadd0e6e8cd6e61f8ff2d5dc0903f",
    "attribution": "component:1",
    "clause": "C-2",
-   "note": "契約閘門通過與否的受理編碼"
+   "note": "The acceptance encoding of whether the contract gate passed"
   },
   {
    "kind": "applyPlanResult",
@@ -1151,7 +1151,7 @@
    "constraintSha256": "40c2a03890330434919d428a700f97def1442e78ed413706ef289e3f16a56cd0",
    "attribution": "outside:d-prime",
    "clause": "§2.3 (d′)",
-   "note": "現行唯一成員；值出面、echo 關係入面"
+   "note": "Currently the only member; the value is in-surface, the echo relationship is out-of-surface"
   },
   {
    "kind": "applyPlanResult",
@@ -1160,7 +1160,7 @@
    "constraintSha256": "b493d320d49dabca6a61395a3ec96ae1a61f232cf04a44278945b872e408d915",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "三者皆 `const`；(kind, mode) 唯一決定被產出的 result kind，`wouldPublish` 是 `mode` 的函數。三者的任一改動皆為受理編碼的改動"
+   "note": "All three are `const`; (kind, mode) alone determines which result kind is produced, and `wouldPublish` is a function of `mode`. A change to any of the three is a change to the acceptance encoding"
   },
   {
    "kind": "errorResponse",
@@ -1169,7 +1169,7 @@
    "constraintSha256": "8273b9c73d0e5ea9a65648e01d1294f132ed077336815d6e6c89c8a516dd60b8",
    "attribution": "component:1",
    "clause": "C-7",
-   "note": "受理路徑的邊界呈現；null 表示失敗早於 action 判定，此本身即結局資訊"
+   "note": "A boundary presentation of the acceptance path; null means the failure happened before the action was determined, and that fact is itself outcome information"
   },
   {
    "kind": "errorResponse",
@@ -1178,7 +1178,7 @@
    "constraintSha256": "df712108cc7ea9d19cd13797e45e368a7a4b304a215bdfb3653fed64a9f8152d",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "errorResponse",
@@ -1187,7 +1187,7 @@
    "constraintSha256": "a12bee318108b644df96b294eea5b43c88b3b53b4a46c4573b8d1affab530bdb",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "errorResponse",
@@ -1196,7 +1196,7 @@
    "constraintSha256": "6139b51f9b13c362d3f568facf1b7395eb5648a38afb8d0789a4fa291be8106f",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "errorResponse",
@@ -1205,7 +1205,7 @@
    "constraintSha256": "6efb9591613d00c89daa2d5ee3bcd2496eea32ebffc997ee59584af6eefa65f8",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "errorResponse",
@@ -1214,7 +1214,7 @@
    "constraintSha256": "6efb9591613d00c89daa2d5ee3bcd2496eea32ebffc997ee59584af6eefa65f8",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "errorResponse",
@@ -1223,7 +1223,7 @@
    "constraintSha256": "c197816189681751da68f4292f356debed4cc1f53d91453bebf012e3ccafbf9c",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "errorResponse",
@@ -1232,7 +1232,7 @@
    "constraintSha256": "c32d0ebaf563661ab211b4bcd869489748f512d7bb6a2a1584af075ef2b6c14b",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "errorResponse",
@@ -1241,7 +1241,7 @@
    "constraintSha256": "4bfca9f75c54f0e39a851875fa5fd4b2e330fb734bc2b9d06619ef90feb4970b",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "errorResponse",
@@ -1250,7 +1250,7 @@
    "constraintSha256": "f4137774b49be0af06d8cb5baf3477dffcd0708e8ea7aeab592f8b0ed4b4f44a",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "errorResponse",
@@ -1259,7 +1259,7 @@
    "constraintSha256": "4bfca9f75c54f0e39a851875fa5fd4b2e330fb734bc2b9d06619ef90feb4970b",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "errorResponse",
@@ -1268,7 +1268,7 @@
    "constraintSha256": "31852f4f838a0ef8fe5732e38d75bc85b766f09ab695f9dfde0a18dd76e5db48",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "errorResponse",
@@ -1277,7 +1277,7 @@
    "constraintSha256": "85ace99ff35d494589aafad15096e0084c47a47b44d8fe287ab6b9e18d957805",
    "attribution": "outside:a",
    "clause": "§2.3 (a)",
-   "note": "拒絕時 error 的公開碼與其導出欄位"
+   "note": "The error's public code on rejection, and the fields derived from it"
   },
   {
    "kind": "errorResponse",
@@ -1286,7 +1286,7 @@
    "constraintSha256": "ad36bfba22ee9636f5951115f947afb63f60bc4d6cd4b3f010234bedd8381b3d",
    "attribution": "outside:a",
    "clause": "§2.3 (a)",
-   "note": "拒絕時 error 的公開碼與其導出欄位"
+   "note": "The error's public code on rejection, and the fields derived from it"
   },
   {
    "kind": "errorResponse",
@@ -1295,7 +1295,7 @@
    "constraintSha256": "695914502c9a50e16289634523bc76bb56c7cf1cc5db0f37151a0bfa1fd5acd9",
    "attribution": "outside:a",
    "clause": "§2.3 (a)",
-   "note": "拒絕時 error 的公開碼與其導出欄位"
+   "note": "The error's public code on rejection, and the fields derived from it"
   },
   {
    "kind": "errorResponse",
@@ -1304,7 +1304,7 @@
    "constraintSha256": "c8fa9d0f09fa8f7b77dd1abb29dfda90b0ec6041e2ba21923f5db6e4cc6343fd",
    "attribution": "outside:a",
    "clause": "§2.3 (a)",
-   "note": "拒絕時 error 的公開碼與其導出欄位"
+   "note": "The error's public code on rejection, and the fields derived from it"
   },
   {
    "kind": "errorResponse",
@@ -1313,7 +1313,7 @@
    "constraintSha256": "da68060c76e62fd243772bb45e4f6b993205d9cc19f7a9bc94d303a06d33239b",
    "attribution": "channel:PROTOCOL_VERSION",
    "clause": "C-13",
-   "note": "本欄位是該管道自身的版本戳（schema const 1）；其變更依定義即協定版本事件，准入不依賴 §2.4 的分離對機制"
+   "note": "This field is the channel's own version stamp (schema const 1); any change to it is by definition a protocol version event, and admission does not depend on §2.4's separated-pair mechanism"
   },
   {
    "kind": "errorResponse",
@@ -1322,7 +1322,7 @@
    "constraintSha256": "653a41de23b505f713e2908f931643250b083f225c908407049ca3c4d26fa853",
    "attribution": "channel:provenance",
    "clause": "C-11",
-   "note": "存在條件是管道自身的回報紀律。§2.4 未生效，本格無獨立准入依據（§4 `V11`；`adr-0067-rev4-review.md` 的 `B2` 指出此格的註是紀律備註而非准入理由）"
+   "note": "The presence condition is the channel's own reporting discipline. §2.4 is not in effect, so this cell has no independent admission basis (§4 `V11`; `B2` in `adr-0067-rev4-review.md` notes that this cell's annotation is a discipline note, not a reason for admission)"
   },
   {
    "kind": "errorResponse",
@@ -1331,7 +1331,7 @@
    "constraintSha256": "40c2a03890330434919d428a700f97def1442e78ed413706ef289e3f16a56cd0",
    "attribution": "channel:provenance",
    "clause": "C-13",
-   "note": "§2.1 生效條文明文（「envelope 的 `provenance` 三雜湊…屬此」）。§2.4 未生效，本格無獨立准入依據（§4 `V11`）"
+   "note": "§2.1's clause text is in effect (\"the envelope's three `provenance` hashes ... belong here\"). §2.4 is not in effect, so this cell has no independent admission basis (§4 `V11`)"
   },
   {
    "kind": "errorResponse",
@@ -1340,7 +1340,7 @@
    "constraintSha256": "40c2a03890330434919d428a700f97def1442e78ed413706ef289e3f16a56cd0",
    "attribution": "channel:provenance",
    "clause": "C-13",
-   "note": "§2.1 生效條文明文（「envelope 的 `provenance` 三雜湊…屬此」）。§2.4 未生效，本格無獨立准入依據（§4 `V11`）"
+   "note": "§2.1's clause text is in effect (\"the envelope's three `provenance` hashes ... belong here\"). §2.4 is not in effect, so this cell has no independent admission basis (§4 `V11`)"
   },
   {
    "kind": "errorResponse",
@@ -1349,7 +1349,7 @@
    "constraintSha256": "40c2a03890330434919d428a700f97def1442e78ed413706ef289e3f16a56cd0",
    "attribution": "channel:provenance",
    "clause": "C-13",
-   "note": "§2.1 生效條文明文（「envelope 的 `provenance` 三雜湊…屬此」）。§2.4 未生效，本格無獨立准入依據（§4 `V11`）"
+   "note": "§2.1's clause text is in effect (\"the envelope's three `provenance` hashes ... belong here\"). §2.4 is not in effect, so this cell has no independent admission basis (§4 `V11`)"
   },
   {
    "kind": "errorResponse",
@@ -1358,7 +1358,7 @@
    "constraintSha256": "0996eeea0a28df9755437b4d89cd906528dd094e2b09ad19bea05a075c44bc1f",
    "attribution": "outside:d-double-prime",
    "clause": "C-6",
-   "note": "呼叫端域 echo token"
+   "note": "An echo token from the caller's domain"
   },
   {
    "kind": "errorResponse",
@@ -1367,7 +1367,7 @@
    "constraintSha256": "57bfcdfe4eeb8ec463258094726d059cacf24ec0b95d1db2b60b140329a24251",
    "attribution": "outside:b",
    "clause": "C-11",
-   "note": "存在條件：是否為附帶驗證報告的拒絕；依 C-12"
+   "note": "Presence condition: whether this is a rejection accompanied by a validation report; per C-12"
   },
   {
    "kind": "errorResponse",
@@ -1376,7 +1376,7 @@
    "constraintSha256": "606055faf9c91b4e39675ba40dde0769212a9eb7cf3d1e4ac16169d0246601ab",
    "attribution": "outside:b",
    "clause": "C-12",
-   "note": "apply 拒絕路徑上由 validate_source_for_apply() 附掛的諮詢性驗證報告"
+   "note": "The advisory validation report attached by validate_source_for_apply() on the apply rejection path"
   },
   {
    "kind": "errorResponse",
@@ -1385,7 +1385,7 @@
    "constraintSha256": "0df41046ccc9e91d7aced61eeb2658bebda30e06814f2311e55e532e24049d07",
    "attribution": "channel:readContract:validate",
    "clause": "ADR-0069 裁決 K-9",
-   "note": "本欄是 `readContract:validate` 管道自身的版本戳——apply 拒絕所附驗證報告係在該讀取契約下產出，戳記指認其契約；其變更依定義即該管道的版本事件，准入依 `C-13` 同理，不依賴 §2.4 的分離對機制。`C-12` 的 outside:b 概括及於其括號枚舉的當時成員（`.result.kind`、`.result.validation.*`），不自動延伸於新成員。"
+   "note": "This field is the `readContract:validate` channel's own version stamp — the validation report attached to an apply rejection is produced under that read contract, and the stamp identifies that contract; any change to it is by definition a version event for that channel, and admission follows `C-13`'s reasoning rather than §2.4's separated-pair mechanism. `C-12`'s outside:b coverage extends only to the members enumerated in its parentheses at the time (`.result.kind`, `.result.validation.*`) and does not automatically extend to new members."
   },
   {
    "kind": "errorResponse",
@@ -1394,7 +1394,7 @@
    "constraintSha256": "181da862bf443d1825b6f8fd911eb109faea83432b235b52b9dc9991c1187b0b",
    "attribution": "outside:b",
    "clause": "C-12",
-   "note": "apply 拒絕路徑上由 validate_source_for_apply() 附掛的諮詢性驗證報告"
+   "note": "The advisory validation report attached by validate_source_for_apply() on the apply rejection path"
   },
   {
    "kind": "errorResponse",
@@ -1403,7 +1403,7 @@
    "constraintSha256": "181da862bf443d1825b6f8fd911eb109faea83432b235b52b9dc9991c1187b0b",
    "attribution": "outside:b",
    "clause": "C-12",
-   "note": "apply 拒絕路徑上由 validate_source_for_apply() 附掛的諮詢性驗證報告"
+   "note": "The advisory validation report attached by validate_source_for_apply() on the apply rejection path"
   },
   {
    "kind": "errorResponse",
@@ -1412,7 +1412,7 @@
    "constraintSha256": "181da862bf443d1825b6f8fd911eb109faea83432b235b52b9dc9991c1187b0b",
    "attribution": "outside:b",
    "clause": "C-12",
-   "note": "apply 拒絕路徑上由 validate_source_for_apply() 附掛的諮詢性驗證報告"
+   "note": "The advisory validation report attached by validate_source_for_apply() on the apply rejection path"
   },
   {
    "kind": "errorResponse",
@@ -1421,7 +1421,7 @@
    "constraintSha256": "d4ff7dbf9bab102ec09604a518c8fd714ba8192d4b8638302574516982ec0da8",
    "attribution": "outside:b",
    "clause": "C-12",
-   "note": "apply 拒絕路徑上由 validate_source_for_apply() 附掛的諮詢性驗證報告"
+   "note": "The advisory validation report attached by validate_source_for_apply() on the apply rejection path"
   },
   {
    "kind": "errorResponse",
@@ -1430,7 +1430,7 @@
    "constraintSha256": "1c7537cc6696d0df6f0ccb61fa34a92b197509940d452c08b5e022186312f651",
    "attribution": "outside:b",
    "clause": "C-12",
-   "note": "apply 拒絕路徑上由 validate_source_for_apply() 附掛的諮詢性驗證報告"
+   "note": "The advisory validation report attached by validate_source_for_apply() on the apply rejection path"
   },
   {
    "kind": "errorResponse",
@@ -1439,7 +1439,7 @@
    "constraintSha256": "8b67b9020d1cef2d0d250ab2e9c151ba8da3a9a5ffe02b5914543470fa338edc",
    "attribution": "outside:b",
    "clause": "C-12",
-   "note": "apply 拒絕路徑上由 validate_source_for_apply() 附掛的諮詢性驗證報告"
+   "note": "The advisory validation report attached by validate_source_for_apply() on the apply rejection path"
   },
   {
    "kind": "errorResponse",
@@ -1448,7 +1448,7 @@
    "constraintSha256": "c8fa9d0f09fa8f7b77dd1abb29dfda90b0ec6041e2ba21923f5db6e4cc6343fd",
    "attribution": "outside:b",
    "clause": "C-12",
-   "note": "apply 拒絕路徑上由 validate_source_for_apply() 附掛的諮詢性驗證報告"
+   "note": "The advisory validation report attached by validate_source_for_apply() on the apply rejection path"
   },
   {
    "kind": "errorResponse",
@@ -1457,7 +1457,7 @@
    "constraintSha256": "c8fa9d0f09fa8f7b77dd1abb29dfda90b0ec6041e2ba21923f5db6e4cc6343fd",
    "attribution": "outside:b",
    "clause": "C-12",
-   "note": "apply 拒絕路徑上由 validate_source_for_apply() 附掛的諮詢性驗證報告"
+   "note": "The advisory validation report attached by validate_source_for_apply() on the apply rejection path"
   },
   {
    "kind": "errorResponse",
@@ -1466,7 +1466,7 @@
    "constraintSha256": "c8fa9d0f09fa8f7b77dd1abb29dfda90b0ec6041e2ba21923f5db6e4cc6343fd",
    "attribution": "outside:b",
    "clause": "C-12",
-   "note": "apply 拒絕路徑上由 validate_source_for_apply() 附掛的諮詢性驗證報告"
+   "note": "The advisory validation report attached by validate_source_for_apply() on the apply rejection path"
   },
   {
    "kind": "errorResponse",
@@ -1475,7 +1475,7 @@
    "constraintSha256": "01f2ffc576d20a795eff000bb5a8bb4b6f73a5dba4d2d6c887fbd921a75c1390",
    "attribution": "outside:b",
    "clause": "C-12",
-   "note": "apply 拒絕路徑上由 validate_source_for_apply() 附掛的諮詢性驗證報告"
+   "note": "The advisory validation report attached by validate_source_for_apply() on the apply rejection path"
   },
   {
    "kind": "errorResponse",
@@ -1484,7 +1484,7 @@
    "constraintSha256": "01f2ffc576d20a795eff000bb5a8bb4b6f73a5dba4d2d6c887fbd921a75c1390",
    "attribution": "outside:b",
    "clause": "C-12",
-   "note": "apply 拒絕路徑上由 validate_source_for_apply() 附掛的諮詢性驗證報告"
+   "note": "The advisory validation report attached by validate_source_for_apply() on the apply rejection path"
   },
   {
    "kind": "errorResponse",
@@ -1493,7 +1493,7 @@
    "constraintSha256": "bb2b39c850cab8ec216281c6c4fe920a05fe0acdca3b1af5795883bec35f4147",
    "attribution": "outside:b",
    "clause": "C-12",
-   "note": "apply 拒絕路徑上由 validate_source_for_apply() 附掛的諮詢性驗證報告"
+   "note": "The advisory validation report attached by validate_source_for_apply() on the apply rejection path"
   },
   {
    "kind": "errorResponse",
@@ -1502,7 +1502,7 @@
    "constraintSha256": "9427839a0d6ca581bcaafc12cc560fff3d47ffb38d3f9f1da9d613177d97d3e9",
    "attribution": "component:1",
    "clause": "§2.3 (a)",
-   "note": "結局位元在面內——success 與 error 之分；§2.3 (c) 的非輸入決定結局選擇子所致翻面除外，見 .resourceOutcome.deadlineOrCancel 列（C-19／C-20）",
+   "note": "The outcome bit is in-surface — the success/error distinction — except for the flip caused by §2.3 (c)'s non-input-determined outcome selector; see the .resourceOutcome.deadlineOrCancel row (C-19/C-20)",
    "noteVerbatimOf": "C-20"
   },
   {
@@ -1512,7 +1512,7 @@
    "constraintSha256": "c8fa9d0f09fa8f7b77dd1abb29dfda90b0ec6041e2ba21923f5db6e4cc6343fd",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "repairCommitResult",
@@ -1521,7 +1521,7 @@
    "constraintSha256": "8c44456b6f530f257801caaffe51e50ea536a372e93b8f1af737deb9ab597866",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "三者皆 `const`；(kind, mode) 唯一決定被產出的 result kind，`wouldPublish` 是 `mode` 的函數。三者的任一改動皆為受理編碼的改動"
+   "note": "All three are `const`; (kind, mode) alone determines which result kind is produced, and `wouldPublish` is a function of `mode`. A change to any of the three is a change to the acceptance encoding"
   },
   {
    "kind": "repairCommitResult",
@@ -1530,7 +1530,7 @@
    "constraintSha256": "55db0478198f27b88cbb4b6096ce2780c88aa66344e8d5d055082e0ea0e7c88e",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "三者皆 `const`；(kind, mode) 唯一決定被產出的 result kind，`wouldPublish` 是 `mode` 的函數。三者的任一改動皆為受理編碼的改動"
+   "note": "All three are `const`; (kind, mode) alone determines which result kind is produced, and `wouldPublish` is a function of `mode`. A change to any of the three is a change to the acceptance encoding"
   },
   {
    "kind": "repairCommitResult",
@@ -1539,7 +1539,7 @@
    "constraintSha256": "fcf13e861640a087a8c64f27c97272b824f030e8813741442cfb38940140c87d",
    "attribution": "outside:b",
    "clause": "C-11",
-   "note": "存在條件由 baselineAvailable 決定"
+   "note": "The presence condition is determined by baselineAvailable"
   },
   {
    "kind": "repairCommitResult",
@@ -1548,7 +1548,7 @@
    "constraintSha256": "99aff7d07244ffef3026f0859a3db8a2abd408e08e47fb52846efecf74ce487b",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "repairCommitResult",
@@ -1557,7 +1557,7 @@
    "constraintSha256": "390b029bf3d82f738aee9a9c38acb017b6815fe737d61b28f9125c28711b5311",
    "attribution": "component:5",
    "clause": "§2.1 成分 5",
-   "note": "part 形狀"
+   "note": "The part's shape"
   },
   {
    "kind": "repairCommitResult",
@@ -1566,7 +1566,7 @@
    "constraintSha256": "7328f716f5c66977b63003d2a5d9d5647cfca6331ab838e0248cd93e644ff7a0",
    "attribution": "outside:d-double-prime",
    "clause": "C-6",
-   "note": "與 request operations[] 的位置對應"
+   "note": "Corresponds by position to request operations[]"
   },
   {
    "kind": "repairCommitResult",
@@ -1575,7 +1575,7 @@
    "constraintSha256": "b85273f23f8084b9bcfc99359aacb44f7b7f0bf28e778eaf9bf00a0eeefcdb20",
    "attribution": "component:3",
    "clause": "§2.1 成分 3",
-   "note": "metric 值"
+   "note": "The metric's value"
   },
   {
    "kind": "repairCommitResult",
@@ -1584,7 +1584,7 @@
    "constraintSha256": "b85273f23f8084b9bcfc99359aacb44f7b7f0bf28e778eaf9bf00a0eeefcdb20",
    "attribution": "component:3",
    "clause": "§2.1 成分 3",
-   "note": "metric 值"
+   "note": "The metric's value"
   },
   {
    "kind": "repairCommitResult",
@@ -1593,7 +1593,7 @@
    "constraintSha256": "5bed517fa2288bb11dbed92a8118808da88f59075feb50fb39e1d37a0702b76f",
    "attribution": "component:4",
    "clause": "§2.1 成分 4",
-   "note": "metric 身分與語意"
+   "note": "The metric's identity and semantics"
   },
   {
    "kind": "repairCommitResult",
@@ -1602,7 +1602,7 @@
    "constraintSha256": "cadd429edd70a9497be88efbcd0b3cbfb085a6aed5930810b424c0229a715c73",
    "attribution": "component:4",
    "clause": "§2.1 成分 4",
-   "note": "metric 身分與語意"
+   "note": "The metric's identity and semantics"
   },
   {
    "kind": "repairCommitResult",
@@ -1611,7 +1611,7 @@
    "constraintSha256": "cadd429edd70a9497be88efbcd0b3cbfb085a6aed5930810b424c0229a715c73",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的身分讀出"
+   "note": "An identity read-out from the acceptance mapping"
   },
   {
    "kind": "repairCommitResult",
@@ -1620,7 +1620,7 @@
    "constraintSha256": "9fbd1b6198c379b271c17bad6b8898fdf44b4ffaf63ad172e721b0aedcaaf82f",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的身分讀出"
+   "note": "An identity read-out from the acceptance mapping"
   },
   {
    "kind": "repairCommitResult",
@@ -1629,7 +1629,7 @@
    "constraintSha256": "df6e25c605cad068f7434ff77b487ab0a132f1c84611ce028c825a26a3db4ae5",
    "attribution": "component:2",
    "clause": "AQ-2.3",
-   "note": "ADR-0084 §2.1：改名對是宣告重寫 part 之重寫後內容的邊界讀出——與 `C-3` 使 `normalizedOperation` 隨受理映射歸成分 1 同型。三欄共構一個對，故同歸屬。條文出處：本裁決 `AQ-2.3` 第 2 項，其處置形態為 `AP-3.3`、授權句為 `AH-1` 覆證表 V-I 列"
+   "note": "ADR-0084 §2.1: a rename pair is a boundary read-out of the post-rewrite content of a part declared as rewritten — the same shape as `C-3`, which places `normalizedOperation` in component 1 via the acceptance mapping. The three columns jointly form one pair, so they share the same attribution. Clause source: item 2 of this ruling's `AQ-2.3`, whose disposition form is `AP-3.3` and whose authorizing sentence is row V-I of the `AH-1` corroboration table"
   },
   {
    "kind": "repairCommitResult",
@@ -1638,7 +1638,7 @@
    "constraintSha256": "df6e25c605cad068f7434ff77b487ab0a132f1c84611ce028c825a26a3db4ae5",
    "attribution": "component:2",
    "clause": "AQ-2.3",
-   "note": "ADR-0084 §2.1：改名對是宣告重寫 part 之重寫後內容的邊界讀出——與 `C-3` 使 `normalizedOperation` 隨受理映射歸成分 1 同型。三欄共構一個對，故同歸屬。條文出處：本裁決 `AQ-2.3` 第 2 項，其處置形態為 `AP-3.3`、授權句為 `AH-1` 覆證表 V-I 列"
+   "note": "ADR-0084 §2.1: a rename pair is a boundary read-out of the post-rewrite content of a part declared as rewritten — the same shape as `C-3`, which places `normalizedOperation` in component 1 via the acceptance mapping. The three columns jointly form one pair, so they share the same attribution. Clause source: item 2 of this ruling's `AQ-2.3`, whose disposition form is `AP-3.3` and whose authorizing sentence is row V-I of the `AH-1` corroboration table"
   },
   {
    "kind": "repairCommitResult",
@@ -1647,7 +1647,7 @@
    "constraintSha256": "df6e25c605cad068f7434ff77b487ab0a132f1c84611ce028c825a26a3db4ae5",
    "attribution": "component:2",
    "clause": "AQ-2.3",
-   "note": "ADR-0084 §2.1：改名對是宣告重寫 part 之重寫後內容的邊界讀出——與 `C-3` 使 `normalizedOperation` 隨受理映射歸成分 1 同型。三欄共構一個對，故同歸屬。條文出處：本裁決 `AQ-2.3` 第 2 項，其處置形態為 `AP-3.3`、授權句為 `AH-1` 覆證表 V-I 列"
+   "note": "ADR-0084 §2.1: a rename pair is a boundary read-out of the post-rewrite content of a part declared as rewritten — the same shape as `C-3`, which places `normalizedOperation` in component 1 via the acceptance mapping. The three columns jointly form one pair, so they share the same attribution. Clause source: item 2 of this ruling's `AQ-2.3`, whose disposition form is `AP-3.3` and whose authorizing sentence is row V-I of the `AH-1` corroboration table"
   },
   {
    "kind": "repairCommitResult",
@@ -1656,7 +1656,7 @@
    "constraintSha256": "2af3c7c24190ae601b96c8088291dbcec1abf6ff7e2f94462aae4dffdc3f639a",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "現行實作上由 mode 決定；schema 允許逐操作不同，該自由度若被啟用，值本身即受理結局編碼"
+   "note": "In the current implementation this is decided by mode; the schema allows it to vary per operation, and if that freedom is ever exercised, the value itself becomes part of the acceptance-outcome encoding"
   },
   {
    "kind": "repairCommitResult",
@@ -1665,7 +1665,7 @@
    "constraintSha256": "181da862bf443d1825b6f8fd911eb109faea83432b235b52b9dc9991c1187b0b",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "repairCommitResult",
@@ -1674,7 +1674,7 @@
    "constraintSha256": "d7e246d17332a536a37e841197a1b03c08d68a0ca5c2d399e83d2a6514970c3a",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "前者為呼叫端指定值的 echo、後者為輸出的事後描述"
+   "note": "The former echoes the value the caller specified; the latter is an after-the-fact description of the output"
   },
   {
    "kind": "repairCommitResult",
@@ -1683,7 +1683,7 @@
    "constraintSha256": "4ef4a088c34486fb011de7ee36a36411bd336d59fa2c40bcc96202ed853ca10e",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "前者為呼叫端指定值的 echo、後者為輸出的事後描述"
+   "note": "The former echoes the value the caller specified; the latter is an after-the-fact description of the output"
   },
   {
    "kind": "repairCommitResult",
@@ -1692,7 +1692,7 @@
    "constraintSha256": "40c2a03890330434919d428a700f97def1442e78ed413706ef289e3f16a56cd0",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "repairCommitResult",
@@ -1701,7 +1701,7 @@
    "constraintSha256": "2702b8758b8d5edfad6103434f968a46cee827a5d5919df0bf311fabd5eec7da",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "repairCommitResult",
@@ -1710,7 +1710,7 @@
    "constraintSha256": "5e2d5be32cbce6e162a959de0fb291cfa3a2f160eef15dc90ddd968b0d8d49b5",
    "attribution": "outside:b",
    "clause": "C-11",
-   "note": "存在條件：驗證器有無碼可報"
+   "note": "Presence condition: whether the validator has a code to report"
   },
   {
    "kind": "repairCommitResult",
@@ -1719,7 +1719,7 @@
    "constraintSha256": "99aff7d07244ffef3026f0859a3db8a2abd408e08e47fb52846efecf74ce487b",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "驗證器詞彙身分，與 diagnostics[] 的 code 同性質"
+   "note": "The validator's vocabulary identity, of the same nature as diagnostics[]'s code"
   },
   {
    "kind": "repairCommitResult",
@@ -1728,7 +1728,7 @@
    "constraintSha256": "8b67b9020d1cef2d0d250ab2e9c151ba8da3a9a5ffe02b5914543470fa338edc",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "所用 profile 的事後回報；profile 由 request 決定，其受理效果屬成分 1，不因本項出面"
+   "note": "An after-the-fact report of the profile used; the profile is decided by the request, and its acceptance effect belongs to component 1 — this item does not surface it"
   },
   {
    "kind": "repairCommitResult",
@@ -1737,7 +1737,7 @@
    "constraintSha256": "8b67b9020d1cef2d0d250ab2e9c151ba8da3a9a5ffe02b5914543470fa338edc",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "所用 profile 的事後回報；profile 由 request 決定，其受理效果屬成分 1，不因本項出面"
+   "note": "An after-the-fact report of the profile used; the profile is decided by the request, and its acceptance effect belongs to component 1 — this item does not surface it"
   },
   {
    "kind": "repairCommitResult",
@@ -1746,7 +1746,7 @@
    "constraintSha256": "e98309b3b151a23006cb0d076bb97fcc75b0e4479b530563a2999b8d7a62e4e4",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "repairCommitResult",
@@ -1755,7 +1755,7 @@
    "constraintSha256": "ea60dc7ee967106e43f9254f789d6dd7a7794c7bf22d5fabb00a4367410255d7",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "repairCommitResult",
@@ -1764,7 +1764,7 @@
    "constraintSha256": "40c2a03890330434919d428a700f97def1442e78ed413706ef289e3f16a56cd0",
    "attribution": "outside:d-prime",
    "clause": "§2.3 (d′)",
-   "note": "現行唯一成員；值出面、echo 關係入面"
+   "note": "Currently the only member; the value is in-surface, the echo relationship is out-of-surface"
   },
   {
    "kind": "repairCommitResult",
@@ -1773,7 +1773,7 @@
    "constraintSha256": "26d92f74a3a7e8fdf4e0b22a21b62a6f4e80b3b250924f75fa8105c57cb491dd",
    "attribution": "component:5",
    "clause": "§2.1 成分 5",
-   "note": "part 形狀"
+   "note": "The part's shape"
   },
   {
    "kind": "repairCommitResult",
@@ -1782,7 +1782,7 @@
    "constraintSha256": "2702b8758b8d5edfad6103434f968a46cee827a5d5919df0bf311fabd5eec7da",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "repairCommitResult",
@@ -1791,7 +1791,7 @@
    "constraintSha256": "5e2d5be32cbce6e162a959de0fb291cfa3a2f160eef15dc90ddd968b0d8d49b5",
    "attribution": "outside:b",
    "clause": "C-11",
-   "note": "存在條件：驗證器有無碼可報"
+   "note": "Presence condition: whether the validator has a code to report"
   },
   {
    "kind": "repairCommitResult",
@@ -1800,7 +1800,7 @@
    "constraintSha256": "99aff7d07244ffef3026f0859a3db8a2abd408e08e47fb52846efecf74ce487b",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "驗證器詞彙身分，與 diagnostics[] 的 code 同性質"
+   "note": "The validator's vocabulary identity, of the same nature as diagnostics[]'s code"
   },
   {
    "kind": "repairCommitResult",
@@ -1809,7 +1809,7 @@
    "constraintSha256": "8b67b9020d1cef2d0d250ab2e9c151ba8da3a9a5ffe02b5914543470fa338edc",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "所用 profile 的事後回報；profile 由 request 決定，其受理效果屬成分 1，不因本項出面"
+   "note": "An after-the-fact report of the profile used; the profile is decided by the request, and its acceptance effect belongs to component 1 — this item does not surface it"
   },
   {
    "kind": "repairCommitResult",
@@ -1818,7 +1818,7 @@
    "constraintSha256": "8b67b9020d1cef2d0d250ab2e9c151ba8da3a9a5ffe02b5914543470fa338edc",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "所用 profile 的事後回報；profile 由 request 決定，其受理效果屬成分 1，不因本項出面"
+   "note": "An after-the-fact report of the profile used; the profile is decided by the request, and its acceptance effect belongs to component 1 — this item does not surface it"
   },
   {
    "kind": "repairCommitResult",
@@ -1827,7 +1827,7 @@
    "constraintSha256": "e98309b3b151a23006cb0d076bb97fcc75b0e4479b530563a2999b8d7a62e4e4",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "repairCommitResult",
@@ -1836,7 +1836,7 @@
    "constraintSha256": "ea60dc7ee967106e43f9254f789d6dd7a7794c7bf22d5fabb00a4367410255d7",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "repairCommitResult",
@@ -1845,7 +1845,7 @@
    "constraintSha256": "61ac86fb64121d516d43cefd741988098cd9c95c719ae7451ba1f6358cc2b55b",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "三者皆 `const`；(kind, mode) 唯一決定被產出的 result kind，`wouldPublish` 是 `mode` 的函數。三者的任一改動皆為受理編碼的改動"
+   "note": "All three are `const`; (kind, mode) alone determines which result kind is produced, and `wouldPublish` is a function of `mode`. A change to any of the three is a change to the acceptance encoding"
   },
   {
    "kind": "repairPlanResult",
@@ -1854,7 +1854,7 @@
    "constraintSha256": "8c44456b6f530f257801caaffe51e50ea536a372e93b8f1af737deb9ab597866",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "三者皆 `const`；(kind, mode) 唯一決定被產出的 result kind，`wouldPublish` 是 `mode` 的函數。三者的任一改動皆為受理編碼的改動"
+   "note": "All three are `const`; (kind, mode) alone determines which result kind is produced, and `wouldPublish` is a function of `mode`. A change to any of the three is a change to the acceptance encoding"
   },
   {
    "kind": "repairPlanResult",
@@ -1863,7 +1863,7 @@
    "constraintSha256": "aa92a493ecc47733ba7923dfbd77f4bb1d2f50a5b3fb383179a549e748de83e3",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "三者皆 `const`；(kind, mode) 唯一決定被產出的 result kind，`wouldPublish` 是 `mode` 的函數。三者的任一改動皆為受理編碼的改動"
+   "note": "All three are `const`; (kind, mode) alone determines which result kind is produced, and `wouldPublish` is a function of `mode`. A change to any of the three is a change to the acceptance encoding"
   },
   {
    "kind": "repairPlanResult",
@@ -1872,7 +1872,7 @@
    "constraintSha256": "390b029bf3d82f738aee9a9c38acb017b6815fe737d61b28f9125c28711b5311",
    "attribution": "component:5",
    "clause": "§2.1 成分 5",
-   "note": "part 形狀"
+   "note": "The part's shape"
   },
   {
    "kind": "repairPlanResult",
@@ -1881,7 +1881,7 @@
    "constraintSha256": "7328f716f5c66977b63003d2a5d9d5647cfca6331ab838e0248cd93e644ff7a0",
    "attribution": "outside:d-double-prime",
    "clause": "C-6",
-   "note": "與 request operations[] 的位置對應"
+   "note": "Corresponds by position to request operations[]"
   },
   {
    "kind": "repairPlanResult",
@@ -1890,7 +1890,7 @@
    "constraintSha256": "b85273f23f8084b9bcfc99359aacb44f7b7f0bf28e778eaf9bf00a0eeefcdb20",
    "attribution": "component:3",
    "clause": "§2.1 成分 3",
-   "note": "metric 值"
+   "note": "The metric's value"
   },
   {
    "kind": "repairPlanResult",
@@ -1899,7 +1899,7 @@
    "constraintSha256": "b85273f23f8084b9bcfc99359aacb44f7b7f0bf28e778eaf9bf00a0eeefcdb20",
    "attribution": "component:3",
    "clause": "§2.1 成分 3",
-   "note": "metric 值"
+   "note": "The metric's value"
   },
   {
    "kind": "repairPlanResult",
@@ -1908,7 +1908,7 @@
    "constraintSha256": "5bed517fa2288bb11dbed92a8118808da88f59075feb50fb39e1d37a0702b76f",
    "attribution": "component:4",
    "clause": "§2.1 成分 4",
-   "note": "metric 身分與語意"
+   "note": "The metric's identity and semantics"
   },
   {
    "kind": "repairPlanResult",
@@ -1917,7 +1917,7 @@
    "constraintSha256": "cadd429edd70a9497be88efbcd0b3cbfb085a6aed5930810b424c0229a715c73",
    "attribution": "component:4",
    "clause": "§2.1 成分 4",
-   "note": "metric 身分與語意"
+   "note": "The metric's identity and semantics"
   },
   {
    "kind": "repairPlanResult",
@@ -1926,7 +1926,7 @@
    "constraintSha256": "cadd429edd70a9497be88efbcd0b3cbfb085a6aed5930810b424c0229a715c73",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的身分讀出"
+   "note": "An identity read-out from the acceptance mapping"
   },
   {
    "kind": "repairPlanResult",
@@ -1935,7 +1935,7 @@
    "constraintSha256": "9fbd1b6198c379b271c17bad6b8898fdf44b4ffaf63ad172e721b0aedcaaf82f",
    "attribution": "component:1",
    "clause": "C-3",
-   "note": "被受理映射的身分讀出"
+   "note": "An identity read-out from the acceptance mapping"
   },
   {
    "kind": "repairPlanResult",
@@ -1944,7 +1944,7 @@
    "constraintSha256": "2af3c7c24190ae601b96c8088291dbcec1abf6ff7e2f94462aae4dffdc3f639a",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "現行實作上由 mode 決定；schema 允許逐操作不同，該自由度若被啟用，值本身即受理結局編碼"
+   "note": "In the current implementation this is decided by mode; the schema allows it to vary per operation, and if that freedom is ever exercised, the value itself becomes part of the acceptance-outcome encoding"
   },
   {
    "kind": "repairPlanResult",
@@ -1953,7 +1953,7 @@
    "constraintSha256": "40c2a03890330434919d428a700f97def1442e78ed413706ef289e3f16a56cd0",
    "attribution": "outside:d-prime",
    "clause": "§2.3 (d′)",
-   "note": "現行唯一成員；值出面、echo 關係入面"
+   "note": "Currently the only member; the value is in-surface, the echo relationship is out-of-surface"
   },
   {
    "kind": "repairPlanResult",
@@ -1962,7 +1962,7 @@
    "constraintSha256": "2702b8758b8d5edfad6103434f968a46cee827a5d5919df0bf311fabd5eec7da",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "repairPlanResult",
@@ -1971,7 +1971,7 @@
    "constraintSha256": "5e2d5be32cbce6e162a959de0fb291cfa3a2f160eef15dc90ddd968b0d8d49b5",
    "attribution": "outside:b",
    "clause": "C-11",
-   "note": "存在條件：驗證器有無碼可報"
+   "note": "Presence condition: whether the validator has a code to report"
   },
   {
    "kind": "repairPlanResult",
@@ -1980,7 +1980,7 @@
    "constraintSha256": "99aff7d07244ffef3026f0859a3db8a2abd408e08e47fb52846efecf74ce487b",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "驗證器詞彙身分，與 diagnostics[] 的 code 同性質"
+   "note": "The validator's vocabulary identity, of the same nature as diagnostics[]'s code"
   },
   {
    "kind": "repairPlanResult",
@@ -1989,7 +1989,7 @@
    "constraintSha256": "8b67b9020d1cef2d0d250ab2e9c151ba8da3a9a5ffe02b5914543470fa338edc",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "所用 profile 的事後回報；profile 由 request 決定，其受理效果屬成分 1，不因本項出面"
+   "note": "An after-the-fact report of the profile used; the profile is decided by the request, and its acceptance effect belongs to component 1 — this item does not surface it"
   },
   {
    "kind": "repairPlanResult",
@@ -1998,7 +1998,7 @@
    "constraintSha256": "8b67b9020d1cef2d0d250ab2e9c151ba8da3a9a5ffe02b5914543470fa338edc",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "所用 profile 的事後回報；profile 由 request 決定，其受理效果屬成分 1，不因本項出面"
+   "note": "An after-the-fact report of the profile used; the profile is decided by the request, and its acceptance effect belongs to component 1 — this item does not surface it"
   },
   {
    "kind": "repairPlanResult",
@@ -2007,7 +2007,7 @@
    "constraintSha256": "e98309b3b151a23006cb0d076bb97fcc75b0e4479b530563a2999b8d7a62e4e4",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "repairPlanResult",
@@ -2016,7 +2016,7 @@
    "constraintSha256": "ea60dc7ee967106e43f9254f789d6dd7a7794c7bf22d5fabb00a4367410255d7",
    "attribution": "outside:b",
    "clause": "§2.3 (b)",
-   "note": "逐字列名"
+   "note": "Field name quoted verbatim"
   },
   {
    "kind": "repairPlanResult",
@@ -2025,7 +2025,7 @@
    "constraintSha256": "b493d320d49dabca6a61395a3ec96ae1a61f232cf04a44278945b872e408d915",
    "attribution": "component:1",
    "clause": "裁決 §9（settled 列逐列複核；出處為工單 §3）",
-   "note": "三者皆 `const`；(kind, mode) 唯一決定被產出的 result kind，`wouldPublish` 是 `mode` 的函數。三者的任一改動皆為受理編碼的改動"
+   "note": "All three are `const`; (kind, mode) alone determines which result kind is produced, and `wouldPublish` is a function of `mode`. A change to any of the three is a change to the acceptance encoding"
   },
   {
    "kind": "successResponse",
@@ -2034,7 +2034,7 @@
    "constraintSha256": "43cbcf9a364916fdb641cabaa69f8a0fde34677f1d579a107ddb40e8301df2c8",
    "attribution": "component:1",
    "clause": "C-7",
-   "note": "受理路徑的邊界呈現；null 表示失敗早於 action 判定，此本身即結局資訊"
+   "note": "A boundary presentation of the acceptance path; null means the failure happened before the action was determined, and that fact is itself outcome information"
   },
   {
    "kind": "successResponse",
@@ -2043,7 +2043,7 @@
    "constraintSha256": "df712108cc7ea9d19cd13797e45e368a7a4b304a215bdfb3653fed64a9f8152d",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "successResponse",
@@ -2052,7 +2052,7 @@
    "constraintSha256": "a12bee318108b644df96b294eea5b43c88b3b53b4a46c4573b8d1affab530bdb",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "successResponse",
@@ -2061,7 +2061,7 @@
    "constraintSha256": "6139b51f9b13c362d3f568facf1b7395eb5648a38afb8d0789a4fa291be8106f",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "successResponse",
@@ -2070,7 +2070,7 @@
    "constraintSha256": "6efb9591613d00c89daa2d5ee3bcd2496eea32ebffc997ee59584af6eefa65f8",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "successResponse",
@@ -2079,7 +2079,7 @@
    "constraintSha256": "6efb9591613d00c89daa2d5ee3bcd2496eea32ebffc997ee59584af6eefa65f8",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "successResponse",
@@ -2088,7 +2088,7 @@
    "constraintSha256": "c197816189681751da68f4292f356debed4cc1f53d91453bebf012e3ccafbf9c",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "successResponse",
@@ -2097,7 +2097,7 @@
    "constraintSha256": "c32d0ebaf563661ab211b4bcd869489748f512d7bb6a2a1584af075ef2b6c14b",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "successResponse",
@@ -2106,7 +2106,7 @@
    "constraintSha256": "4bfca9f75c54f0e39a851875fa5fd4b2e330fb734bc2b9d06619ef90feb4970b",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "successResponse",
@@ -2115,7 +2115,7 @@
    "constraintSha256": "f4137774b49be0af06d8cb5baf3477dffcd0708e8ea7aeab592f8b0ed4b4f44a",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "successResponse",
@@ -2124,7 +2124,7 @@
    "constraintSha256": "4bfca9f75c54f0e39a851875fa5fd4b2e330fb734bc2b9d06619ef90feb4970b",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "successResponse",
@@ -2133,7 +2133,7 @@
    "constraintSha256": "31852f4f838a0ef8fe5732e38d75bc85b766f09ab695f9dfde0a18dd76e5db48",
    "attribution": "outside:a",
    "clause": "C-5",
-   "note": "診斷詞彙身分與其定位承載欄位是一體"
+   "note": "The diagnostic vocabulary's identity and the field that carries its location are one unit"
   },
   {
    "kind": "successResponse",
@@ -2142,7 +2142,7 @@
    "constraintSha256": "da68060c76e62fd243772bb45e4f6b993205d9cc19f7a9bc94d303a06d33239b",
    "attribution": "channel:PROTOCOL_VERSION",
    "clause": "C-13",
-   "note": "本欄位是該管道自身的版本戳（schema const 1）；其變更依定義即協定版本事件，准入不依賴 §2.4 的分離對機制"
+   "note": "This field is the channel's own version stamp (schema const 1); any change to it is by definition a protocol version event, and admission does not depend on §2.4's separated-pair mechanism"
   },
   {
    "kind": "successResponse",
@@ -2151,7 +2151,7 @@
    "constraintSha256": "40c2a03890330434919d428a700f97def1442e78ed413706ef289e3f16a56cd0",
    "attribution": "channel:provenance",
    "clause": "C-13",
-   "note": "§2.1 生效條文明文（「envelope 的 `provenance` 三雜湊…屬此」）。§2.4 未生效，本格無獨立准入依據（§4 `V11`）"
+   "note": "§2.1's clause text is in effect (\"the envelope's three `provenance` hashes ... belong here\"). §2.4 is not in effect, so this cell has no independent admission basis (§4 `V11`)"
   },
   {
    "kind": "successResponse",
@@ -2160,7 +2160,7 @@
    "constraintSha256": "40c2a03890330434919d428a700f97def1442e78ed413706ef289e3f16a56cd0",
    "attribution": "channel:provenance",
    "clause": "C-13",
-   "note": "§2.1 生效條文明文（「envelope 的 `provenance` 三雜湊…屬此」）。§2.4 未生效，本格無獨立准入依據（§4 `V11`）"
+   "note": "§2.1's clause text is in effect (\"the envelope's three `provenance` hashes ... belong here\"). §2.4 is not in effect, so this cell has no independent admission basis (§4 `V11`)"
   },
   {
    "kind": "successResponse",
@@ -2169,7 +2169,7 @@
    "constraintSha256": "40c2a03890330434919d428a700f97def1442e78ed413706ef289e3f16a56cd0",
    "attribution": "channel:provenance",
    "clause": "C-13",
-   "note": "§2.1 生效條文明文（「envelope 的 `provenance` 三雜湊…屬此」）。§2.4 未生效，本格無獨立准入依據（§4 `V11`）"
+   "note": "§2.1's clause text is in effect (\"the envelope's three `provenance` hashes ... belong here\"). §2.4 is not in effect, so this cell has no independent admission basis (§4 `V11`)"
   },
   {
    "kind": "successResponse",
@@ -2178,7 +2178,7 @@
    "constraintSha256": "0996eeea0a28df9755437b4d89cd906528dd094e2b09ad19bea05a075c44bc1f",
    "attribution": "outside:d-double-prime",
    "clause": "C-6",
-   "note": "呼叫端域 echo token"
+   "note": "An echo token from the caller's domain"
   },
   {
    "kind": "successResponse",
@@ -2187,7 +2187,7 @@
    "constraintSha256": "e20953d8a84d4d06d899428caac72b1db883ef2cef9c708ee25f89d1a6442654",
    "attribution": "component:1",
    "clause": "C-12",
-   "note": "出現哪個 result kind 即受理結局；四個入面 kind 另行枚舉，三個無版本 kind 依 §3.4 除外"
+   "note": "Which result kind appears is itself the acceptance outcome; the four in-surface kinds are enumerated separately, and the three version-less kinds are excluded per §3.4"
   },
   {
    "kind": "successResponse",
@@ -2196,7 +2196,7 @@
    "constraintSha256": "181da862bf443d1825b6f8fd911eb109faea83432b235b52b9dc9991c1187b0b",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "讀入來源的事後如實回報；受理判定用的是 expectedSourceSha256 比對，那屬成分 1，不因本項出面"
+   "note": "A faithful after-the-fact report of the source read in; acceptance is decided by the expectedSourceSha256 comparison, which belongs to component 1 — this item does not surface it"
   },
   {
    "kind": "successResponse",
@@ -2205,7 +2205,7 @@
    "constraintSha256": "d7e246d17332a536a37e841197a1b03c08d68a0ca5c2d399e83d2a6514970c3a",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "讀入來源的事後如實回報；受理判定用的是 expectedSourceSha256 比對，那屬成分 1，不因本項出面"
+   "note": "A faithful after-the-fact report of the source read in; acceptance is decided by the expectedSourceSha256 comparison, which belongs to component 1 — this item does not surface it"
   },
   {
    "kind": "successResponse",
@@ -2214,7 +2214,7 @@
    "constraintSha256": "968bd9d8bb7e233820a0b2c45268e69d7e143e52a83179000c1cdd216d41b6ab",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "讀入來源的事後如實回報；受理判定用的是 expectedSourceSha256 比對，那屬成分 1，不因本項出面"
+   "note": "A faithful after-the-fact report of the source read in; acceptance is decided by the expectedSourceSha256 comparison, which belongs to component 1 — this item does not surface it"
   },
   {
    "kind": "successResponse",
@@ -2223,7 +2223,7 @@
    "constraintSha256": "4ef4a088c34486fb011de7ee36a36411bd336d59fa2c40bcc96202ed853ca10e",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "讀入來源的事後如實回報；受理判定用的是 expectedSourceSha256 比對，那屬成分 1，不因本項出面"
+   "note": "A faithful after-the-fact report of the source read in; acceptance is decided by the expectedSourceSha256 comparison, which belongs to component 1 — this item does not surface it"
   },
   {
    "kind": "successResponse",
@@ -2232,7 +2232,7 @@
    "constraintSha256": "40c2a03890330434919d428a700f97def1442e78ed413706ef289e3f16a56cd0",
    "attribution": "outside:b",
    "clause": "C-4",
-   "note": "讀入來源的事後如實回報；受理判定用的是 expectedSourceSha256 比對，那屬成分 1，不因本項出面"
+   "note": "A faithful after-the-fact report of the source read in; acceptance is decided by the expectedSourceSha256 comparison, which belongs to component 1 — this item does not surface it"
   },
   {
    "kind": "successResponse",
@@ -2241,7 +2241,7 @@
    "constraintSha256": "0afca09c6d90c1259adf176f80d78778b4428e0496692d6f70b717f65b0be24f",
    "attribution": "component:1",
    "clause": "§2.3 (a)",
-   "note": "結局位元在面內——success 與 error 之分；§2.3 (c) 的非輸入決定結局選擇子所致翻面除外，見 .resourceOutcome.deadlineOrCancel 列（C-19／C-20）",
+   "note": "The outcome bit is in-surface — the success/error distinction — except for the flip caused by §2.3 (c)'s non-input-determined outcome selector; see the .resourceOutcome.deadlineOrCancel row (C-19/C-20)",
    "noteVerbatimOf": "C-20"
   },
   {
@@ -2251,7 +2251,7 @@
    "constraintSha256": "ad36bfba22ee9636f5951115f947afb63f60bc4d6cd4b3f010234bedd8381b3d",
    "attribution": "channel:toolIdentity",
    "clause": "C-13",
-   "note": "§2.1 生效條文明文（「`tool` 身分屬此」）。§2.4 未生效，本格無獨立准入依據（§4 `V11`）"
+   "note": "§2.1's clause text is in effect (\"the `tool` identity belongs here\"). §2.4 is not in effect, so this cell has no independent admission basis (§4 `V11`)"
   },
   {
    "kind": "successResponse",
@@ -2260,7 +2260,7 @@
    "constraintSha256": "c2e20fc2a4c1cba8fcc3222f3a5ced5387b556e2048c999a8307403e5141d53c",
    "attribution": "channel:toolIdentity",
    "clause": "C-13",
-   "note": "§2.1 生效條文明文（「`tool` 身分屬此」）。§2.4 未生效，本格無獨立准入依據（§4 `V11`）"
+   "note": "§2.1's clause text is in effect (\"the `tool` identity belongs here\"). §2.4 is not in effect, so this cell has no independent admission basis (§4 `V11`)"
   },
   {
    "kind": "successResponse",
@@ -2269,7 +2269,7 @@
    "constraintSha256": "36dddf390297e19d111c763ef7df44594dc5bb0e2e680d6e5030d1062d56494b",
    "attribution": "channel:toolIdentity",
    "clause": "C-13",
-   "note": "§2.1 生效條文明文（「`tool` 身分屬此」）。§2.4 未生效，本格無獨立准入依據（§4 `V11`）"
+   "note": "§2.1's clause text is in effect (\"the `tool` identity belongs here\"). §2.4 is not in effect, so this cell has no independent admission basis (§4 `V11`)"
   },
   {
    "kind": "successResponse",
@@ -2278,7 +2278,7 @@
    "constraintSha256": "36dddf390297e19d111c763ef7df44594dc5bb0e2e680d6e5030d1062d56494b",
    "attribution": "channel:toolIdentity",
    "clause": "C-13",
-   "note": "§2.1 生效條文明文（「`tool` 身分屬此」）。§2.4 未生效，本格無獨立准入依據（§4 `V11`）"
+   "note": "§2.1's clause text is in effect (\"the `tool` identity belongs here\"). §2.4 is not in effect, so this cell has no independent admission basis (§4 `V11`)"
   },
   {
    "kind": "schemaExternal",
@@ -2286,7 +2286,7 @@
    "variant": "*",
    "attribution": "component:1",
    "clause": "C-8",
-   "note": "§2.3 (a) 明文在面內；§2.3 (c) 選擇子所致的奇偶翻面除外，見 .resourceOutcome.deadlineOrCancel 列（C-19／C-20）",
+   "note": "§2.3 (a)'s text places this in-surface; excepting the parity flip caused by §2.3 (c)'s selector, see the .resourceOutcome.deadlineOrCancel row (C-19/C-20)",
    "noteVerbatimOf": "C-20"
   },
   {
@@ -2295,7 +2295,7 @@
    "variant": "*",
    "attribution": "outside:a",
    "clause": "C-8",
-   "note": "§2.3 (a) 明文出面，依 spec/07 §5.1 由碼導出"
+   "note": "§2.3 (a)'s text places this out-of-surface; derived from the code per spec/07 §5.1"
   },
   {
    "kind": "schemaExternal",
@@ -2303,7 +2303,7 @@
    "variant": "*",
    "attribution": "component:2",
    "clause": "C-8",
-   "note": "宣告重寫 part 的解壓後內容 bytes"
+   "note": "The decompressed content bytes of a part declared as rewritten"
   },
   {
    "kind": "schemaExternal",
@@ -2311,7 +2311,7 @@
    "variant": "*",
    "attribution": "component:2",
    "clause": "C-8",
-   "note": "G-1／SC-PRESERVATION 逐 byte 保留義務；成分 2 條文的合體句承載"
+   "note": "The G-1/SC-PRESERVATION byte-for-byte preservation obligation; carried by component 2's combined clause sentence"
   },
   {
    "kind": "schemaExternal",
@@ -2319,7 +2319,7 @@
    "variant": "*",
    "attribution": "outside:d",
    "clause": "C-8",
-   "note": "宣告重寫 entry 的壓縮方法／header 欄位、central directory 佈局、offset"
+   "note": "The compression method/header fields, central-directory layout, and offsets of an entry declared as rewritten"
   },
   {
    "kind": "schemaExternal",
@@ -2327,7 +2327,7 @@
    "variant": "*",
    "attribution": "component:1",
    "clause": "C-8",
-   "note": "決定性函數；依 §2.3 (c) 末句不得因 RESOURCE_* 前綴出面。§2.4 未生效、無准入測試可援，依 §2.5 末句與 §3.1.3 的缺省歸面內；§2.4 生效後得以 ADR 重歸共同管道"
+   "note": "A deterministic function; per §2.3 (c)'s final sentence it must not go out-of-surface merely because of a RESOURCE_* prefix. §2.4 is not in effect and no admission test is available to invoke, so per §2.5's final sentence and §3.1.3's default it stays in-surface; once §2.4 takes effect, an ADR may reclassify it into the shared channel"
   },
   {
    "kind": "schemaExternal",
@@ -2335,7 +2335,7 @@
    "variant": "*",
    "attribution": "channel:PROTOCOL_VERSION",
    "clause": "C-16",
-   "note": "spec/07 §2 的傳輸 invariant——單一 UTF-8 JSON object、結尾 newline、除 response 與該 newline 外 stdout 零 bytes——就是協定自身的傳輸形態，response schema 對 protocolVersion 釘 const 1；框的任何變更依定義即協定版本事件，准入不依賴 §2.4 的分離對機制",
+   "note": "The transport invariant in spec/07 §2 — a single UTF-8 JSON object, a trailing newline, and zero stdout bytes besides the response and that newline — is the protocol's own transport shape, and the response schema pins protocolVersion to const 1; any change to the frame is by definition a protocol version event, and admission does not depend on §2.4's separated-pair mechanism",
    "noteVerbatimOf": "C-16"
   },
   {
@@ -2344,7 +2344,7 @@
    "variant": "*",
    "attribution": "outside:d",
    "clause": "C-16",
-   "note": "依 §2.3 (d) 的 C-15 擴充段；框內 byte 實現，含兩個 envelope 與 raw-JSON fallback；跨 MAX_STDOUT_BYTES 線者不豁免，依 .resourceResponseLimit.stdoutCapBehaviour",
+   "note": "Per the C-15 extension clause of §2.3 (d); implemented in-frame as bytes, covering both envelopes and the raw-JSON fallback; crossing the MAX_STDOUT_BYTES line is not exempt, per .resourceResponseLimit.stdoutCapBehaviour",
    "noteVerbatimOf": "C-16"
   },
   {
@@ -2353,7 +2353,7 @@
    "variant": "*",
    "attribution": "channel:PROTOCOL_VERSION",
    "clause": "C-16",
-   "note": "結局位元已由 .status／.mode 列歸 component:1，本列承載的是**交易形態自身**——對位破壞是缺陷，交易形態的變更依定義即協定版本事件，准入不依賴 §2.4 的分離對機制",
+   "note": "The outcome bit is already attributed to component:1 by the .status/.mode rows; this row instead carries **the transaction shape itself** — breaking the alignment is a bug, and a change to the transaction shape is by definition a protocol version event, with admission not depending on §2.4's separated-pair mechanism",
    "noteVerbatimOf": "C-16"
   },
   {
@@ -2362,7 +2362,7 @@
    "variant": "*",
    "attribution": "outside:c",
    "clause": "C-19",
-   "note": "§2.3 (c) 的非輸入決定結局選擇子——完成與 RESOURCE_DEADLINE_EXCEEDED／RESOURCE_CANCELLED 中止之間的選擇，由 wall-clock／取消旗標決定，非輸入之函數。排除雙向（ADR-0031 §10.1 快轉完成、ADR-0030 §10.2 反向記缺陷——後者出面不改其為缺陷）：本選擇子所致的 .status／exit 奇偶翻面非版本事件；完成分支內一切面內契約不因本列鬆動。本列僅承載此二碼（依性質不依前綴，§2.3 (c) 末句）；第三個碼欲入本列須經裁決（ADR-0071 §2.0）",
+   "note": "§2.3 (c)'s non-input-determined outcome selector — the choice between completion and a RESOURCE_DEADLINE_EXCEEDED/RESOURCE_CANCELLED abort is decided by the wall clock/cancel flag, not as a function of the input. Excluded in both directions (ADR-0031 §10.1 fast-forwards completion, ADR-0030 §10.2 records the reverse as a bug — surfacing the latter does not stop it being a bug): the .status/exit parity flip this selector causes is not a version event, and no in-surface contract on the completion branch is loosened by this row. This row carries only these two codes (classified by nature, not by prefix, per §2.3 (c)'s final sentence); a third code wanting into this row requires a ruling (ADR-0071 §2.0)",
    "noteVerbatimOf": "C-19"
   }
  ]

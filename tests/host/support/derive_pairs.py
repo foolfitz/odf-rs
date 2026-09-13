@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""自輸入／輸出的 `styles.xml` **獨立**導出（old(T) → new(T)）對。
+"""Independently derive (old(T) -> new(T)) rename pairs from the input/output `styles.xml`.
 
-不讀工具的自報欄位——判準 4 的量具若取自受測物自己的回報，量到的是它的一致性，
-不是它的正確性。鍵為 §2.1 的宣告站點：(part, QName, style:family, 文件序)。
-用法：derive_pairs.py <in.odt> <out.odt>
+Does not read the tool's self-reported fields — if this instrument were taken
+from the thing under test's own report, it would measure the tool's
+self-consistency, not its correctness. The key is the declaration site:
+(part, QName, style:family, document order).
+Usage: derive_pairs.py <in.odt> <out.odt>
 """
 import json, sys, zipfile
 import xml.etree.ElementTree as ET
@@ -13,7 +15,7 @@ STYLE = "{urn:oasis:names:tc:opendocument:xmlns:style:1.0}"
 
 
 def declarations(odt: str):
-    """`office:styles` 直下的具名宣告，依文件序，鍵為 (QName, family, 序)。"""
+    """Named declarations directly under `office:styles`, in document order, keyed by (QName, family, order)."""
     with zipfile.ZipFile(odt) as z:
         root = ET.fromstring(z.read("styles.xml"))
     holder = root.find(OFFICE + "styles")

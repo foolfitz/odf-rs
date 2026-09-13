@@ -1,4 +1,4 @@
-"""本專案固定JSON Schema 2020-12子集的fail-closed validator。"""
+"""This project's fail-closed validator for a fixed subset of JSON Schema 2020-12."""
 
 from __future__ import annotations
 
@@ -9,18 +9,22 @@ from typing import Any
 
 @dataclass
 class SchemaViolation(ValueError):
-    """**例外類別不得用 `@dataclass(frozen=True)`。**
+    """**The exception class must not use `@dataclass(frozen=True)`.**
 
-    `frozen=True` 產生的 `__setattr__` 拒絕一切賦值，包含 `unittest` 在報告
-    失敗時做的 `value.__traceback__ = tb`——結果是**任何**觸發本例外的測試都以
-    `FrozenInstanceError: cannot assign to field '__traceback__'` 收場，
-    把「請求少了一個欄位」變成一段看不出成因的堆疊。
+    The `__setattr__` that `frozen=True` generates refuses every assignment,
+    including the `value.__traceback__ = tb` that `unittest` performs when
+    reporting a failure — so **any** test that triggers this exception ends
+    in `FrozenInstanceError: cannot assign to field '__traceback__'`, turning
+    "the request is missing a field" into a stack trace with no visible
+    cause.
 
-    直譯器自己在 raise 時是以 C 層設定 `__traceback__` 的，**會繞過**
-    `__setattr__`；故「`raise` 後檢查 `e.__traceback__` 不是 None」**驗不到
-    這個缺陷**——那條路徑本來就通。要驗必須真的讓 unittest 去報告一個失敗。
-    本 repo 為此付過兩次代價：第一次只改 `eq=False`（不影響 `__setattr__`），
-    並用上述那個測不到的檢查宣告修好了。
+    The interpreter itself sets `__traceback__` at the C layer when raising,
+    which **bypasses** `__setattr__`; so checking that `e.__traceback__` is
+    not None after a `raise` **does not catch this defect** — that path
+    already works. Catching it requires actually letting unittest report a
+    failure. This repo has paid for this twice: the first time, only
+    `eq=False` was changed (which does not affect `__setattr__`), and the fix
+    was declared done using that very check that cannot catch it.
     """
 
     path: str
@@ -31,14 +35,17 @@ class SchemaViolation(ValueError):
 
 
 class StrictSchema:
-    """只支援資產實際使用的keyword；遇到未知keyword直接拒絕。"""
+    """Supports only the keywords the fixed assets actually use; an unknown keyword is rejected outright."""
 
-    # `description` 是**註解**關鍵字，零驗證效果，與 `title` 同類。它在
-    # ADR-0069 `K-4` 落地時第一次被用到——該裁決宣稱「walker 的
-    # `KNOWN_KEYWORDS` 已含 `description`（本方查證）」，那句對 **Rust** walker
-    # 為真、對**本檔**為假：`verify-protocol` 因此在該編輯落地時變紅。
-    # 加入 `_ANNOTATIONS`（不是 `_SUPPORTED`）保住 fail-closed 姿態——
-    # 驗證關鍵字仍是白名單制，只有註解類放行。
+    # `description` is an **annotation** keyword with zero validation
+    # effect, in the same class as `title`. It was first used when a
+    # change landed that claimed the walker's `KNOWN_KEYWORDS` already
+    # included `description` (self-verified by the drafting side), which
+    # was true for the **Rust** walker but false for **this file**: the
+    # protocol verifier therefore turned red when that edit landed. Adding
+    # `_ANNOTATIONS` (not `_SUPPORTED`) preserves the fail-closed stance —
+    # validated keywords are still allow-listed, only the annotation class
+    # is let through.
     _ANNOTATIONS = {"$schema", "$id", "title", "description"}
     _SUPPORTED = {
         "$ref",
@@ -185,7 +192,7 @@ class StrictSchema:
 
 
 def audit_closed_objects(document: dict[str, Any]) -> tuple[int, list[str]]:
-    """回報object schema總數與未關閉路徑。"""
+    """Report the total count of object schemas and any that are not closed."""
 
     total = 0
     failures: list[str] = []

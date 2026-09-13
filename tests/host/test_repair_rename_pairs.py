@@ -1,43 +1,63 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""ADR-0084 §4：`repair` **commit** 回應之 `renamed` 的驗收 gate。
+"""Acceptance gate for the `renamed` field in `repair`'s **commit** response.
 
-判準 1（忠實）與判準 2（存在）共用同一批見證，故同檔。
+The faithfulness criterion and the existence criterion share the same
+batch of witnesses, so they live in the same file.
 
-**母體是 registry 的 (production 修復操作 × 其宣告的 styleFamily) 笛卡兒積**，
-自 `schemas/operations/registry.json` 解析——不是手抄的操作名清單，也不是每個操作
-一筆手抄樣本。registry 新增一個 family（或一個 production 操作）而見證表沒跟上，
-`test_見證表的鍵集等於registry宣告的笛卡兒積` 即紅：見證表不得比母體窄。
+**The population is the Cartesian product of (production repair
+operations x their declared styleFamily)**, parsed from
+`schemas/operations/registry.json` — not a hand-copied list of operation
+names, nor one hand-picked sample per operation. If the registry gains a
+family (or a production operation) and the witness table does not keep
+up, `test_the_witness_table_key_set_equals_the_registrys_declared_cartesian_product`
+turns red: the witness table must never be narrower than the population.
 
-**忠實的量具是 artifact，不是工具自報**：
-`experiments/EXP-P7-042-adr-0079-production-landing/probe/derive_pairs.py`
-自輸入與輸出的 `styles.xml` 獨立導出宣告序列，與 `odf-core` 零共用程式碼；
-其檔案雜湊在此釘住（封存實驗內的檔案，被改動即紅）。
+**The instrument for faithfulness is an artifact, not the tool's own
+report**: `derive_pairs.py` independently derives the declaration
+sequence from the input and output `styles.xml`, sharing no code with
+`odf-core`; its file hash is pinned here (a file inside a sealed
+experiment — any change to it turns this test red).
 
-**量具的前提是可查的，不是假定的**：`derive_pairs.py` 的 `order` 數的是
-`office:styles` 的**元素**子節點，`crates/odf-core/src/repair.rs` 的
-`declaration_site_key()` 數的是 xot 的**全部**子節點。兩者只在 `office:styles`
-內沒有字元資料時相等。`oracle_domain()` 逐份見證檢查這個前提並在不成立時
-**明確失敗**——量具在自己無定義的地方回報物件錯了，量到的是量具不是物件。
+**The instrument's precondition is checkable, not assumed**:
+`derive_pairs.py`'s `order` counts `office:styles`'s **element**
+children, while `declaration_site_key()` in
+`crates/odf-core/src/repair.rs` counts **every** child node in the
+underlying XML tree. The two agree only when `office:styles` contains no
+character data. `oracle_domain()` checks this precondition for each
+witness and **fails explicitly** when it does not hold — an instrument
+reporting the object wrong where it is itself undefined would be
+measuring the instrument, not the object.
 
-**為什麼承載者是 host 而不是工具**：`required` 這個關鍵字本身不會讓任何東西轉紅
-——工具端不自驗回應。真正轉紅的是參考 host（`odf_rs_lab/protocol.py` 對每個回應
-驗 `response.schema.json`，不合即 `HOST_RESPONSE_SCHEMA_INVALID`）。故本檔的每一次
-`invoke()` 成功返回，即回應通過 response schema 驗證這件事已行使。
+**Why the host is the enforcer, not the tool**: the `required` keyword by
+itself makes nothing turn red — the tool does not validate its own
+response. What actually turns red is the reference host
+(`odf_rs_lab/protocol.py` validates every response against
+`response.schema.json`, raising `HOST_RESPONSE_SCHEMA_INVALID` on a
+mismatch). So every successful return from `invoke()` in this file
+already exercises response-schema validation.
 
-見證的兩個規模要件，由 `test_見證序列具有排序辨別力與規模` 自身斷言（不靠註解）：
+The witness has two scale requirements, asserted by
+`test_the_witness_sequence_has_ordering_discriminating_power_and_scale`
+itself, not left to a comment:
 
-1. 改名見證的序列長度 ≥ `WITNESS_MIN_PAIRS`——序列愈短，愈多變換在它上面是恆等。
-2. 該序列**不是**任一欄位的升冪序，也不是任一欄位的降冪序；欄位集合自
-   `response.schema.json` 的 `renamed.items.required` 取，不是手抄的三個名字。
-   少了這一條，`sort_by(old_name)`／`sort_by(new_name)`／`sort_by(site)` 在見證上
-   都是恆等變換，序列恆等的判準對它們空真通過。
+1. The rename-witness sequence's length is >= `WITNESS_MIN_PAIRS` — the
+   shorter the sequence, the more transformations act as the identity on
+   it.
+2. That sequence is **neither** ascending **nor** descending on any
+   single field; the set of fields comes from `response.schema.json`'s
+   `renamed.items.required`, not three hand-copied names. Without this,
+   `sort_by(old_name)`/`sort_by(new_name)`/`sort_by(site)` would each act
+   as the identity on the witness, and a criterion checking "the sequence
+   is unchanged" would pass vacuously against every one of them.
 
-`rename_converted_named_styles` 與 `delete_unused_converted_named_styles` 動的是
-`styles.xml` 的具名宣告，而 `tools/build_repair_fixtures.py` 只替換 `content.xml`
-——`fixtures/p7/repair/` 因此沒有它們的 fixture。本檔沿用該產生器的**方法**
-（自鎖定 base 複製、只換受改 part、其餘 entry 與 ZIP metadata 以
-`copy.copy(ZipInfo)` 沿用）於**執行期**生成，不落 `fixtures/`
-——與 `test_reference_scan_domain.py` 同一慣例。
+`rename_converted_named_styles` and `delete_unused_converted_named_styles`
+act on named declarations in `styles.xml`, while the fixture generator
+tool only replaces `content.xml` — so `fixtures/p7/repair/` has no
+fixture for them. This file reuses that generator's **method** (copy from
+a pinned base, replace only the part under change, carry every other
+entry and its ZIP metadata over with `copy.copy(ZipInfo)`) to generate
+fixtures **at run time**, never checked into `fixtures/` — the same
+convention as `test_reference_scan_domain.py`.
 """
 import copy
 import hashlib
@@ -63,8 +83,9 @@ REGISTRY = json.loads((ROOT / "schemas/operations/registry.json").read_text())
 RESPONSE_SCHEMA = json.loads(
     (ROOT / "schemas/protocol/v1/response.schema.json").read_text()
 )
-# `renamed` 元素的欄位集合——**自 schema 取**。`additionalProperties: false`
-# 加上 required 三欄使這個集合封閉；手抄它就是把封閉的東西抄成鏡像。
+# The field set of a `renamed` element -- **taken from the schema**.
+# `additionalProperties: false` plus three required fields make this set
+# closed; hand-copying it would turn a closed set into a mirror.
 PAIR_KEYS = tuple(
     RESPONSE_SCHEMA["$defs"]["repairCommitOperationStatus"]["properties"]["renamed"][
         "items"
@@ -74,36 +95,53 @@ PAIR_KEYS = tuple(
 OFFICE = "{urn:oasis:names:tc:opendocument:xmlns:office:1.0}"
 STYLE = "{urn:oasis:names:tc:opendocument:xmlns:style:1.0}"
 
-# 判準 1 的量具。**封存實驗內的檔案，唯讀引用**：以雜湊釘住，量具一旦被改動
-# 本測試即紅——證據不可覆寫的紀律在這裡也是測試的前提。
+# The instrument for faithfulness. **A file inside a sealed experiment,
+# referenced read-only**: pinned by hash, so any change to the instrument
+# itself turns this test red -- the evidence-is-not-overwritten discipline
+# is also a precondition of this test.
 DERIVE_PAIRS = (
     ROOT
     / "tests/host/support/derive_pairs.py"
 )
-DERIVE_PAIRS_SHA256 = "67d786b5eabd4302392b1d9acfebca09889ae24ef91ead7b4faccbe51c80349e"
+DERIVE_PAIRS_SHA256 = "896864cf54f75a689c36a843085e33f2d7f08876056d3b42190dd41c49afafca"
 
-# 見證規模與組成。99 個被引用的轉換指紋具名樣式 ⇒ 99 個改名對，宣告索引 10–111
-# （未被引用的三個孤兒樣式佔 107–109）。
-# 三件事各自承重：
-#   * 99 > 64：`truncate(64)` 這一類無聲設上限的變換在見證上非恆等。
-#     **明記其界限**：`truncate(k)`（k ≥ 99）在本見證上仍是恆等變換，見 §4 殘餘。
-#   * 索引跨過 100：`site` 字串的字典序因此不等於文件序（`|100|` 排在 `|11|` 前），
-#     `sort_by(site)` 於是非恆等。索引若全為兩位數，字典序等於文件序，該變換空真通過。
-#   * **三種舊名形狀與兩支新名臂同時出現在同一份見證裡**。第三稿的見證只有
-#     `WW8Num*` 與 fallback 一臂，於是一個
-#     `.filter(|s| s.old_name.starts_with("WW8Num"))` 在序列化邊界上通過全部判準
-#     ——它對那份見證是恆等變換。分支的**成員資格**住在 `crates/odf-core/src/repair.rs`
-#     （見 `OLD_NAME_SHAPES`／`NEW_NAME_ARMS` 的 docstring），是鏡像，§4.7 登錄。
+# Witness scale and composition. 99 referenced converted-fingerprint named
+# styles ⇒ 99 rename pairs, declaration indices 10-111 (three unreferenced
+# orphan styles occupy 107-109).
+# Three separate facts each carry weight:
+#   * 99 > 64: a silent-upper-bound transformation such as `truncate(64)`
+#     is not the identity on this witness. **Its limit is recorded
+#     explicitly**: `truncate(k)` for k >= 99 would still be the identity
+#     on this particular witness -- a known residual.
+#   * The index crosses 100: the `site` string's lexicographic order
+#     therefore differs from document order (`|100|` sorts before `|11|`),
+#     so `sort_by(site)` is not the identity. If every index were two
+#     digits, lexicographic order would equal document order and that
+#     transformation would pass vacuously.
+#   * **Three old-name shapes and two new-name arms appear together in the
+#     same witness.** An earlier draft's witness had only `WW8Num*` and the
+#     fallback arm, so a filter such as
+#     `.filter(|s| s.old_name.starts_with("WW8Num"))` would pass every
+#     criterion at the serialization boundary -- it would be the identity
+#     on that witness. Which names belong to which branch is defined in
+#     `crates/odf-core/src/repair.rs` (see the `OLD_NAME_SHAPES`/
+#     `NEW_NAME_ARMS` docstrings below); the **correspondence** between
+#     that and the two populations in `repair.rs` is a mirror and is
+#     logged as a known residual.
 WITNESS_WW_UNDERSCORE = 48
 WITNESS_WW8NUM = 48
 WITNESS_UNREFERENCED = 3
 WITNESS_MIN_PAIRS = 65
 
-# 見證所建的舊名形狀與新名臂。**成員資格住在本檔**（見證是本檔生成的），故這兩張
-# 表對「見證是否覆蓋自己所建的形狀」封閉；它們與 `repair.rs` 兩個程式碼母體之間的
-# **對應**才是鏡像——那是量測，不是硬條件，§4.7 逐項登錄。
-#   舊名：`matches_converted_fingerprint()`（`crates/odf-core/src/repair.rs:491-495`）
-#   新名：`assign_renamed_names()`（同檔 `:2983-3013`）
+# The old-name shapes and new-name arms this witness constructs.
+# **Membership lives in this file** (this file generates the witness), so
+# these two tables are closed with respect to "does the witness cover the
+# shapes it constructs itself"; what is a mirror is the **correspondence**
+# between these tables and the two code populations in `repair.rs` -- that
+# is a measurement, not a hard condition, and is logged as a known
+# residual.
+#   Old names: `matches_converted_fingerprint()` (`crates/odf-core/src/repair.rs:491-495`)
+#   New names: `assign_renamed_names()` (same file, `:2983-3013`)
 OLD_NAME_SHAPES = {
     "WW_": lambda name: name.startswith("WW_"),
     "WW8Num": lambda name: name.startswith("WW8Num"),
@@ -120,24 +158,33 @@ REQUEST_SCHEMA = json.loads(
 
 
 def request_option_axes(options: dict | None = None) -> dict[str, list]:
-    """`repairCommitOptions` 的每一條 request 形狀軸，自 request schema 解析。
+    """Every request-shape axis of `repairCommitOptions`, parsed from the request schema.
 
-    **自 request schema 解析，不手抄。** 第三稿的見證把 `validationProfile` 寫死為
-    `strict-odf`，於是一個「非 `strict-odf` 就吐空序列」的引擎改動通過全部判準
-    （覆核者 `a` 之 `B-2`／`M7`）。
+    **Parsed from the request schema, not hand-copied.** An earlier
+    witness hardcoded `validationProfile` to `strict-odf`, so an engine
+    change that emitted an empty sequence for anything other than
+    `strict-odf` would have passed every criterion.
 
-    **軸的判準是「值空間有幾個可送的形狀」，不是「schema 用了哪個關鍵字」**：
+    **An axis is defined by "how many sendable shapes does the value space
+    have", not "which schema keyword is used"**:
 
-    * `enum` 欄位——每個成員一個形狀；非 `required` 者另含 `None`（缺席也是形狀）。
-    * **必填的 `const`**——只有一種形狀且恆被發出（`mode` 由 harness 補），不是軸。
-    * **非必填的 `const`**——「在場／缺席」**兩種**形狀，**是二值軸**。
+    * An `enum` field -- one shape per member; a non-required one also
+      includes `None` (absence is itself a shape).
+    * **A required `const`** -- exactly one shape, always emitted (`mode`
+      is filled in by the harness), so it is not an axis.
+    * **A non-required `const`** -- "present/absent" is **two** shapes, so
+      it **is** a two-valued axis.
 
-    最後一條是修正。原實作一律以 `continue` 略過 `const`，使非必填的 `const`
-    屬性靜默離開涵蓋母體：`ADR-0085` 確認輪之覆核者 `a` 以端到端變異證實，
-    加一個非必填 `const` 選項與一段「帶該選項即清空 `renamed`」的引擎改動之後，
-    十二條判準與三支閘門全綠而 artifact 實改 99 個宣告、回應報 0 個。
-    依裁決 `AU-4` 以一般維護落地——**該修正不為任何接受買到任何東西，
-    不重開任何輪，亦不得被表述為「關閉了該發現」**。
+    The last point is a fix. The original implementation always skipped
+    `const` with `continue`, silently dropping non-required `const`
+    properties out of the coverage population: an end-to-end mutation
+    confirmed that after adding a non-required `const` option, plus an
+    engine change that cleared `renamed` whenever that option was present,
+    every one of twelve criteria and three gates stayed green while the
+    artifact actually changed 99 declarations and the response reported 0.
+    The fix landed as routine maintenance — **it bought no credit toward
+    any acceptance, reopened no round, and must not be described as
+    "closing" that finding**.
     """
     if options is None:
         options = REQUEST_SCHEMA["$defs"]["repairCommitOptions"]
@@ -150,14 +197,14 @@ def request_option_axes(options: dict | None = None) -> dict[str, list]:
             axes[field] = [schema["const"], None]
             continue
         assert "enum" in schema, (
-            f"repairCommitOptions.{field} 既不是 enum 軸也不是 const 非軸——"
-            "request_option_axes() 的分類必須涵蓋 properties 的每一個成員"
+            f"repairCommitOptions.{field} is neither an enum axis nor a non-required const -- "
+            "request_option_axes()'s classification must cover every member of properties"
         )
         values = list(schema["enum"])
         if field not in required:
             values.append(None)
         axes[field] = values
-    assert axes, "request schema 的 repairCommitOptions 沒有任何枚舉軸——解析錯了"
+    assert axes, "the request schema's repairCommitOptions has no enum axis at all -- something parsed wrong"
     return axes
 
 
@@ -173,27 +220,32 @@ AUTO_CLOSE = "</office:automatic-styles>"
 
 
 def production_repair_operations() -> dict[str, int]:
-    """自 registry 解析 `production: true` 的修復操作——**不得手抄**。
+    """Parse the `production: true` repair operations from the registry -- **must not be hand-copied**.
 
-    版本寫死的話，下一次升版時測試不會轉紅：它會被 protocol 的版本閘擋成
-    `PROTOCOL_INVALID_REQUEST`，於是這裡改成在測舊版被拒，而它宣稱在測的
-    東西一根都沒跑到（ADR-0066 落地時 9 個 host 測試同時如此）。
+    A hardcoded version would not turn red on the next bump: it would
+    instead get blocked by the protocol's version gate as
+    `PROTOCOL_INVALID_REQUEST`, silently turning this into a test of "an
+    old version gets rejected" while none of what it claims to test would
+    actually run (this happened once, taking down 9 host tests at the
+    same time).
     """
     found: dict[str, int] = {}
     for entry in REGISTRY["repairOperations"]:
         if not entry.get("production"):
             continue
         name = entry["name"]
-        assert name not in found, f"{name} 有多個 production 版本"
+        assert name not in found, f"{name} has more than one production version"
         found[name] = entry["operationVersion"]
     return found
 
 
 def registry_domain() -> list[tuple[str, str | None]]:
-    """母體：(production 修復操作 × registry 宣告的 styleFamily)。
+    """The population: (production repair operations x the registry's declared styleFamily).
 
-    `styleFamily` 缺席者以 `None` 表示單一目標形狀。覆核者 `b` 的存活變異正是
-    落在這個軸上——只測 `paragraph` 時，同一操作的 `text` 實例無人看。
+    An absent `styleFamily` is represented by `None`, meaning a single
+    target shape. A surviving mutation was found precisely on this axis:
+    when only `paragraph` was tested, the same operation's `text` instance
+    went unwatched.
     """
     out: list[tuple[str, str | None]] = []
     for entry in REGISTRY["repairOperations"]:
@@ -211,8 +263,8 @@ DOMAIN = registry_domain()
 def load_derive_pairs():
     actual = hashlib.sha256(DERIVE_PAIRS.read_bytes()).hexdigest()
     assert actual == DERIVE_PAIRS_SHA256, (
-        f"derive_pairs.py 的雜湊變了（{actual}）——判準 1 的量具是封存實驗內的檔案，"
-        "不得被改動"
+        f"derive_pairs.py's hash changed ({actual}) -- the instrument for "
+        "faithfulness is a file inside a sealed experiment and must not be modified"
     )
     spec = importlib.util.spec_from_file_location("adr0084_derive_pairs", DERIVE_PAIRS)
     module = importlib.util.module_from_spec(spec)
@@ -221,12 +273,14 @@ def load_derive_pairs():
 
 
 def site_key(entry: dict) -> str:
-    """判準 1 指名的轉換層：`derive_pairs.py` 的輸出 → `site` 字串。
+    """The conversion layer under test: `derive_pairs.py`'s output -> a `site` string.
 
-    `site` 由 `crates/odf-core/src/repair.rs` 的 `declaration_site_key()` 產生，
-    形狀為 `part|{namespace}local|family|index`；`derive_pairs.py` 的 `qname`
-    已是 `{namespace}local`（`ElementTree` 的 tag 形式），`order` 是同一個
-    `office:styles` 直下**元素**子節點的文件序。兩側的 `family` 缺席時皆為空字串。
+    `site` is produced by `declaration_site_key()` in
+    `crates/odf-core/src/repair.rs`, shaped as
+    `part|{namespace}local|family|index`; `derive_pairs.py`'s `qname` is
+    already `{namespace}local` (`ElementTree`'s tag form), and `order` is
+    the document order of the same `office:styles`'s **element** children.
+    On both sides, an absent `family` is an empty string.
     """
     return "styles.xml|{qname}|{family}|{order}".format(
         qname=entry["qname"], family=entry["family"] or "", order=entry["order"]
@@ -234,11 +288,14 @@ def site_key(entry: dict) -> str:
 
 
 def styles_holder_has_character_data(path: pathlib.Path) -> bool:
-    """`office:styles` 內是否有字元資料——量具前提的可查形式。
+    """Whether `office:styles` contains character data -- the checkable form of the instrument's precondition.
 
-    有的話，`derive_pairs.py` 的元素序與引擎的全子節點序不再相等，兩者不可比。
-    **明記其盲點**：`ElementTree` 預設丟棄註解與處理指令，故那兩種節點造成的
-    位移本函式看不見（§4 殘餘登錄）。
+    If it does, `derive_pairs.py`'s element order and the engine's
+    full-child-node order are no longer equal, and the two cannot be
+    compared. **Its blind spot is recorded explicitly**: `ElementTree`
+    discards comments and processing instructions by default, so any
+    offset those two node kinds would cause is invisible to this
+    function -- a known residual.
     """
     with zipfile.ZipFile(path) as archive:
         root = ET.fromstring(archive.read("styles.xml"))
@@ -259,11 +316,13 @@ def _repack(source: zipfile.ZipFile, dest: pathlib.Path, replaced: dict) -> None
 
 
 def converted_declarations() -> tuple[list[tuple[str, str | None]], list[str]]:
-    """見證的宣告表：(名稱, display-name 或 None)，與其中被引用者。
+    """The witness's declaration table: (name, display-name or None), and which of them are referenced.
 
-    三種舊名形狀與兩支新名臂同時出現：帶 `style:display-name` 且該顯示名可淨化為
-    合法生成名者走**可讀**臂，其餘走 `ConvertedStyle<n>` **fallback** 臂。
-    `List_20_Paragraph` 是精確比對的一支，故只能有一個。
+    Three old-name shapes and two new-name arms appear together: a
+    declaration with a `style:display-name` that sanitizes to a legal
+    generated name takes the **readable** arm, everything else takes the
+    `ConvertedStyle<n>` **fallback** arm. `List_20_Paragraph` is an
+    exact-match branch, so there can only be one.
     """
     declared: list[tuple[str, str | None]] = []
     referenced: list[str] = []
@@ -283,10 +342,12 @@ def converted_declarations() -> tuple[list[tuple[str, str | None]], list[str]]:
 
 
 def build_converted_fixture(dest: pathlib.Path) -> None:
-    """執行期生成帶轉換指紋具名樣式的 ODT——方法同 `tools/build_repair_fixtures.py`。
+    """Generate at run time an ODT with converted-fingerprint named styles -- the same method as the fixture generator tool.
 
-    被 content.xml 引用者 ⇒ 改名的目標；未被引用的 `WW8NumOrphan*` ⇒ 刪除的目標
-    （`delete_unused_converted_named_styles` 那一格用同一份見證）。
+    Names referenced by content.xml ⇒ rename targets; unreferenced
+    `WW8NumOrphan*` names ⇒ deletion targets (the
+    `delete_unused_converted_named_styles` case reuses this same
+    witness).
     """
     declared, referenced = converted_declarations()
     declarations = "".join(
@@ -326,11 +387,14 @@ def build_converted_fixture(dest: pathlib.Path) -> None:
 
 
 def build_text_converge_fixture(dest: pathlib.Path) -> None:
-    """`text` family 的重複自動樣式群——`tools/build_repair_fixtures.py` 沒有的形狀。
+    """A duplicate automatic-style group in the `text` family -- a shape the fixture generator tool has no case for.
 
-    三個 byte 相同的 `text` family 自動樣式，各有使用者 ⇒ canonical 之外的兩個
-    的引用可收斂。registry 宣告 `converge_duplicate_automatic_styles` 支援
-    `text`，母體有這一格，見證表就必須有對應的一份。
+    Three byte-identical `text`-family automatic styles, each with a user
+    ⇒ the two references not pointing at the canonical one can be
+    converged. The registry declares that
+    `converge_duplicate_automatic_styles` supports `text`, so the
+    population has this cell, and the witness table must have a matching
+    entry.
     """
     styles = "".join(
         f'<style:style style:name="{name}" style:family="text">'
@@ -361,25 +425,29 @@ def copy_fixture(name: str):
     return build
 
 
-# 逐 (操作, styleFamily) 的見證。**鍵集合必須等於 registry 宣告的笛卡兒積**，
-# 由 `test_見證表的鍵集等於registry宣告的笛卡兒積` 強制。
+# The witness for each (operation, styleFamily) cell. **The key set must
+# equal the registry's declared Cartesian product**, enforced by
+# `test_the_witness_table_key_set_equals_the_registrys_declared_cartesian_product`.
 WITNESSES: dict[tuple[str, str | None], object] = {
     ("delete_unused_automatic_styles", "paragraph"): copy_fixture("P7-REPAIR-ORPHANS.odt"),
     ("delete_unused_automatic_styles", "text"): copy_fixture("P7-REPAIR-TEXT-ORPHANS.odt"),
-    # ADR-0098 §2.1：registry v9 宣告 (delete, table-cell)；見證取 §2.6 第 1 列之 fixture。
+    # The registry declares (delete, table-cell); this witness reuses that operation's own fixture.
     ("delete_unused_automatic_styles", "table-cell"): copy_fixture("P7-ADR0098-CELL-ROW01-ORPHAN.odt"),
     ("converge_duplicate_automatic_styles", "paragraph"): copy_fixture("P7-REPAIR-CONVERGE.odt"),
     ("converge_duplicate_automatic_styles", "text"): build_text_converge_fixture,
-    # ADR-0097 §2.1：registry v12 宣告 (converge, table-cell)；見證取 §2.6 第 1 列之 fixture。
+    # The registry declares (converge, table-cell); this witness reuses that operation's own fixture.
     ("converge_duplicate_automatic_styles", "table-cell"): copy_fixture("P7-ADR0097-CELL-CONVERGE.odt"),
     ("delete_unused_converted_named_styles", None): build_converted_fixture,
     ("rename_converted_named_styles", None): build_converted_fixture,
 }
 
 
-# 實際發出的執行清單。每一格 registry 見證跑一次（request 選項自軸的笛卡兒積
-# **機械輪派**，不是手挑），**再加上**改名那一格跑遍整個軸積——因為改名是唯一
-# 回應內容非空的一格，只在空回應上覆蓋各軸等於空真覆蓋。
+# The actual list of runs issued. Each registry-witness cell runs once
+# (the request options are **mechanically round-robined** from the axis's
+# Cartesian product, not hand-picked), **plus** the rename cell runs
+# across the entire axis product -- because rename is the only cell whose
+# response content is ever non-empty, and covering each axis only on
+# empty responses would be vacuous coverage.
 def planned_runs() -> list[tuple]:
     runs: list[tuple] = []
     for index, (name, family) in enumerate(DOMAIN):
@@ -396,7 +464,7 @@ RUNS = planned_runs()
 
 
 class Cycle:
-    """一次 plan→commit 的全部產物，供各根測試共用（見證只跑一次）。"""
+    """All the artifacts of one plan-then-commit run, shared by every test method (each witness runs only once)."""
 
     def __init__(self, name, family, options, source, output, plan, commit):
         self.name = name
@@ -424,7 +492,7 @@ class RepairRenamePairsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            raise unittest.SkipTest("先建置 odf-tool binary")
+            raise unittest.SkipTest("build the odf-tool binary first")
         cls.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-rename-pairs-")
         workspace = pathlib.Path(cls.temporary.name).resolve()
         (workspace / "output").mkdir()
@@ -444,7 +512,7 @@ class RepairRenamePairsTests(unittest.TestCase):
         target = {"documentFamily": "text", "scope": "document"}
         if family is not None:
             target["styleFamily"] = family
-        # 軸值為 None 者＝該欄位缺席，也是 schema 承認的一個 request 形狀。
+        # An axis value of None means the field is absent, which is itself a request shape the schema recognizes.
         emitted = {field: value for field, value in options.items() if value is not None}
         value = {
             "protocolVersion": 1,
@@ -469,16 +537,19 @@ class RepairRenamePairsTests(unittest.TestCase):
 
     @classmethod
     def _run_cycle(cls, host, workspace, run) -> Cycle:
-        """一次 plan→commit。
+        """One plan-then-commit run.
 
-        `invoke()` 本身即回應通過 `response.schema.json` 驗證：不合會以
-        `HOST_RESPONSE_SCHEMA_INVALID` 拋出，測試不必自己再驗一次。
+        `invoke()` itself already validates the response against
+        `response.schema.json`: a mismatch raises
+        `HOST_RESPONSE_SCHEMA_INVALID`, so tests do not need to validate
+        it again themselves.
         """
         name, family, option_items = run
         case = (name, family)
         options = dict(option_items)
         assert case in WITNESSES, (
-            f"registry 宣告了 {case} 而見證表沒有這一格——見證表不得比母體窄"
+            f"the registry declares {case} but the witness table has no entry for it -- "
+            "the witness table must never be narrower than the population"
         )
         slug = "-".join([name, family or "none"]
                         + [str(value) for _, value in sorted(options.items())])
@@ -499,37 +570,47 @@ class RepairRenamePairsTests(unittest.TestCase):
         assert commit.exit_code == 0, commit.response
         return Cycle(name, family, options, source, output, plan.response, commit.response)
 
-    # ---- 量具的定義域 -------------------------------------------------
+    # ---- Where the instrument is defined -------------------------------------------------
 
     def introduced_names(self, cycle: Cycle) -> set[str]:
-        """輸出的 `office:styles` 有、輸入沒有的具名樣式名。
+        """Named styles present in the output's `office:styles` but absent from the input's.
 
-        **無前提的量具**：不需要宣告數或站點鍵在改寫前後對齊，故在
-        `oracle_domain()` 無定義的那一格上仍然可用。改名是引入新名的唯一途徑
-        （新名取自 `occupied` 之外），所以這個集合恰是該次執行的 `newName` 集合。
+        **An instrument with no precondition**: it does not need the
+        declaration count or site keys to line up before and after the
+        rewrite, so it stays usable on cells where `oracle_domain()` is
+        undefined. Renaming is the only way to introduce a new name (new
+        names are drawn from outside the occupied set), so this set is
+        exactly that run's `newName` set.
         """
         before = {entry["name"] for entry in self.derive_pairs.declarations(str(cycle.source))}
         after = {entry["name"] for entry in self.derive_pairs.declarations(str(cycle.output))}
         return after - before
 
     def oracle_domain(self, cycle: Cycle) -> list[dict] | None:
-        """回傳獨立導出的序列；量具在該見證上無定義時回傳 `None`。
+        """Return the independently derived sequence; return `None` where the instrument is undefined on this witness.
 
-        兩種無定義分開處置，理由不同：
+        The two kinds of "undefined" are handled separately, for
+        different reasons:
 
-        * **`office:styles` 內有字元資料** ⇒ 兩側的索引定義不再相等。這是見證
-          自身的性質，本檔的見證都在我們的掌握內，故**硬性失敗**——量具不得
-          在自己無定義的地方報告物件錯了。
-        * **宣告數或站點鍵在改寫前後改變** ⇒ `derive_pairs.py` 的逐位比對前提
-          不成立（`delete_unused_converted_named_styles` 會刪掉宣告）。這是操作
-          的性質，如實記為無定義並回 `None`；非真空性由別的見證承擔。
+        * **`office:styles` contains character data** ⇒ the two sides'
+          index definitions are no longer equal. This is a property of
+          the witness itself, and every witness in this file is under our
+          control, so it is a **hard failure** — an instrument must not
+          report the object wrong where it is itself undefined.
+        * **The declaration count or site keys change across the
+          rewrite** ⇒ `derive_pairs.py`'s position-by-position comparison
+          precondition does not hold (`delete_unused_converted_named_styles`
+          deletes declarations). This is a property of the operation, so
+          it is honestly recorded as undefined and returns `None`;
+          non-vacuousness is carried by other witnesses.
         """
         for path in (cycle.source, cycle.output):
             self.assertFalse(
                 styles_holder_has_character_data(path),
-                f"{path.name} 的 office:styles 內有字元資料：`derive_pairs.py` 的"
-                "元素序與 `declaration_site_key()` 的全子節點序不再相等，"
-                "量具在此無定義——這是見證的缺陷，不是回應的缺陷",
+                f"{path.name}'s office:styles contains character data: "
+                "derive_pairs.py's element order and declaration_site_key()'s "
+                "full-child-node order are no longer equal, so the instrument "
+                "is undefined here -- this is a defect in the witness, not in the response",
             )
         before = self.derive_pairs.declarations(str(cycle.source))
         after = self.derive_pairs.declarations(str(cycle.output))
@@ -543,35 +624,40 @@ class RepairRenamePairsTests(unittest.TestCase):
                 out.append({"site": site_key(a), "oldName": a["name"], "newName": b["name"]})
         return out
 
-    # ---- 判準 -------------------------------------------------------
+    # ---- Criteria -------------------------------------------------------
 
-    def test_見證表的鍵集等於registry宣告的笛卡兒積(self) -> None:
-        """母體是 registry，不是手抄表；見證表不得比母體窄。"""
+    def test_the_witness_table_key_set_equals_the_registrys_declared_cartesian_product(self) -> None:
+        """The population is the registry, not a hand-copied table; the witness table must never be narrower than the population."""
         self.assertEqual(
             sorted(WITNESSES, key=lambda item: (item[0], item[1] or "")),
             DOMAIN,
-            "registry 宣告的 (production 修復操作 × styleFamily) 變了："
-            "請為新的一格登錄一份見證輸入——判準的非真空性靠這張表，"
-            "而它的鍵集由 registry 強制，不由起草方選",
+            "the registry's declared (production repair operations x styleFamily) "
+            "changed: register a witness input for the new cell -- this criterion's "
+            "non-vacuousness rests on this table, and its key set is dictated by "
+            "the registry, not chosen by whoever drafts this file",
         )
-        self.assertTrue(DOMAIN, "母體不得為空")
+        self.assertTrue(DOMAIN, "the population must not be empty")
 
-    def test_每一個見證的commit回應都帶renamed(self) -> None:
-        """`required`（commit 變體）＋host 的 response schema 驗證。
+    def test_every_witnesss_commit_response_carries_renamed(self) -> None:
+        """`required` (the commit variant) plus the host's response-schema validation.
 
-        母體形式二（registry 的笛卡兒積），逐格各有一份見證實際發出 commit。
+        Population form two (the registry's Cartesian product): each
+        cell has one witness that actually issues a commit.
         """
         for run in RUNS:
             with self.subTest(operation=run[0], styleFamily=run[1], options=run[2]):
                 operation = self.cycles[run].operation
                 self.assertEqual(operation["status"], "applied")
-                self.assertIn("renamed", operation, "required 欄位必須存在")
+                self.assertIn("renamed", operation, "the required field must be present")
 
-    def test_renamed的新名集合等於artifact引入的名(self) -> None:
-        """判準 1 合取項 1：**無前提**，對每一格見證成立。
+    def test_renameds_newname_set_equals_the_names_the_artifact_introduced(self) -> None:
+        """The first conjunct of the faithfulness criterion: **no precondition**, holds for every witness cell.
 
-        非改名操作的空序列因此是**量到的**，不是本檔手寫的斷言——手寫就要有一份
-        誰是改名操作的清單，而那份清單的成員可以在不編輯它的情況下改變。
+        The empty sequence for non-rename operations is therefore
+        **measured**, not a hand-written assertion in this file -- a
+        hand-written one would need a list of which operations rename,
+        and the members of that list could change without anyone editing
+        it.
         """
         for run in RUNS:
             with self.subTest(operation=run[0], styleFamily=run[1], options=run[2]):
@@ -579,14 +665,16 @@ class RepairRenamePairsTests(unittest.TestCase):
                 self.assertEqual(
                     {pair["newName"] for pair in cycle.reported},
                     self.introduced_names(cycle),
-                    "回應所報的 newName 集合須等於輸出 artifact 相對於輸入所引入的"
-                    "具名樣式名集合——多報即無中生有，少報即漏報",
+                    "the newName set reported in the response must equal the set of "
+                    "named styles the output artifact introduces relative to the "
+                    "input -- reporting more invents styles, reporting fewer omits them",
                 )
 
-    def test_renamed序列在量具有定義處等於獨立導出者(self) -> None:
-        """判準 1 合取項 2：忠實於 artifact，逐項、依序。
+    def test_the_renamed_sequence_equals_the_independently_derived_one_wherever_the_instrument_is_defined(self) -> None:
+        """The second conjunct of the faithfulness criterion: faithful to the artifact, item by item, in order.
 
-        量化域是**全部**見證，不是手挑的改名操作。
+        The quantified domain is **every** witness, not a hand-picked
+        rename operation.
         """
         defined = 0
         non_empty = 0
@@ -598,63 +686,70 @@ class RepairRenamePairsTests(unittest.TestCase):
                     continue
                 defined += 1
                 non_empty += 1 if derived else 0
-                # **序列**恆等：順序敏感、重數敏感。改成 set() 比較即放行重排與重複。
+                # Sequence equality: order-sensitive and multiplicity-sensitive.
+                # Comparing as a set() would let reordering and duplication through.
                 self.assertEqual(
                     cycle.reported,
                     derived,
-                    "回應所報序列須逐項等於自輸入與輸出 artifact 獨立導出者",
+                    "the sequence reported in the response must equal, item by item, "
+                    "the one independently derived from the input and output artifacts",
                 )
-        self.assertGreaterEqual(defined, 2, "量具有定義的見證少於兩份，判準近乎空真")
-        self.assertGreaterEqual(non_empty, 1, "沒有任何見證產生非空序列，判準空真")
+        self.assertGreaterEqual(defined, 2, "fewer than two witnesses have the instrument defined; the criterion is nearly vacuous")
+        self.assertGreaterEqual(non_empty, 1, "no witness produced a non-empty sequence; the criterion is vacuous")
 
-    def test_見證序列具有排序辨別力與規模(self) -> None:
-        """非真空性條件：見證序列必須能區分照引擎序與排過序。
+    def test_the_witness_sequence_has_ordering_discriminating_power_and_scale(self) -> None:
+        """Non-vacuousness condition: the witness sequence must be able to distinguish engine order from a sorted order.
 
-        欄位集合自 `response.schema.json` 取（`additionalProperties: false`
-        使其封閉），逐欄位斷言升冪與降冪都不等於引擎序。缺這一條，
-        `sort_by(<任一欄位>)` 在見證上是恆等變換，判準對它空真通過。
+        The field set comes from `response.schema.json`
+        (`additionalProperties: false` makes it closed), and each field
+        is asserted to differ from engine order both ascending and
+        descending. Without this, `sort_by(<any field>)` would be the
+        identity on the witness, and the criterion would pass vacuously
+        against it.
         """
         witnesses = [cycle for cycle in self.cycles.values() if len(cycle.reported) >= 2]
-        self.assertTrue(witnesses, "沒有任何見證的序列長度 ≥ 2")
+        self.assertTrue(witnesses, "no witness has a sequence of length >= 2")
         largest = max(witnesses, key=lambda cycle: len(cycle.reported))
         reported = largest.reported
         self.assertGreaterEqual(
             len(reported),
             WITNESS_MIN_PAIRS,
-            f"最大見證只有 {len(reported)} 對——序列愈短，愈多變換在它上面是恆等；"
-            f"本 gate 要求至少 {WITNESS_MIN_PAIRS} 對",
+            f"the largest witness has only {len(reported)} pairs -- the shorter "
+            f"the sequence, the more transformations act as the identity on it; "
+            f"this gate requires at least {WITNESS_MIN_PAIRS} pairs",
         )
         for pair in reported:
             self.assertEqual(
                 tuple(sorted(pair)),
                 tuple(sorted(PAIR_KEYS)),
-                "元素欄位集合須等於 schema 宣告者",
+                "the element's field set must equal the one declared by the schema",
             )
         for key in PAIR_KEYS:
             with self.subTest(field=key):
                 self.assertNotEqual(
                     reported,
                     sorted(reported, key=lambda pair: pair[key]),
-                    f"見證序列恰好是 {key} 的升冪序 ⇒ sort_by({key}) 在它上面是恆等變換",
+                    f"the witness sequence is exactly ascending order by {key} ⇒ sort_by({key}) would be the identity on it",
                 )
                 self.assertNotEqual(
                     reported,
                     sorted(reported, key=lambda pair: pair[key], reverse=True),
-                    f"見證序列恰好是 {key} 的降冪序 ⇒ 反向排序在它上面是恆等變換",
+                    f"the witness sequence is exactly descending order by {key} ⇒ reverse sorting would be the identity on it",
                 )
 
-    def test_site鍵是derive_pairs輸出的純函數(self) -> None:
-        """判準 1 指名的轉換層，單獨釘住——此前無任何測試碰它。"""
+    def test_the_site_key_is_a_pure_function_of_derive_pairs_output(self) -> None:
+        """The conversion layer under test, pinned on its own -- no test had exercised it before."""
         cycle = max(self.cycles.values(), key=lambda item: len(item.reported))
         self.assertFalse(
             styles_holder_has_character_data(cycle.source),
-            "見證的 office:styles 內有字元資料 ⇒ 轉換層的兩側索引定義不同，"
-            "本斷言在此無定義（同 `oracle_domain()`）",
+            "the witness's office:styles contains character data ⇒ the "
+            "conversion layer's two sides define different indices, so "
+            "this assertion is undefined here (same as oracle_domain())",
         )
         reported = cycle.reported
         before = self.derive_pairs.declarations(str(cycle.source))
         by_name = {entry["name"]: entry for entry in before}
-        self.assertTrue(reported, "本案例必須有改名對，否則以下逐項斷言為空真")
+        self.assertTrue(reported, "this case must have rename pairs, or the assertions below are vacuous")
         for pair in reported:
             source = by_name[pair["oldName"]]
             self.assertEqual(
@@ -662,19 +757,22 @@ class RepairRenamePairsTests(unittest.TestCase):
                 "styles.xml|{}|{}|{}".format(
                     source["qname"], source["family"] or "", source["order"]
                 ),
-                "site 的三個成分須逐一對得上 derive_pairs 的 qname／family／order",
+                "site's three components must each match derive_pairs's qname/family/order",
             )
             self.assertEqual(pair["site"], site_key(source))
 
-    def test_request選項的每一個枚舉值都在非空回應上被行使(self) -> None:
-        """判準 2 的第三軸：見證的**整個 request 形狀**，不只輸入文件。
+    def test_every_enum_value_of_the_request_options_is_exercised_on_a_nonempty_response(self) -> None:
+        """The third axis of the existence criterion: the witness's **entire request shape**, not just the input document.
 
-        兩層斷言，第二層才是有牙的那層：
+        Two layers of assertion, and the second is the one with teeth:
 
-        1. 每一條軸（自 request schema 解析）的每一個值至少被發出過一次；
-        2. **且至少有一次是在 `renamed` 非空的回應上**——只在恆為空序列的格上
-           覆蓋各軸等於空真覆蓋，一個「非 `strict-odf` 就吐空序列」的引擎改動
-           會整批通過（覆核者 `a` 之 `M7`）。
+        1. Every value of every axis (parsed from the request schema) is
+           emitted at least once;
+        2. **and at least one of those times is on a response where
+           `renamed` is non-empty** -- covering each axis only on cells
+           whose sequence is always empty is vacuous coverage, and an
+           engine change that emitted an empty sequence for anything
+           other than `strict-odf` would pass the whole batch.
         """
         issued: dict[str, set] = {field: set() for field in REQUEST_AXES}
         non_empty: dict[str, set] = {field: set() for field in REQUEST_AXES}
@@ -688,72 +786,91 @@ class RepairRenamePairsTests(unittest.TestCase):
             with self.subTest(axis=field):
                 self.assertEqual(
                     issued[field], set(values),
-                    f"request schema 的 {field} 軸有未被行使的值——"
-                    "軸值自 schema 解析，新增一個值而見證沒跟上即在此轉紅",
+                    f"the request schema's {field} axis has a value that was never "
+                    "exercised -- axis values are parsed from the schema, so adding "
+                    "one without updating the witnesses turns this red",
                 )
                 self.assertEqual(
                     non_empty[field], set(values),
-                    f"{field} 軸有某些值只在空序列的回應上被行使過——"
-                    "那是空真覆蓋，抓不到把該欄位在特定選項下清空的改動",
+                    f"the {field} axis has a value that was only ever exercised on "
+                    "an empty-sequence response -- that is vacuous coverage, and "
+                    "would not catch a change that clears the field under a "
+                    "particular option",
                 )
 
-    def test_見證覆蓋自己所建的每一種舊名形狀與新名臂(self) -> None:
-        """判準 1 的非真空性：見證必須同時含三種舊名形狀與兩支新名臂。
+    def test_the_witness_covers_every_old_name_shape_and_new_name_arm_it_constructs(self) -> None:
+        """Non-vacuousness for the faithfulness criterion: the witness must contain all three old-name shapes and both new-name arms at once.
 
-        缺這一條，一個
-        `.filter(|s| s.old_name.starts_with("WW8Num"))` 在序列化邊界上是恆等變換
-        （覆核者 `b` 之發現 1），全部判準綠燈而兩支既有引擎分支被無聲丟掉。
+        Without this, a filter such as
+        `.filter(|s| s.old_name.starts_with("WW8Num"))` would be the
+        identity at the serialization boundary, and every criterion would
+        stay green while two existing engine branches were silently
+        dropped.
 
-        **本斷言的封閉性**：形狀與臂的定義住在本檔，見證也由本檔生成，故成員
-        只能經編輯本檔而增減。它與 `repair.rs` 兩個程式碼母體之間的**對應**
-        是鏡像，§4.7 以量測登錄，不在此斷言。
+        **The closedness of this assertion**: the shapes and arms are
+        defined in this file, and the witness is also generated by this
+        file, so membership can only change by editing this file. What is
+        a mirror is the **correspondence** between these tables and the
+        two code populations in `repair.rs`, which is logged as a known
+        residual and is not what this assertion checks.
         """
         reported = [pair for cycle in self.cycles.values() for pair in cycle.reported]
-        self.assertTrue(reported, "沒有任何非空回應，本斷言將空真")
+        self.assertTrue(reported, "there is no non-empty response at all, so this assertion would be vacuous")
         for label, predicate in OLD_NAME_SHAPES.items():
             with self.subTest(oldNameShape=label):
                 self.assertTrue(
                     any(predicate(pair["oldName"]) for pair in reported),
-                    f"見證沒有任何 {label} 形狀的舊名——該分支在判準下不可見",
+                    f"the witness has no old name of shape {label} -- that branch is invisible to this criterion",
                 )
         for label, predicate in NEW_NAME_ARMS.items():
             with self.subTest(newNameArm=label):
                 self.assertTrue(
                     any(predicate(pair["newName"]) for pair in reported),
-                    f"見證沒有走到 {label} 這支新名臂——該臂在判準下不可見",
+                    f"the witness never exercises the {label} new-name arm -- that arm is invisible to this criterion",
                 )
 
-    def test_plan回應不帶renamed(self) -> None:
-        """§2.3：commit-only。plan 側 schema 逐 byte 不動，故多帶即不合 schema。"""
+    def test_the_plan_response_does_not_carry_renamed(self) -> None:
+        """Commit-only. The plan-side schema is unchanged, byte for byte, so carrying it there would violate the schema."""
         for run in RUNS:
             with self.subTest(operation=run[0], styleFamily=run[1], options=run[2]):
                 self.assertNotIn(
                     "renamed",
                     self.cycles[run].plan["result"]["operations"][0],
-                    "plan 側不攜帶——`applied = normalized.clone()` 使 plan 同載必然"
-                    "沿用 plan 那一次執行的預測值，該次執行在雙載下無唯一指涉",
+                    "the plan side must not carry it -- `applied = "
+                    "normalized.clone()` means a plan reused as a commit "
+                    "payload necessarily carries the predicted value from "
+                    "the plan run, and that run has no unique referent "
+                    "under the dual payload",
                 )
 
 
-# ---- T-0088-5：回應的 `renamed` 是後置條件驗過的那個值 --------------------------
+# ---- The `renamed` in the response must be the value the postcondition actually checked --------------------------
 #
-# ADR-0088 覆核報告 `a` 第 5 項（`reviews/reports/2026-09-02-review-reports/adr-0088-a.md`）
-# 於引擎後置條件**之後**、`Ok(ExecutionSuccess {` 之前插入
-# `retain(|item| item["oldName"] != "WW_ISOLATING")`（M1）：工作區 508/0、host 196 OK，
-# 隔離 fixture 的 commit 仍 `success` 而 `renamed` 99→98——後置條件驗的是 `applied`，
-# 之後 `applied` 移入可變的 `result` 再發出，兩者之間的改寫在條件之外。
+# A review round once found that inserting
+# `retain(|item| item["oldName"] != "WW_ISOLATING")` **after** the
+# engine's postcondition check but before constructing the success
+# result left the workspace and host suites fully green, yet on an
+# isolated fixture the commit still reported `success` while `renamed`
+# silently dropped from 99 to 98 -- the postcondition checks the applied
+# value, but that value is then moved into a separate, mutable result
+# before being emitted, and a rewrite between the two escapes the check.
 #
-# 本節的見證把 ADR-0084 見證的 `WW_A1` 換成 `WW_ISOLATING`——這個名字**不在** ADR-0084
-# 的任何見證裡（`test_隔離名不在ADR0084的見證裡` 釘住），故 M1 的述詞在本見證上非恆等。
-# 量具與判準 1 同一支：`derive_pairs.py` 自輸入與輸出 artifact 獨立導出改名序列；
-# 引擎丟掉的那一對在 artifact 裡仍被改了名，差一對即紅。名字沿用封存探針
-# `probes/2026-09-01k-adr-0085-acceptance-instruments/plan1_postcondition_probe.py`。
+# This section's witness swaps `WW_A1` from the main witness above for
+# `WW_ISOLATING` -- a name that appears in **none** of that witness's
+# declarations (pinned by
+# `test_the_isolating_name_is_not_in_the_main_witness`), so the
+# mutation's predicate is not the identity on this witness. The
+# instrument is the same one used for faithfulness above:
+# `derive_pairs.py` independently derives the rename sequence from the
+# input and output artifacts; the pair the engine would drop is still
+# renamed in the artifact, so a difference of even one pair turns this
+# red.
 ISOLATING_OLD_NAME = "WW_ISOLATING"
 ISOLATING_REPLACED = "WW_A1"
 
 
 def build_isolating_fixture(dest: pathlib.Path) -> None:
-    """`build_converted_fixture` 之上，把 `WW_A1` 的宣告與引用都換成 `WW_ISOLATING`。"""
+    """On top of `build_converted_fixture`, swap both the declaration and reference of `WW_A1` for `WW_ISOLATING`."""
     build_converted_fixture(dest)
     replacement = dest.with_suffix(".replacement.odt")
     needle = f'"{ISOLATING_REPLACED}"'
@@ -761,7 +878,7 @@ def build_isolating_fixture(dest: pathlib.Path) -> None:
         styles = source.read("styles.xml").decode()
         content = source.read("content.xml").decode()
         assert styles.count(needle) == 1 and content.count(needle) == 1, (
-            f"{needle} 在 styles.xml／content.xml 各須恰好出現一次，替換才是隔離的"
+            f"{needle} must appear exactly once in each of styles.xml and content.xml for the replacement to be isolated"
         )
         _repack(source, replacement, {
             "styles.xml": styles.replace(needle, f'"{ISOLATING_OLD_NAME}"', 1),
@@ -771,11 +888,14 @@ def build_isolating_fixture(dest: pathlib.Path) -> None:
 
 
 class IsolatingRenamePairsTests(unittest.TestCase):
-    """`T-0088-5`：commit 回應的 `renamed` 逐項等於自 artifact 獨立導出者——於隔離見證上。
+    """The commit response's `renamed` equals, item by item, the artifact's independently derived sequence -- on the isolating witness.
 
-    與 `RepairRenamePairsTests` **分開**：那批測試的統計（軸覆蓋、形狀覆蓋、規模）都
-    建在 registry 強制鍵集的 `WITNESSES`／`RUNS` 上，本見證不進那個母體。量具則共用
-    同一份定義（`oracle_domain`／`introduced_names` 直接取自該類，不另抄一份）。
+    **Separate** from `RepairRenamePairsTests`: that class's statistics
+    (axis coverage, shape coverage, scale) are all built on `WITNESSES`/
+    `RUNS`, which are keyed to the registry's mandatory key set, and this
+    witness does not enter that population. The instrument is shared,
+    though (`oracle_domain`/`introduced_names` are taken directly from
+    that class rather than copied again).
     """
 
     oracle_domain = RepairRenamePairsTests.oracle_domain
@@ -784,7 +904,7 @@ class IsolatingRenamePairsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            raise unittest.SkipTest("先建置 odf-tool binary")
+            raise unittest.SkipTest("build the odf-tool binary first")
         cls.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-rename-isolating-")
         workspace = pathlib.Path(cls.temporary.name).resolve()
         (workspace / "output").mkdir()
@@ -812,38 +932,40 @@ class IsolatingRenamePairsTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def cycle(self) -> Cycle:
-        """plan 與 commit 都必須成功——引擎後置條件擋下的改寫（`TOOL_INTERNAL_FAILURE`）
-        在此轉紅，而不是在 `setUpClass` 裡變成 error。"""
+        """plan and commit must both succeed -- a rewrite blocked by the
+        engine's postcondition (`TOOL_INTERNAL_FAILURE`) should turn this
+        test red, not become an error inside `setUpClass`."""
         self.assertEqual(self.plan.exit_code, 0, self.plan.response)
         self.assertEqual(self.commit.exit_code, 0, self.commit.response)
         return Cycle("rename_converted_named_styles", None, {}, self.source, self.output,
                      self.plan.response, self.commit.response)
 
-    def test_隔離名不在ADR0084的見證裡(self) -> None:
-        """本節存在的前提：M1 的述詞在 ADR-0084 的見證上是恆等變換。釘住它。"""
+    def test_the_isolating_name_is_not_in_the_main_witness(self) -> None:
+        """The precondition for this section to exist: the mutation's predicate must not be the identity on the main witness. Pin it."""
         declared, _ = converted_declarations()
         names = {name for name, _ in declared}
         self.assertNotIn(ISOLATING_OLD_NAME, names)
         self.assertIn(ISOLATING_REPLACED, names)
 
-    def test_回應的renamed逐項等於自artifact獨立導出者(self) -> None:
-        """`T-0088-5` 的紅案：M1 於本見證上使回應 98 對而 artifact 改了 99 對。"""
+    def test_the_responses_renamed_equals_the_independently_derived_sequence_item_by_item(self) -> None:
+        """The red case this section exists to catch: a rewrite between the postcondition check and the response would leave the response with 98 pairs while the artifact actually changed 99."""
         cycle = self.cycle()
         derived = self.oracle_domain(cycle)
-        self.assertIsNotNone(derived, "改名不增減宣告，量具在此必須有定義")
+        self.assertIsNotNone(derived, "renaming neither adds nor removes declarations, so the instrument must be defined here")
         self.assertGreaterEqual(
             len(derived), WITNESS_MIN_PAIRS,
-            "隔離見證的規模不得低於 ADR-0084 見證的門檻",
+            "the isolating witness's scale must not fall below the main witness's threshold",
         )
         self.assertIn(
             ISOLATING_OLD_NAME, {pair["oldName"] for pair in derived},
-            "artifact 必須真的改了 WW_ISOLATING，否則 M1 的述詞在此仍是恆等變換",
+            "the artifact must genuinely have renamed WW_ISOLATING, or the mutation's predicate is still the identity here",
         )
-        # **序列**恆等：順序敏感、重數敏感（同 ADR-0084 判準 1）。
+        # Sequence equality: order-sensitive and multiplicity-sensitive (same as the main faithfulness criterion).
         self.assertEqual(
             cycle.reported, derived,
-            "回應所報序列須逐項等於自輸入與輸出 artifact 獨立導出者——"
-            "後置條件之後對 `renamed` 的任何改寫在此轉紅",
+            "the sequence reported in the response must equal, item by item, the "
+            "one independently derived from the input and output artifacts -- any "
+            "rewrite of `renamed` after the postcondition check turns this red",
         )
         self.assertEqual(
             {pair["newName"] for pair in cycle.reported},
@@ -852,23 +974,27 @@ class IsolatingRenamePairsTests(unittest.TestCase):
 
 
 class RequestOptionAxisClassificationTests(unittest.TestCase):
-    """`request_option_axes()` 的分類，逐形狀量測——**不需要 host binary**。
+    """Measures `request_option_axes()`'s classification, shape by shape -- **needs no host binary**.
 
-    見證一律**合成**：欄位名取 `probe*`，於 request schema 內零出現，
-    故任何通過都不可能是碰巧命中真實欄位（見證若取自真實 schema，
-    白名單會長到任何真實三元組上，量到的就不是分類規則）。
+    Witnesses are always **synthetic**: field names use a `probe*`
+    prefix that appears nowhere in the request schema, so a pass can
+    never be a coincidental hit on a real field (if a witness were taken
+    from the real schema, an allow-list could grow to fit any real
+    triple, and what would be measured is no longer the classification
+    rule).
     """
 
     @staticmethod
     def _options(properties: dict, required: tuple[str, ...] = ()) -> dict:
         return {"properties": properties, "required": list(required)}
 
-    def test_非必填的const是二值軸(self) -> None:
-        """本輪 `A` 的紅案：修正前此處為紅，該屬性靜默不在 `axes` 內。
+    def test_a_nonrequired_const_is_a_two_valued_axis(self) -> None:
+        """The red case this round exists to catch: before the fix, this was red because that property silently had no entry in `axes`.
 
-        非必填的 `const` 其 request 形狀值空間是「在場／缺席」兩點，
-        與 `enum` 分支已建模的缺席值同款；略過它等於把兩個可送形狀
-        自涵蓋母體移除而不留痕跡。
+        A non-required `const`'s request-shape value space is the two
+        points "present/absent", the same shape as the absent value an
+        `enum` branch already models; skipping it removes two sendable
+        shapes from the coverage population without leaving a trace.
         """
         axes = request_option_axes(self._options({
             "probeAudit": {"const": "suppress"},
@@ -876,23 +1002,23 @@ class RequestOptionAxisClassificationTests(unittest.TestCase):
         }, required=("probeProfile",)))
         self.assertIn(
             "probeAudit", axes,
-            "非必填的 const 屬性靜默離開了涵蓋母體——覆核者 `a` 之 `A-1` 的形狀",
+            "a non-required const property silently dropped out of the coverage population",
         )
         self.assertEqual(
             axes["probeAudit"], ["suppress", None],
-            "非必填 const 的兩個可送形狀（在場／缺席）必須都成為軸值",
+            "both of a non-required const's sendable shapes (present/absent) must become axis values",
         )
 
-    def test_必填的const不是軸(self) -> None:
-        """對照組：必填 `const` 只有一種形狀且恆被發出，收為軸即製造假覆蓋義務。"""
+    def test_a_required_const_is_not_an_axis(self) -> None:
+        """Control case: a required `const` has exactly one shape and is always emitted, so treating it as an axis would create a false coverage obligation."""
         axes = request_option_axes(self._options({
             "probeMode": {"const": "commit"},
             "probeProfile": {"enum": ["x"]},
         }, required=("probeMode", "probeProfile")))
         self.assertNotIn("probeMode", axes)
 
-    def test_不可分類者仍大聲失敗(self) -> None:
-        """全函式性不因本次修正而放寬：`$ref`／`allOf` 仍須是斷言失敗，不是靜默略過。"""
+    def test_an_unclassifiable_shape_still_fails_loudly(self) -> None:
+        """Totality is not loosened by this fix: `$ref`/`allOf` must still be an assertion failure, not a silent skip."""
         for shape in ({"$ref": "#/$defs/probeAxis"}, {"allOf": [{"enum": ["l", "r"]}]}):
             with self.subTest(shape=next(iter(shape))):
                 with self.assertRaises(AssertionError):

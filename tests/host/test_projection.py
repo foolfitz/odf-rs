@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""ADR-0023 §3：`project` 的 host 測試。
+"""Host tests for `project`.
 
-重點是第 3 項 gate——**生產者→消費者端到端**：投影產生的位址與樣式名必須
-可直接餵給 `set_style_properties` 並成功 commit，竄改任一者則被 precondition
-擋下。這是本 ADR 存在的理由（ADR-0020 §2.1 要求「模型只能從投影選取」，
-在投影 graduation 前 production 面無從履行）。
+The focus is the third gate — **producer to consumer, end to end**: the
+addresses and style names a projection produces must be usable directly as
+input to `set_style_properties` and commit successfully, while tampering
+with either one gets blocked by a precondition. This is the whole reason the
+projection exists: the model must only ever pick from the projection, which
+the production surface had no way to guarantee before the projection
+graduated.
 """
 import hashlib
 import io
@@ -29,7 +32,7 @@ NS_STYLE = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
 NS_TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 NS_FO = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
 
-# request schema 的 paragraphPath 與 stylePropertyKey（ADR-0023 §2.3.2 重用之）
+# Reuses the request schema's paragraphPath and stylePropertyKey patterns.
 ADDRESS_PATTERN = re.compile(r"^[0-9]{1,4}(/[0-9]{1,4}){0,15}$")
 PROPERTY_KEY_PATTERN = re.compile(
     r"^style:[a-z-]+-properties/[a-z][a-z0-9]*:[a-zA-Z][a-zA-Z0-9-]*$"
@@ -50,7 +53,7 @@ def sha256(path: pathlib.Path) -> str:
 class ProjectionProtocolTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
-            self.fail("先建置 odf-tool binary")
+            self.fail("build the odf-tool binary first")
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-projection-host-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         (self.workspace / "output").mkdir()
@@ -86,36 +89,39 @@ class ProjectionProtocolTests(unittest.TestCase):
         self.assertEqual(result.response["action"], "project")
         return result.response
 
-    def test_投影對相同輸入為決定性(self) -> None:
+    def test_projection_is_deterministic_for_the_same_input(self) -> None:
         for fixture in FIXTURES:
             with self.subTest(fixture=fixture):
                 first = self.project(fixture, "projection-a")
                 second = self.project(fixture, "projection-b")
                 self.assertEqual(first["result"], second["result"])
-                # source 指紋一致代表位址繫結的那份 bytes 未變（ADR-0023 §2.4）
+                # Matching source fingerprints mean the bytes the addresses
+                # are bound to are unchanged.
                 self.assertEqual(first["source"]["sha256"], second["source"]["sha256"])
 
-    def test_投影形狀符合契約且不寫入任何檔案(self) -> None:
+    def test_projection_shape_matches_the_contract_and_writes_no_files(self) -> None:
         before = sorted(path.name for path in self.workspace.iterdir())
         response = self.project("P7-ODT-CONVERTED-LIKE.odt")
         result = response["result"]
         self.assertEqual(result["kind"], "project")
         self.assertEqual(result["documentFamily"], "text")
-        # ADR-0025：nodeCount 為文件總數，本窗格數量由 window 表達。
+        # nodeCount is the document's total; this window's count is
+        # reported by window.
         self.assertEqual(result["window"]["offset"], 0)
         self.assertEqual(result["window"]["returnedNodeCount"], len(result["nodes"]))
-        self.assertIsNone(result["window"]["nextOffset"], "小文件應單一窗格取完")
+        self.assertIsNone(result["window"]["nextOffset"], "a small document should be fully returned in a single window")
         self.assertEqual(result["stats"]["nodeCount"], len(result["nodes"]))
         self.assertGreater(result["stats"]["projectionBytes"], 0)
-        # 唯讀：workspace 只多了被 stage 的來源檔，沒有輸出或殘留
+        # Read-only: the workspace only gained the staged source file, with
+        # no output or leftovers.
         after = sorted(path.name for path in self.workspace.iterdir())
         self.assertEqual(after, sorted(before + ["P7-ODT-CONVERTED-LIKE.odt"]))
         self.assertEqual(
-            [name for name in after if name.startswith(".")], [], "不得留下 staging 殘留"
+            [name for name in after if name.startswith(".")], [], "must not leave any staging leftovers"
         )
 
-    def test_位址與樣式名與屬性key皆為消費端可接受的形態(self) -> None:
-        """ADR-0023 §2.3.2 的型別保證，於 host 側再確認一次。"""
+    def test_addresses_style_names_and_property_keys_are_all_consumer_acceptable_shapes(self) -> None:
+        """Re-confirms the type guarantee on the host side."""
         for fixture in FIXTURES:
             with self.subTest(fixture=fixture):
                 result = self.project(fixture)["result"]
@@ -126,7 +132,7 @@ class ProjectionProtocolTests(unittest.TestCase):
                     keys = [item["propertyKey"] for item in node["computedProperties"]]
                     for key in keys:
                         self.assertRegex(key, PROPERTY_KEY_PATTERN)
-                    self.assertEqual(keys, sorted(keys), "屬性須依 key 字典序")
+                    self.assertEqual(keys, sorted(keys), "properties must be in lexicographic order by key")
                     if node["kind"] in ("frame", "table"):
                         self.assertIsNone(node["styleName"])
                         self.assertEqual(node["computedProperties"], [])
@@ -135,7 +141,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         for node in result["nodes"]:
             if node["kind"] == "paragraph" and node["styleName"] is not None:
                 return node
-        self.fail("投影未含帶樣式的段落節點")
+        self.fail("the projection has no paragraph node with a style")
 
     def set_style_request(
         self,
@@ -179,8 +185,8 @@ class ProjectionProtocolTests(unittest.TestCase):
             request["expectedPlanSha256"] = plan_sha256
         return request
 
-    def test_投影產生的位址可直接餵給樣式操作並成功commit(self) -> None:
-        """ADR-0023 §3 gate 3：生產者→消費者端到端。"""
+    def test_an_address_the_projection_produces_can_be_fed_directly_to_a_style_operation_and_committed(self) -> None:
+        """Producer to consumer, end to end."""
         fixture = "P7-ODT-STYLE-CHAIN.odt"
         source_sha256 = self.stage(P7_CORPUS / fixture)
         projection = self.host.invoke(
@@ -208,7 +214,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         self.assertEqual(commit.exit_code, 0, commit.response)
         self.assertEqual(commit.response["result"]["kind"], "apply")
 
-        # 目標節點確實取得意圖變更，且來源未被改動。
+        # The target node actually receives the intended change, and the source is untouched.
         output = self.workspace / "output/result.odt"
         with zipfile.ZipFile(output) as archive:
             content = ET.parse(io.BytesIO(archive.read("content.xml"))).getroot()
@@ -221,7 +227,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         self.assertIn("center", applied)
         self.assertEqual(sha256(self.workspace / fixture), source_sha256)
 
-    def test_竄改投影取得的樣式名會被precondition擋下(self) -> None:
+    def test_tampering_with_the_projected_style_name_is_blocked_by_a_precondition(self) -> None:
         fixture = "P7-ODT-STYLE-CHAIN.odt"
         source_sha256 = self.stage(P7_CORPUS / fixture)
         projection = self.host.invoke(
@@ -237,7 +243,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         self.assertNotEqual(tampered.exit_code, 0, tampered.response)
         self.assertFalse((self.workspace / "output/result.odt").exists())
 
-    def test_竄改投影取得的位址會被拒絕(self) -> None:
+    def test_tampering_with_the_projected_address_is_rejected(self) -> None:
         fixture = "P7-ODT-STYLE-CHAIN.odt"
         source_sha256 = self.stage(P7_CORPUS / fixture)
         projection = self.host.invoke(
@@ -253,7 +259,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         self.assertNotEqual(tampered.exit_code, 0, tampered.response)
         self.assertFalse((self.workspace / "output/result.odt").exists())
 
-    def test_非text_family文件被fail_closed拒絕(self) -> None:
+    def test_non_text_family_documents_are_rejected_fail_closed(self) -> None:
         for fixture in ("P5-ODS-MIN.ods", "P5-ODP-MIN.odp"):
             with self.subTest(fixture=fixture):
                 source_sha256 = self.stage(P5_CORPUS / fixture)
@@ -264,7 +270,7 @@ class ProjectionProtocolTests(unittest.TestCase):
                 self.assertEqual(result.response["status"], "error")
 
     def collect_windows(self, fixture: str, source_sha256: str) -> list[dict]:
-        """ADR-0025：迴圈取窗格直到 nextOffset 為 null。"""
+        """Loop over windows until nextOffset is null."""
         nodes: list[dict] = []
         offset = 0
         seen_offsets = []
@@ -282,12 +288,12 @@ class ProjectionProtocolTests(unittest.TestCase):
             if window["nextOffset"] is None:
                 self.assertEqual(len(nodes), projection["stats"]["nodeCount"])
                 return nodes
-            self.assertGreater(window["nextOffset"], offset, "nextOffset 必須前進")
+            self.assertGreater(window["nextOffset"], offset, "nextOffset must advance")
             offset = window["nextOffset"]
-            self.assertLess(len(seen_offsets), 200, "窗格未收斂")
+            self.assertLess(len(seen_offsets), 200, "windows did not converge")
 
-    def test_跨窗格串接等於單次完整投影(self) -> None:
-        """ADR-0025 §3 H3 的 host 側複驗（本 corpus 皆單窗格可取完）。"""
+    def test_concatenating_windows_equals_a_single_full_projection(self) -> None:
+        """Host-side re-verification (this corpus is fully returned in a single window)."""
         for fixture in FIXTURES:
             with self.subTest(fixture=fixture):
                 source_sha256 = self.stage(P7_CORPUS / fixture)
@@ -300,7 +306,7 @@ class ProjectionProtocolTests(unittest.TestCase):
                     single.response["result"]["nodes"],
                 )
 
-    def test_offset超過總節點數回傳空窗格(self) -> None:
+    def test_an_offset_past_the_total_node_count_returns_an_empty_window(self) -> None:
         fixture = "P7-ODT-STYLE-CHAIN.odt"
         source_sha256 = self.stage(P7_CORPUS / fixture)
         result = self.host.invoke(
@@ -311,10 +317,10 @@ class ProjectionProtocolTests(unittest.TestCase):
         self.assertEqual(projection["nodes"], [])
         self.assertEqual(projection["window"]["returnedNodeCount"], 0)
         self.assertIsNone(projection["window"]["nextOffset"])
-        # 總數仍如實回報，呼叫方不會誤以為文件是空的。
+        # The total is still reported faithfully, so the caller cannot mistake the document for empty.
         self.assertGreater(projection["stats"]["nodeCount"], 0)
 
-    def test_來源指紋不符即拒絕(self) -> None:
+    def test_a_mismatched_source_fingerprint_is_rejected(self) -> None:
         fixture = "P7-ODT-AUTOMATIC.odt"
         self.stage(P7_CORPUS / fixture)
         result = self.host.invoke(self.project_request(fixture, "0" * 64, "projection-sha"))
@@ -360,29 +366,38 @@ class ProjectionProtocolTests(unittest.TestCase):
             "options": {"validationProfile": "strict-odf", "mode": "plan"},
         }
 
-    # ADR-0091 §2.2 第 2 點／§4.8：表列位址不被樣式操作受理，經 protocol 邊界。
+    # Table-row addresses are not accepted by style operations, checked
+    # across the protocol boundary.
     #
-    # 投影自 ADR-0091 起產出 `table-row`／`table-column` 位址，而樣式操作的落點
-    # 述詞仍是「必須是 `text:p` 或 `text:h`」。八個結局（兩個操作 × 四個位址）：
-    # `SYN-ROW-TARGET.odt` 的 `office:text` 第 0 個元素子節點是
-    # `text:sequence-decls`，故表格在 `1`、表列在 `1/1`、其後段落在 `2`、
-    # 清單在 `3`、標題在 `4`。
+    # The projection produces `table-row`/`table-column` addresses, while a
+    # style operation's landing-point predicate still requires `text:p` or
+    # `text:h`. Eight outcomes (two operations x four addresses): in
+    # `SYN-ROW-TARGET.odt`, `office:text`'s child at index 0 is
+    # `text:sequence-decls`, so the table lands at `1`, the table row at
+    # `1/1`, the paragraph after it at `2`, the list at `3`, and the heading
+    # at `4`.
     #
-    # **斷言逐字釘在 `error.code` 上，不是 `status`**（§4.8 兩席各自實測）：
-    # 移除圍欄之後落點仍是 `table:table-row`，其後的 `expectedStyleName` 前置條件
-    # 立刻不符，`status` 仍是 `error`，只是碼變成
-    # `OPERATION_STYLE_PRECONDITION_MISMATCH`。若照 `status` 斷言，日後刪掉圍欄時
-    # 本測試照樣綠。
+    # **The assertion is pinned verbatim to `error.code`, not to `status`**
+    # (independently confirmed by two reviewers): once the fence is
+    # removed, the landing point is still `table:table-row`, so the
+    # `expectedStyleName` precondition immediately fails to match, `status`
+    # is still `error`, only the code changes to
+    # `OPERATION_STYLE_PRECONDITION_MISMATCH`. Asserting on `status` alone
+    # would leave this test green even after the fence is removed.
     #
-    # **四個位址而不是兩個**（`T-0091-1`）：`text:list` 使「只特判
-    # `table:table-row`」的落地轉紅；兩個綠側位址使「該操作對本文件一律失敗」的
-    # 落地轉紅，`text:h` 另使「只認 `text:p`」的落地轉紅。
+    # **Four addresses, not two**: `text:list` is what turns a landing that
+    # only special-cases `table:table-row` red; the two accepted-side
+    # addresses turn a landing that fails this operation for the whole
+    # document red, and `text:h` separately turns a landing that only
+    # recognizes `text:p` red.
     #
-    # **本說明刻意是註解而不是 docstring**：`unittest -v` 會把 docstring 的首行
-    # 印在測試名的**下一行**，而 ADR-0091 §4.11 的量具 `test_presence.py` 要求
-    # 該名以同一行的 ` ... ok` 結束（其 `greenInVerbose`）。帶 docstring 即讓
-    # 判準 11 讀不到綠側——落地時實測過。
-    def test_表列位址不被樣式操作接受(self) -> None:
+    # **This explanation is deliberately a comment, not a docstring**:
+    # `unittest -v` prints a docstring's first line on the line **after**
+    # the test name, and the instrument checking this test's output
+    # requires the name to end with ` ... ok` on the same line. Adding a
+    # docstring makes that check unable to read the green side -- this was
+    # verified in practice when it landed.
+    def test_table_row_addresses_are_not_accepted_by_style_operations(self) -> None:
         fixture = "SYN-ROW-TARGET.odt"
         source_sha256 = self.stage(PROJECTION_FIXTURES / fixture)
         rejected = {"table-row": "1/1", "text-list": "3"}
