@@ -146,6 +146,8 @@ reference.
 
 ## License
 
+Copyright (c) 2026 OSSII.
+
 Licensed under either of
 
 - MIT license ([LICENSE-MIT](LICENSE-MIT))
