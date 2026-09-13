@@ -1,0 +1,40 @@
+{
+ "base": {
+  "path": "fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt",
+  "sha256": "c6addac1055af35d31447d028102b42fad6cf8fe99494ec4996ca379fc3b6fa4"
+ },
+ "decision": "decisions/ADR-0038-extended-conformance-validation-profile.md",
+ "fixtures": {
+  "P7-EXT-BOTH-PARTS-ABSENT.odt": {
+   "bytes": 5809,
+   "sha256": "24fc677cdd6b3c9445ce5bfac6aee300f919b430544528cf0ce06b0505e014bd"
+  },
+  "P7-EXT-DANGLING-LINK.odt": {
+   "bytes": 7519,
+   "sha256": "b92fe8c416d1fd961c5626ec3005ac7476e5db6bc221c795939a04fc6ca0f80b"
+  },
+  "P7-EXT-DANGLING-REF.odt": {
+   "bytes": 7595,
+   "sha256": "849d8f5969ac434f882a9e47f508b02ccc68b9407cdc86a2c4f52c1588a399c2"
+  },
+  "P7-EXT-FOREIGN.odt": {
+   "bytes": 7474,
+   "sha256": "d72d9cf84ab2e62d82ff16d1031699e439b1f942c5fb696d5fff1449e55991e7"
+  },
+  "P7-EXT-REAL-ERROR.odt": {
+   "bytes": 7411,
+   "sha256": "e3527d4be229bd626a2864e97c230a0837d33be9f8de28b3045f5fb057280309"
+  },
+  "P7-EXT-TRAVERSAL-LINK.odt": {
+   "bytes": 7523,
+   "sha256": "ed8bc3719120a3f0de9817f7ee866ea2b78e961ecc0fb72976a61761a738fc68"
+  },
+  "P7-EXT-TRAVERSAL-REF.odt": {
+   "bytes": 7591,
+   "sha256": "4e5f008400e43751197b27c27a4612105afaba0b863ba8312dab05a6c1b7c09d"
+  }
+ },
+ "note": "合成 fixture，不承載任何關於真實文件的宣稱。既有六份分為三對，每對都必須成雙保留：(1) FOREIGN／REAL-ERROR 證明 extended-odf 會放行外來內容、且不是什麼都放行；(2) DANGLING-REF（draw:image，xlink:actuate=onLoad）／DANGLING-LINK（text:a，xlink:actuate=onRequest）是 dangling 套件參照（ODF_REFERENCE_MISSING、category=reference）的類別邊界兩側，ADR-0041 落地後 onLoad 維持 error 而 onRequest 降為 warning；(3) TRAVERSAL-REF／TRAVERSAL-LINK 是 `..` 逃出套件根（PackageReferenceError::EscapesRoot）。依 ADR-0043 它是**外部參照**（ODF_EXTERNAL_REFERENCE、category=reference、warning、cause=ODF_REFERENCE_RELATIVE_EXTERNAL），**兩份 verdict 皆為 valid**。本對見證的是「EscapesRoot 不分 actuate」——TRAVERSAL-REF 的載體draw:image 屬 onLoad 類，舊實作會判 error 使整份 invalid，故少了它就測不出把 EscapesRoot 接回 actuate 分級的回歸。其餘三種 resolve 失敗（開頭 /、\\ 或 NUL、組件含 :）維持無條件 error，刻意不做 fixture：無條件性由單元測試釘住即足夠。看起來重複不是合併掉任何一份的理由。第七份 BOTH-PARTS-ABSENT 依 ADR-0044 §8.1 見證真正違反 document conformance A.2 的情形；archive 與 manifest 都省略 content.xml、styles.xml，manifest:version 則保留，避免額外版本 diagnostic。",
+ "revision": "2026-08-15.1",
+ "schemaVersion": 1
+}

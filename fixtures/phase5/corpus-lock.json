@@ -1,0 +1,1185 @@
+{
+  "schemaVersion": 1,
+  "corpusRevision": "2026-08-05.2",
+  "generatedAt": "2026-08-05T00:00:00+08:00",
+  "generatedBy": "tools/build_phase5_fixtures.py",
+  "license": "MIT OR Apache-2.0",
+  "provenance": {
+    "method": "固定Phase 2 ODF 1.4 assets，以精確片段替換與固定ZIP metadata衍生",
+    "baseFixtures": [
+      {
+        "path": "fixtures/phase2/P2-ODT.odt",
+        "sha256": "418499dbdf5bfe05e1c49b2f1a0159d288ed083591b77a22fcdd899d6687c461"
+      },
+      {
+        "path": "fixtures/phase2/P2-ODS.ods",
+        "sha256": "be3e09bcf7bbafbc962e1b12334deefb2a8fdcb7fdd84576790904c16d53a6c8"
+      },
+      {
+        "path": "fixtures/phase2-corrections/P2-ODP-v2.odp",
+        "sha256": "546ae1e0634181586b15f1f5583e2da9a691056fb727ddfa6e44a0508b44fe36"
+      },
+      {
+        "path": "fixtures/phase2/P2-MEDIA.odt",
+        "sha256": "c0d83eaf504971642709af9872c5306047aad49f281f060f01f1f00d1dcc60ce"
+      }
+    ]
+  },
+  "expected": {
+    "lockedPackages": 12,
+    "families": [
+      "ODT",
+      "ODS",
+      "ODP"
+    ],
+    "maxCells": 10000
+  },
+  "cases": [
+    {
+      "id": "P5-ODT-MIN",
+      "family": "ODT",
+      "path": "fixtures/phase5/corpus/P5-ODT-MIN.odt",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mimeType": "application/vnd.oasis.opendocument.text",
+      "validationProfile": "strict-odf",
+      "bytes": 8937,
+      "sha256": "95da20177fd9c5400fb82e2e76c45f165461663f46fbbeb26d3de5138e1ab29c",
+      "entries": [
+        {
+          "order": 0,
+          "name": "mimetype",
+          "compressionMethod": 0,
+          "bytes": 39,
+          "crc32": "0c32c65e",
+          "sha256": "714dbe370b0a7063669217d91b287566fe8babbc8599b629b24476ff81b83593"
+        },
+        {
+          "order": 1,
+          "name": "Configurations2/",
+          "compressionMethod": 0,
+          "bytes": 0,
+          "crc32": "00000000",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "order": 2,
+          "name": "styles.xml",
+          "compressionMethod": 8,
+          "bytes": 11661,
+          "crc32": "5e443edf",
+          "sha256": "ec3c193a28c228bff6ca077056fc611c2530b9b3c3296bcdce8481cc4c4b2cdb"
+        },
+        {
+          "order": 3,
+          "name": "manifest.rdf",
+          "compressionMethod": 8,
+          "bytes": 899,
+          "crc32": "d268f7b4",
+          "sha256": "aeb297984b26a30bd9a26f304b39bc7d91a2645749b35e7bf3f44c4b9511dc75"
+        },
+        {
+          "order": 4,
+          "name": "content.xml",
+          "compressionMethod": 8,
+          "bytes": 3369,
+          "crc32": "a2b8a229",
+          "sha256": "88ad232ebc67a92b2bc76a95a698d15e5d663420158be03b6d919d4652c8246b"
+        },
+        {
+          "order": 5,
+          "name": "meta.xml",
+          "compressionMethod": 8,
+          "bytes": 972,
+          "crc32": "49d94d7e",
+          "sha256": "046f6c9f3223ba4fc603d0548f19714b9d596cedafe2155c8f45a72038c2feff"
+        },
+        {
+          "order": 6,
+          "name": "settings.xml",
+          "compressionMethod": 8,
+          "bytes": 15325,
+          "crc32": "cb81f51c",
+          "sha256": "1479206e9cadd1e23ae206cfe798ffb85bcaba25197d57240580ac80527b85fa"
+        },
+        {
+          "order": 7,
+          "name": "Thumbnails/thumbnail.png",
+          "compressionMethod": 0,
+          "bytes": 1857,
+          "crc32": "b8e0d355",
+          "sha256": "33d9da715ed67b52334a71a18f0001f75df6277a7c34d1c5cfb86b22252c69c9"
+        },
+        {
+          "order": 8,
+          "name": "META-INF/manifest.xml",
+          "compressionMethod": 8,
+          "bytes": 1061,
+          "crc32": "ae87dc19",
+          "sha256": "59a0926acbc5785c67b474521a413ccb21ce59c481c448e871c61143220bcc64"
+        }
+      ],
+      "target": {
+        "documentFamily": "text",
+        "anchorType": "bookmark",
+        "anchor": "section-summary"
+      },
+      "expectedMatches": 1,
+      "currentValueSha256": "7ba57ae07a91cc0ea41055a4b09a434d47d724b33eb5200c6e5ffee7efc24f73",
+      "knownFeatures": []
+    },
+    {
+      "id": "P5-ODT-ALIEN-MEDIA",
+      "family": "ODT",
+      "path": "fixtures/phase5/corpus/P5-ODT-ALIEN-MEDIA.odt",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mimeType": "application/vnd.oasis.opendocument.text",
+      "validationProfile": "preservation-lab",
+      "bytes": 9252,
+      "sha256": "11ec386071160b97e71a0fa581ca5479cd852698b65515f1a0a0a551d34de689",
+      "entries": [
+        {
+          "order": 0,
+          "name": "mimetype",
+          "compressionMethod": 0,
+          "bytes": 39,
+          "crc32": "0c32c65e",
+          "sha256": "714dbe370b0a7063669217d91b287566fe8babbc8599b629b24476ff81b83593"
+        },
+        {
+          "order": 1,
+          "name": "Configurations2/",
+          "compressionMethod": 0,
+          "bytes": 0,
+          "crc32": "00000000",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "order": 2,
+          "name": "styles.xml",
+          "compressionMethod": 8,
+          "bytes": 11661,
+          "crc32": "5e443edf",
+          "sha256": "ec3c193a28c228bff6ca077056fc611c2530b9b3c3296bcdce8481cc4c4b2cdb"
+        },
+        {
+          "order": 3,
+          "name": "manifest.rdf",
+          "compressionMethod": 8,
+          "bytes": 899,
+          "crc32": "d268f7b4",
+          "sha256": "aeb297984b26a30bd9a26f304b39bc7d91a2645749b35e7bf3f44c4b9511dc75"
+        },
+        {
+          "order": 4,
+          "name": "content.xml",
+          "compressionMethod": 8,
+          "bytes": 3592,
+          "crc32": "c3a528c6",
+          "sha256": "786f0afeda4e9035caec8d52e1f784e5a4c5a816f7dbe4f36ad54f1577382893"
+        },
+        {
+          "order": 5,
+          "name": "meta.xml",
+          "compressionMethod": 8,
+          "bytes": 972,
+          "crc32": "49d94d7e",
+          "sha256": "046f6c9f3223ba4fc603d0548f19714b9d596cedafe2155c8f45a72038c2feff"
+        },
+        {
+          "order": 6,
+          "name": "settings.xml",
+          "compressionMethod": 8,
+          "bytes": 15325,
+          "crc32": "cb81f51c",
+          "sha256": "1479206e9cadd1e23ae206cfe798ffb85bcaba25197d57240580ac80527b85fa"
+        },
+        {
+          "order": 7,
+          "name": "Thumbnails/thumbnail.png",
+          "compressionMethod": 0,
+          "bytes": 1857,
+          "crc32": "b8e0d355",
+          "sha256": "33d9da715ed67b52334a71a18f0001f75df6277a7c34d1c5cfb86b22252c69c9"
+        },
+        {
+          "order": 8,
+          "name": "META-INF/manifest.xml",
+          "compressionMethod": 8,
+          "bytes": 1167,
+          "crc32": "663a0664",
+          "sha256": "2147a4582178e136e3b6ae76e1902019fda28dd8cf7f059040bacc5de80ccfd6"
+        },
+        {
+          "order": 9,
+          "name": "Pictures/p5-preservation.png",
+          "compressionMethod": 0,
+          "bytes": 73,
+          "crc32": "decc11db",
+          "sha256": "7c23043252447f57cc0afdce67d4fdee85f2550b5f3cc023a9d585074c63de13"
+        }
+      ],
+      "target": {
+        "documentFamily": "text",
+        "anchorType": "bookmark",
+        "anchor": "section-summary"
+      },
+      "expectedMatches": 1,
+      "currentValueSha256": "7ba57ae07a91cc0ea41055a4b09a434d47d724b33eb5200c6e5ffee7efc24f73",
+      "knownFeatures": [
+        "alien element/attribute",
+        "comment",
+        "PI",
+        "media entry"
+      ]
+    },
+    {
+      "id": "P5-ODT-UNICODE-WHITESPACE",
+      "family": "ODT",
+      "path": "fixtures/phase5/corpus/P5-ODT-UNICODE-WHITESPACE.odt",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mimeType": "application/vnd.oasis.opendocument.text",
+      "validationProfile": "strict-odf",
+      "bytes": 8962,
+      "sha256": "4548f9d1e3c55031c3ca585712d818a9a3258facc7b87ad48e854a91dfec97e7",
+      "entries": [
+        {
+          "order": 0,
+          "name": "mimetype",
+          "compressionMethod": 0,
+          "bytes": 39,
+          "crc32": "0c32c65e",
+          "sha256": "714dbe370b0a7063669217d91b287566fe8babbc8599b629b24476ff81b83593"
+        },
+        {
+          "order": 1,
+          "name": "Configurations2/",
+          "compressionMethod": 0,
+          "bytes": 0,
+          "crc32": "00000000",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "order": 2,
+          "name": "styles.xml",
+          "compressionMethod": 8,
+          "bytes": 11661,
+          "crc32": "5e443edf",
+          "sha256": "ec3c193a28c228bff6ca077056fc611c2530b9b3c3296bcdce8481cc4c4b2cdb"
+        },
+        {
+          "order": 3,
+          "name": "manifest.rdf",
+          "compressionMethod": 8,
+          "bytes": 899,
+          "crc32": "d268f7b4",
+          "sha256": "aeb297984b26a30bd9a26f304b39bc7d91a2645749b35e7bf3f44c4b9511dc75"
+        },
+        {
+          "order": 4,
+          "name": "content.xml",
+          "compressionMethod": 8,
+          "bytes": 3416,
+          "crc32": "dd3d364b",
+          "sha256": "39ea423885fab981f0f2b9a26a04e03ea23bac5d184858bdf06b42fd51be9e29"
+        },
+        {
+          "order": 5,
+          "name": "meta.xml",
+          "compressionMethod": 8,
+          "bytes": 972,
+          "crc32": "49d94d7e",
+          "sha256": "046f6c9f3223ba4fc603d0548f19714b9d596cedafe2155c8f45a72038c2feff"
+        },
+        {
+          "order": 6,
+          "name": "settings.xml",
+          "compressionMethod": 8,
+          "bytes": 15325,
+          "crc32": "cb81f51c",
+          "sha256": "1479206e9cadd1e23ae206cfe798ffb85bcaba25197d57240580ac80527b85fa"
+        },
+        {
+          "order": 7,
+          "name": "Thumbnails/thumbnail.png",
+          "compressionMethod": 0,
+          "bytes": 1857,
+          "crc32": "b8e0d355",
+          "sha256": "33d9da715ed67b52334a71a18f0001f75df6277a7c34d1c5cfb86b22252c69c9"
+        },
+        {
+          "order": 8,
+          "name": "META-INF/manifest.xml",
+          "compressionMethod": 8,
+          "bytes": 1061,
+          "crc32": "ae87dc19",
+          "sha256": "59a0926acbc5785c67b474521a413ccb21ce59c481c448e871c61143220bcc64"
+        }
+      ],
+      "target": {
+        "documentFamily": "text",
+        "anchorType": "bookmark",
+        "anchor": "section-summary"
+      },
+      "expectedMatches": 1,
+      "currentValueSha256": "9efbf917167d9203473974a2692e89f7620163e4d7ec5fcf660bf4a88064a6f1",
+      "knownFeatures": [
+        "text:s",
+        "text:tab",
+        "text:line-break",
+        "non-NFC",
+        "astral Unicode"
+      ]
+    },
+    {
+      "id": "P5-ODT-EMPTY",
+      "family": "ODT",
+      "path": "fixtures/phase5/corpus/P5-ODT-EMPTY.odt",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mimeType": "application/vnd.oasis.opendocument.text",
+      "validationProfile": "strict-odf",
+      "bytes": 8907,
+      "sha256": "8f07cd368c74392ae95209dbdc07eb54a846d418cc2f75af8e5b1583a8759e2b",
+      "entries": [
+        {
+          "order": 0,
+          "name": "mimetype",
+          "compressionMethod": 0,
+          "bytes": 39,
+          "crc32": "0c32c65e",
+          "sha256": "714dbe370b0a7063669217d91b287566fe8babbc8599b629b24476ff81b83593"
+        },
+        {
+          "order": 1,
+          "name": "Configurations2/",
+          "compressionMethod": 0,
+          "bytes": 0,
+          "crc32": "00000000",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "order": 2,
+          "name": "styles.xml",
+          "compressionMethod": 8,
+          "bytes": 11661,
+          "crc32": "5e443edf",
+          "sha256": "ec3c193a28c228bff6ca077056fc611c2530b9b3c3296bcdce8481cc4c4b2cdb"
+        },
+        {
+          "order": 3,
+          "name": "manifest.rdf",
+          "compressionMethod": 8,
+          "bytes": 899,
+          "crc32": "d268f7b4",
+          "sha256": "aeb297984b26a30bd9a26f304b39bc7d91a2645749b35e7bf3f44c4b9511dc75"
+        },
+        {
+          "order": 4,
+          "name": "content.xml",
+          "compressionMethod": 8,
+          "bytes": 3351,
+          "crc32": "614447b6",
+          "sha256": "1c0729cc30f5b79f7ea6175acce7c504aead221fb1d8357bf92053737d4f196d"
+        },
+        {
+          "order": 5,
+          "name": "meta.xml",
+          "compressionMethod": 8,
+          "bytes": 972,
+          "crc32": "49d94d7e",
+          "sha256": "046f6c9f3223ba4fc603d0548f19714b9d596cedafe2155c8f45a72038c2feff"
+        },
+        {
+          "order": 6,
+          "name": "settings.xml",
+          "compressionMethod": 8,
+          "bytes": 15325,
+          "crc32": "cb81f51c",
+          "sha256": "1479206e9cadd1e23ae206cfe798ffb85bcaba25197d57240580ac80527b85fa"
+        },
+        {
+          "order": 7,
+          "name": "Thumbnails/thumbnail.png",
+          "compressionMethod": 0,
+          "bytes": 1857,
+          "crc32": "b8e0d355",
+          "sha256": "33d9da715ed67b52334a71a18f0001f75df6277a7c34d1c5cfb86b22252c69c9"
+        },
+        {
+          "order": 8,
+          "name": "META-INF/manifest.xml",
+          "compressionMethod": 8,
+          "bytes": 1061,
+          "crc32": "ae87dc19",
+          "sha256": "59a0926acbc5785c67b474521a413ccb21ce59c481c448e871c61143220bcc64"
+        }
+      ],
+      "target": {
+        "documentFamily": "text",
+        "anchorType": "bookmark",
+        "anchor": "section-summary"
+      },
+      "expectedMatches": 1,
+      "currentValueSha256": "63be7e41e020bc00ee1c7926929730c6f0a0b9c0c3d83427c76eb5acfba8dc67",
+      "knownFeatures": [
+        "empty current text"
+      ]
+    },
+    {
+      "id": "P5-ODS-MIN",
+      "family": "ODS",
+      "path": "fixtures/phase5/corpus/P5-ODS-MIN.ods",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
+      "validationProfile": "strict-odf",
+      "bytes": 9361,
+      "sha256": "9c5d36021a1906eec2f7056b1368c1139cfd7db2ff17b749dfcfb05a28db38dd",
+      "entries": [
+        {
+          "order": 0,
+          "name": "mimetype",
+          "compressionMethod": 0,
+          "bytes": 46,
+          "crc32": "8a396c85",
+          "sha256": "252a8b94d7a7231935a1e64b941040221ebe10b640ba182f6780fbb89be1d8b1"
+        },
+        {
+          "order": 1,
+          "name": "Configurations2/",
+          "compressionMethod": 0,
+          "bytes": 0,
+          "crc32": "00000000",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "order": 2,
+          "name": "styles.xml",
+          "compressionMethod": 8,
+          "bytes": 13722,
+          "crc32": "798fbf1c",
+          "sha256": "e24ce528e5693a81a8e0c848eca540b9909235f9255bc47bd5cbc78e0e216432"
+        },
+        {
+          "order": 3,
+          "name": "manifest.rdf",
+          "compressionMethod": 8,
+          "bytes": 899,
+          "crc32": "d268f7b4",
+          "sha256": "aeb297984b26a30bd9a26f304b39bc7d91a2645749b35e7bf3f44c4b9511dc75"
+        },
+        {
+          "order": 4,
+          "name": "content.xml",
+          "compressionMethod": 8,
+          "bytes": 5185,
+          "crc32": "e2da6da4",
+          "sha256": "f74a79aa516463ca4aeff75d13afff6d638b348dde2eb60bfbf45db795f4b1f0"
+        },
+        {
+          "order": 5,
+          "name": "meta.xml",
+          "compressionMethod": 8,
+          "bytes": 838,
+          "crc32": "aa9aeab9",
+          "sha256": "f14885d42637cee2a217dd1f3bb7a46de1333226789b02f4747a911073d34922"
+        },
+        {
+          "order": 6,
+          "name": "settings.xml",
+          "compressionMethod": 8,
+          "bytes": 11465,
+          "crc32": "09a2ae69",
+          "sha256": "a78f8975f28bbecee03fa929a0a12e82a37dbf4799d5fe4d3ce87c1c567073eb"
+        },
+        {
+          "order": 7,
+          "name": "Thumbnails/thumbnail.png",
+          "compressionMethod": 0,
+          "bytes": 2516,
+          "crc32": "67cdcfb8",
+          "sha256": "65105e07ee5520542853e4437cfae177248f723e2c95cd0c28952bb46550b2f3"
+        },
+        {
+          "order": 8,
+          "name": "META-INF/manifest.xml",
+          "compressionMethod": 8,
+          "bytes": 1068,
+          "crc32": "aa8a1d9f",
+          "sha256": "c259dbd8a02eccddf37ae8984631d331096ffad3592427e00daeab9b7e0a5add"
+        }
+      ],
+      "target": {
+        "documentFamily": "spreadsheet",
+        "sheetName": "資料",
+        "range": "A2:B3"
+      },
+      "expectedMatches": 1,
+      "currentValueSha256": "2b7e81954d8eb257ce602aa25afff7a674b1dd5561ece5390c9d717e21ea9527",
+      "knownFeatures": []
+    },
+    {
+      "id": "P5-ODS-ALIEN-MEDIA",
+      "family": "ODS",
+      "path": "fixtures/phase5/corpus/P5-ODS-ALIEN-MEDIA.ods",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
+      "validationProfile": "preservation-lab",
+      "bytes": 9680,
+      "sha256": "95648f183184ba1d14e9416436b295ca253ea11f8d8b74daee8dd38cdb259229",
+      "entries": [
+        {
+          "order": 0,
+          "name": "mimetype",
+          "compressionMethod": 0,
+          "bytes": 46,
+          "crc32": "8a396c85",
+          "sha256": "252a8b94d7a7231935a1e64b941040221ebe10b640ba182f6780fbb89be1d8b1"
+        },
+        {
+          "order": 1,
+          "name": "Configurations2/",
+          "compressionMethod": 0,
+          "bytes": 0,
+          "crc32": "00000000",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "order": 2,
+          "name": "styles.xml",
+          "compressionMethod": 8,
+          "bytes": 13722,
+          "crc32": "798fbf1c",
+          "sha256": "e24ce528e5693a81a8e0c848eca540b9909235f9255bc47bd5cbc78e0e216432"
+        },
+        {
+          "order": 3,
+          "name": "manifest.rdf",
+          "compressionMethod": 8,
+          "bytes": 899,
+          "crc32": "d268f7b4",
+          "sha256": "aeb297984b26a30bd9a26f304b39bc7d91a2645749b35e7bf3f44c4b9511dc75"
+        },
+        {
+          "order": 4,
+          "name": "content.xml",
+          "compressionMethod": 8,
+          "bytes": 5408,
+          "crc32": "f12f078f",
+          "sha256": "d629a2728bb5f0b858176dfc33b1d57221bfd193e998ed5802bfa29f837e7205"
+        },
+        {
+          "order": 5,
+          "name": "meta.xml",
+          "compressionMethod": 8,
+          "bytes": 838,
+          "crc32": "aa9aeab9",
+          "sha256": "f14885d42637cee2a217dd1f3bb7a46de1333226789b02f4747a911073d34922"
+        },
+        {
+          "order": 6,
+          "name": "settings.xml",
+          "compressionMethod": 8,
+          "bytes": 11465,
+          "crc32": "09a2ae69",
+          "sha256": "a78f8975f28bbecee03fa929a0a12e82a37dbf4799d5fe4d3ce87c1c567073eb"
+        },
+        {
+          "order": 7,
+          "name": "Thumbnails/thumbnail.png",
+          "compressionMethod": 0,
+          "bytes": 2516,
+          "crc32": "67cdcfb8",
+          "sha256": "65105e07ee5520542853e4437cfae177248f723e2c95cd0c28952bb46550b2f3"
+        },
+        {
+          "order": 8,
+          "name": "META-INF/manifest.xml",
+          "compressionMethod": 8,
+          "bytes": 1174,
+          "crc32": "246e3b00",
+          "sha256": "5010510c34c96e448a92c285b3af36d79fe4376baa702dedb95ca33f8d2470b5"
+        },
+        {
+          "order": 9,
+          "name": "Pictures/p5-preservation.png",
+          "compressionMethod": 0,
+          "bytes": 73,
+          "crc32": "decc11db",
+          "sha256": "7c23043252447f57cc0afdce67d4fdee85f2550b5f3cc023a9d585074c63de13"
+        }
+      ],
+      "target": {
+        "documentFamily": "spreadsheet",
+        "sheetName": "資料",
+        "range": "A2:B3"
+      },
+      "expectedMatches": 1,
+      "currentValueSha256": "2b7e81954d8eb257ce602aa25afff7a674b1dd5561ece5390c9d717e21ea9527",
+      "knownFeatures": [
+        "alien element/attribute",
+        "comment",
+        "PI",
+        "media entry"
+      ]
+    },
+    {
+      "id": "P5-ODS-UNICODE-EMPTY",
+      "family": "ODS",
+      "path": "fixtures/phase5/corpus/P5-ODS-UNICODE-EMPTY.ods",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
+      "validationProfile": "strict-odf",
+      "bytes": 9364,
+      "sha256": "8e3090e3b132fa3ac11b8f112b51730625b3a2549c8065ce3fd373e8ef976c88",
+      "entries": [
+        {
+          "order": 0,
+          "name": "mimetype",
+          "compressionMethod": 0,
+          "bytes": 46,
+          "crc32": "8a396c85",
+          "sha256": "252a8b94d7a7231935a1e64b941040221ebe10b640ba182f6780fbb89be1d8b1"
+        },
+        {
+          "order": 1,
+          "name": "Configurations2/",
+          "compressionMethod": 0,
+          "bytes": 0,
+          "crc32": "00000000",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "order": 2,
+          "name": "styles.xml",
+          "compressionMethod": 8,
+          "bytes": 13722,
+          "crc32": "798fbf1c",
+          "sha256": "e24ce528e5693a81a8e0c848eca540b9909235f9255bc47bd5cbc78e0e216432"
+        },
+        {
+          "order": 3,
+          "name": "manifest.rdf",
+          "compressionMethod": 8,
+          "bytes": 899,
+          "crc32": "d268f7b4",
+          "sha256": "aeb297984b26a30bd9a26f304b39bc7d91a2645749b35e7bf3f44c4b9511dc75"
+        },
+        {
+          "order": 4,
+          "name": "content.xml",
+          "compressionMethod": 8,
+          "bytes": 5184,
+          "crc32": "200b22bd",
+          "sha256": "42f438a9a3122f2eea3570a38b0708ec7ef0c24b0516f0aeb6e6f0751c68a7fd"
+        },
+        {
+          "order": 5,
+          "name": "meta.xml",
+          "compressionMethod": 8,
+          "bytes": 838,
+          "crc32": "aa9aeab9",
+          "sha256": "f14885d42637cee2a217dd1f3bb7a46de1333226789b02f4747a911073d34922"
+        },
+        {
+          "order": 6,
+          "name": "settings.xml",
+          "compressionMethod": 8,
+          "bytes": 11465,
+          "crc32": "09a2ae69",
+          "sha256": "a78f8975f28bbecee03fa929a0a12e82a37dbf4799d5fe4d3ce87c1c567073eb"
+        },
+        {
+          "order": 7,
+          "name": "Thumbnails/thumbnail.png",
+          "compressionMethod": 0,
+          "bytes": 2516,
+          "crc32": "67cdcfb8",
+          "sha256": "65105e07ee5520542853e4437cfae177248f723e2c95cd0c28952bb46550b2f3"
+        },
+        {
+          "order": 8,
+          "name": "META-INF/manifest.xml",
+          "compressionMethod": 8,
+          "bytes": 1068,
+          "crc32": "aa8a1d9f",
+          "sha256": "c259dbd8a02eccddf37ae8984631d331096ffad3592427e00daeab9b7e0a5add"
+        }
+      ],
+      "target": {
+        "documentFamily": "spreadsheet",
+        "sheetName": "資料",
+        "range": "A2:B3"
+      },
+      "expectedMatches": 1,
+      "currentValueSha256": "ccc7173f2890f2f6bac792899dbb121fd9faa8d5a0012cd5f0ecd4ef54d3cf26",
+      "knownFeatures": [
+        "Unicode",
+        "empty string",
+        "boolean false",
+        "numeric zero"
+      ]
+    },
+    {
+      "id": "P5-ODS-RANGE-LIMIT-10000",
+      "family": "ODS",
+      "path": "fixtures/phase5/corpus/P5-ODS-RANGE-LIMIT-10000.ods",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
+      "validationProfile": "strict-odf",
+      "bytes": 742097,
+      "sha256": "7b73a6da13f569489b0eebfab23e609ef1bdf57e7dcb5e946483b783f8887132",
+      "entries": [
+        {
+          "order": 0,
+          "name": "mimetype",
+          "compressionMethod": 0,
+          "bytes": 46,
+          "crc32": "8a396c85",
+          "sha256": "252a8b94d7a7231935a1e64b941040221ebe10b640ba182f6780fbb89be1d8b1"
+        },
+        {
+          "order": 1,
+          "name": "Configurations2/",
+          "compressionMethod": 0,
+          "bytes": 0,
+          "crc32": "00000000",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "order": 2,
+          "name": "styles.xml",
+          "compressionMethod": 8,
+          "bytes": 13722,
+          "crc32": "798fbf1c",
+          "sha256": "e24ce528e5693a81a8e0c848eca540b9909235f9255bc47bd5cbc78e0e216432"
+        },
+        {
+          "order": 3,
+          "name": "manifest.rdf",
+          "compressionMethod": 8,
+          "bytes": 899,
+          "crc32": "d268f7b4",
+          "sha256": "aeb297984b26a30bd9a26f304b39bc7d91a2645749b35e7bf3f44c4b9511dc75"
+        },
+        {
+          "order": 4,
+          "name": "content.xml",
+          "compressionMethod": 0,
+          "bytes": 734023,
+          "crc32": "b5749eb9",
+          "sha256": "30f5d619750c79894cd6469e09f46bf21182ec4bb1493e18a4d0c2ec1135532e"
+        },
+        {
+          "order": 5,
+          "name": "meta.xml",
+          "compressionMethod": 8,
+          "bytes": 838,
+          "crc32": "aa9aeab9",
+          "sha256": "f14885d42637cee2a217dd1f3bb7a46de1333226789b02f4747a911073d34922"
+        },
+        {
+          "order": 6,
+          "name": "settings.xml",
+          "compressionMethod": 8,
+          "bytes": 11465,
+          "crc32": "09a2ae69",
+          "sha256": "a78f8975f28bbecee03fa929a0a12e82a37dbf4799d5fe4d3ce87c1c567073eb"
+        },
+        {
+          "order": 7,
+          "name": "Thumbnails/thumbnail.png",
+          "compressionMethod": 0,
+          "bytes": 2516,
+          "crc32": "67cdcfb8",
+          "sha256": "65105e07ee5520542853e4437cfae177248f723e2c95cd0c28952bb46550b2f3"
+        },
+        {
+          "order": 8,
+          "name": "META-INF/manifest.xml",
+          "compressionMethod": 8,
+          "bytes": 1068,
+          "crc32": "aa8a1d9f",
+          "sha256": "c259dbd8a02eccddf37ae8984631d331096ffad3592427e00daeab9b7e0a5add"
+        }
+      ],
+      "target": {
+        "documentFamily": "spreadsheet",
+        "sheetName": "資料上限",
+        "range": "A1:NTP1"
+      },
+      "expectedMatches": 1,
+      "currentValueSha256": "372bfe1ae85821328b8a6f9cc6ea5824e1eeec56739504fcba7ffffd85a445fa",
+      "knownFeatures": [
+        "10,000 explicit cells"
+      ]
+    },
+    {
+      "id": "P5-ODP-MIN",
+      "family": "ODP",
+      "path": "fixtures/phase5/corpus/P5-ODP-MIN.odp",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mimeType": "application/vnd.oasis.opendocument.presentation",
+      "validationProfile": "strict-odf",
+      "bytes": 13115,
+      "sha256": "a90d03be1cd89f4960e97e1e036ae6431dc06c5c5693837da27e88ee70544245",
+      "entries": [
+        {
+          "order": 0,
+          "name": "mimetype",
+          "compressionMethod": 0,
+          "bytes": 47,
+          "crc32": "a8ac2633",
+          "sha256": "3c03c9c6a27bc0026fe221d13b8492e15a7b16186970543818510e89f0a247b5"
+        },
+        {
+          "order": 1,
+          "name": "Configurations2/",
+          "compressionMethod": 0,
+          "bytes": 0,
+          "crc32": "00000000",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "order": 2,
+          "name": "styles.xml",
+          "compressionMethod": 8,
+          "bytes": 50427,
+          "crc32": "4a6c9e0a",
+          "sha256": "749aeb2327a457c0d45ec67226964dcc30da509790e0edb266bcf20385b1cf92"
+        },
+        {
+          "order": 3,
+          "name": "content.xml",
+          "compressionMethod": 8,
+          "bytes": 10160,
+          "crc32": "99e834c5",
+          "sha256": "562f24af4073d86c1e08ead6432747c53a8c1fe54a712f0f84050fccbbe42862"
+        },
+        {
+          "order": 4,
+          "name": "settings.xml",
+          "compressionMethod": 8,
+          "bytes": 10037,
+          "crc32": "f1796bd6",
+          "sha256": "288f5c09914b9f619d7454e04f6b4a2cf18c1892ed5df40416098e75598808bc"
+        },
+        {
+          "order": 5,
+          "name": "meta.xml",
+          "compressionMethod": 8,
+          "bytes": 1010,
+          "crc32": "283c6490",
+          "sha256": "ffafd32cd16c40668555fc515cbc525652b5af5014a3378d2bd8f386e3aac279"
+        },
+        {
+          "order": 6,
+          "name": "Thumbnails/thumbnail.png",
+          "compressionMethod": 0,
+          "bytes": 4189,
+          "crc32": "273a1217",
+          "sha256": "55585e047ed9ed14b14ba8d521b20b8fb2cda7906e50816f12ebf46524ac67da"
+        },
+        {
+          "order": 7,
+          "name": "META-INF/manifest.xml",
+          "compressionMethod": 8,
+          "bytes": 969,
+          "crc32": "a4d89227",
+          "sha256": "1280055a60a1a6a31bb7b5e1cb0b5612fed14ca081cc394d2e63f56c1468614e"
+        }
+      ],
+      "target": {
+        "documentFamily": "presentation",
+        "slideName": "summary-slide",
+        "frameName": "summary-text"
+      },
+      "expectedMatches": 1,
+      "currentValueSha256": "1d807f7cc4568889e81f591f01583a8027808ad030ff2b12cb3c9a5b7d6d6a59",
+      "knownFeatures": []
+    },
+    {
+      "id": "P5-ODP-ALIEN-MEDIA",
+      "family": "ODP",
+      "path": "fixtures/phase5/corpus/P5-ODP-ALIEN-MEDIA.odp",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mimeType": "application/vnd.oasis.opendocument.presentation",
+      "validationProfile": "preservation-lab",
+      "bytes": 13431,
+      "sha256": "fa89a5171f9bb39d0a0d0d3f6751fd756657ed1919e5aa5358d4741f49cf8013",
+      "entries": [
+        {
+          "order": 0,
+          "name": "mimetype",
+          "compressionMethod": 0,
+          "bytes": 47,
+          "crc32": "a8ac2633",
+          "sha256": "3c03c9c6a27bc0026fe221d13b8492e15a7b16186970543818510e89f0a247b5"
+        },
+        {
+          "order": 1,
+          "name": "Configurations2/",
+          "compressionMethod": 0,
+          "bytes": 0,
+          "crc32": "00000000",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "order": 2,
+          "name": "styles.xml",
+          "compressionMethod": 8,
+          "bytes": 50427,
+          "crc32": "4a6c9e0a",
+          "sha256": "749aeb2327a457c0d45ec67226964dcc30da509790e0edb266bcf20385b1cf92"
+        },
+        {
+          "order": 3,
+          "name": "content.xml",
+          "compressionMethod": 8,
+          "bytes": 10383,
+          "crc32": "effbf9b4",
+          "sha256": "60d48d98405d386617b95e9e7d87064d1a1f57c67c263d686a49f83356045d5b"
+        },
+        {
+          "order": 4,
+          "name": "settings.xml",
+          "compressionMethod": 8,
+          "bytes": 10037,
+          "crc32": "f1796bd6",
+          "sha256": "288f5c09914b9f619d7454e04f6b4a2cf18c1892ed5df40416098e75598808bc"
+        },
+        {
+          "order": 5,
+          "name": "meta.xml",
+          "compressionMethod": 8,
+          "bytes": 1010,
+          "crc32": "283c6490",
+          "sha256": "ffafd32cd16c40668555fc515cbc525652b5af5014a3378d2bd8f386e3aac279"
+        },
+        {
+          "order": 6,
+          "name": "Thumbnails/thumbnail.png",
+          "compressionMethod": 0,
+          "bytes": 4189,
+          "crc32": "273a1217",
+          "sha256": "55585e047ed9ed14b14ba8d521b20b8fb2cda7906e50816f12ebf46524ac67da"
+        },
+        {
+          "order": 7,
+          "name": "META-INF/manifest.xml",
+          "compressionMethod": 8,
+          "bytes": 1075,
+          "crc32": "ddf5a10d",
+          "sha256": "ee2a572f18588e1c5a1fa851dd7f787a345235391af7662405fe030f6af9c711"
+        },
+        {
+          "order": 8,
+          "name": "Pictures/p5-preservation.png",
+          "compressionMethod": 0,
+          "bytes": 73,
+          "crc32": "decc11db",
+          "sha256": "7c23043252447f57cc0afdce67d4fdee85f2550b5f3cc023a9d585074c63de13"
+        }
+      ],
+      "target": {
+        "documentFamily": "presentation",
+        "slideName": "summary-slide",
+        "frameName": "summary-text"
+      },
+      "expectedMatches": 1,
+      "currentValueSha256": "1d807f7cc4568889e81f591f01583a8027808ad030ff2b12cb3c9a5b7d6d6a59",
+      "knownFeatures": [
+        "alien element/attribute",
+        "comment",
+        "PI",
+        "media entry"
+      ]
+    },
+    {
+      "id": "P5-ODP-UNICODE-WHITESPACE",
+      "family": "ODP",
+      "path": "fixtures/phase5/corpus/P5-ODP-UNICODE-WHITESPACE.odp",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mimeType": "application/vnd.oasis.opendocument.presentation",
+      "validationProfile": "strict-odf",
+      "bytes": 13146,
+      "sha256": "6b9b69a66a8fef8b06a862c5a09d6b34136b20c90f8e0a807e42612a018ceff1",
+      "entries": [
+        {
+          "order": 0,
+          "name": "mimetype",
+          "compressionMethod": 0,
+          "bytes": 47,
+          "crc32": "a8ac2633",
+          "sha256": "3c03c9c6a27bc0026fe221d13b8492e15a7b16186970543818510e89f0a247b5"
+        },
+        {
+          "order": 1,
+          "name": "Configurations2/",
+          "compressionMethod": 0,
+          "bytes": 0,
+          "crc32": "00000000",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "order": 2,
+          "name": "styles.xml",
+          "compressionMethod": 8,
+          "bytes": 50427,
+          "crc32": "4a6c9e0a",
+          "sha256": "749aeb2327a457c0d45ec67226964dcc30da509790e0edb266bcf20385b1cf92"
+        },
+        {
+          "order": 3,
+          "name": "content.xml",
+          "compressionMethod": 8,
+          "bytes": 10204,
+          "crc32": "6b3febab",
+          "sha256": "19b5ceadac77eabb61bc57bb5c36dcfec02dd55a080ed813562e5bf9f1f73a1f"
+        },
+        {
+          "order": 4,
+          "name": "settings.xml",
+          "compressionMethod": 8,
+          "bytes": 10037,
+          "crc32": "f1796bd6",
+          "sha256": "288f5c09914b9f619d7454e04f6b4a2cf18c1892ed5df40416098e75598808bc"
+        },
+        {
+          "order": 5,
+          "name": "meta.xml",
+          "compressionMethod": 8,
+          "bytes": 1010,
+          "crc32": "283c6490",
+          "sha256": "ffafd32cd16c40668555fc515cbc525652b5af5014a3378d2bd8f386e3aac279"
+        },
+        {
+          "order": 6,
+          "name": "Thumbnails/thumbnail.png",
+          "compressionMethod": 0,
+          "bytes": 4189,
+          "crc32": "273a1217",
+          "sha256": "55585e047ed9ed14b14ba8d521b20b8fb2cda7906e50816f12ebf46524ac67da"
+        },
+        {
+          "order": 7,
+          "name": "META-INF/manifest.xml",
+          "compressionMethod": 8,
+          "bytes": 969,
+          "crc32": "a4d89227",
+          "sha256": "1280055a60a1a6a31bb7b5e1cb0b5612fed14ca081cc394d2e63f56c1468614e"
+        }
+      ],
+      "target": {
+        "documentFamily": "presentation",
+        "slideName": "summary-slide",
+        "frameName": "summary-text"
+      },
+      "expectedMatches": 1,
+      "currentValueSha256": "9efbf917167d9203473974a2692e89f7620163e4d7ec5fcf660bf4a88064a6f1",
+      "knownFeatures": [
+        "text:s",
+        "text:tab",
+        "text:line-break",
+        "non-NFC",
+        "astral Unicode"
+      ]
+    },
+    {
+      "id": "P5-ODP-EMPTY",
+      "family": "ODP",
+      "path": "fixtures/phase5/corpus/P5-ODP-EMPTY.odp",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mimeType": "application/vnd.oasis.opendocument.presentation",
+      "validationProfile": "strict-odf",
+      "bytes": 13098,
+      "sha256": "f1c843a03487389d02febf2559068eab89db588b89cb648690b80f581c97342a",
+      "entries": [
+        {
+          "order": 0,
+          "name": "mimetype",
+          "compressionMethod": 0,
+          "bytes": 47,
+          "crc32": "a8ac2633",
+          "sha256": "3c03c9c6a27bc0026fe221d13b8492e15a7b16186970543818510e89f0a247b5"
+        },
+        {
+          "order": 1,
+          "name": "Configurations2/",
+          "compressionMethod": 0,
+          "bytes": 0,
+          "crc32": "00000000",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "order": 2,
+          "name": "styles.xml",
+          "compressionMethod": 8,
+          "bytes": 50427,
+          "crc32": "4a6c9e0a",
+          "sha256": "749aeb2327a457c0d45ec67226964dcc30da509790e0edb266bcf20385b1cf92"
+        },
+        {
+          "order": 3,
+          "name": "content.xml",
+          "compressionMethod": 8,
+          "bytes": 10139,
+          "crc32": "1c2aa2de",
+          "sha256": "674083e46491da612cc41a106ab269b1a5e1d148d17c02295f0abfee96b6f876"
+        },
+        {
+          "order": 4,
+          "name": "settings.xml",
+          "compressionMethod": 8,
+          "bytes": 10037,
+          "crc32": "f1796bd6",
+          "sha256": "288f5c09914b9f619d7454e04f6b4a2cf18c1892ed5df40416098e75598808bc"
+        },
+        {
+          "order": 5,
+          "name": "meta.xml",
+          "compressionMethod": 8,
+          "bytes": 1010,
+          "crc32": "283c6490",
+          "sha256": "ffafd32cd16c40668555fc515cbc525652b5af5014a3378d2bd8f386e3aac279"
+        },
+        {
+          "order": 6,
+          "name": "Thumbnails/thumbnail.png",
+          "compressionMethod": 0,
+          "bytes": 4189,
+          "crc32": "273a1217",
+          "sha256": "55585e047ed9ed14b14ba8d521b20b8fb2cda7906e50816f12ebf46524ac67da"
+        },
+        {
+          "order": 7,
+          "name": "META-INF/manifest.xml",
+          "compressionMethod": 8,
+          "bytes": 969,
+          "crc32": "a4d89227",
+          "sha256": "1280055a60a1a6a31bb7b5e1cb0b5612fed14ca081cc394d2e63f56c1468614e"
+        }
+      ],
+      "target": {
+        "documentFamily": "presentation",
+        "slideName": "summary-slide",
+        "frameName": "summary-text"
+      },
+      "expectedMatches": 1,
+      "currentValueSha256": "63be7e41e020bc00ee1c7926929730c6f0a0b9c0c3d83427c76eb5acfba8dc67",
+      "knownFeatures": [
+        "empty current text"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,263 @@
+use crate::diagnostic::{Diagnostic, PackageError, Result};
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::name::{Namespace, NamespaceResolver, ResolveResult};
+use quick_xml::reader::NsReader;
+use serde::{Deserialize, Serialize};
+use std::io::BufRead;
+
+const MANIFEST_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
+const MAX_XML_DEPTH: u64 = 64;
+const MAX_NAMESPACE_DECLARATIONS: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManifestReport {
+    pub file_entries: Vec<ManifestEntry>,
+    pub encryption_marker: bool,
+    pub xml_event_count: u64,
+    pub max_depth: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManifestEntry {
+    pub full_path: String,
+    pub media_type: String,
+}
+
+/// 唯讀解析 `META-INF/manifest.xml` 的 package-level 必要欄位。
+///
+/// 呼叫者不得把其他ODF XML stream傳入此函式；本module不提供writer。
+pub fn read_manifest<R: BufRead>(input: R, max_file_entries: u64) -> Result<ManifestReport> {
+    let mut reader = NsReader::from_reader(input);
+    reader.config_mut().check_comments = true;
+    reader.config_mut().check_end_names = true;
+    reader
+        .resolver_mut()
+        .set_max_declarations_per_element(MAX_NAMESPACE_DECLARATIONS);
+
+    let mut buffer = Vec::new();
+    let mut file_entries = Vec::new();
+    let mut encryption_marker = false;
+    let mut root_seen = false;
+    let mut root_closed = false;
+    let mut depth = 0u64;
+    let mut max_depth = 0u64;
+    let mut xml_event_count = 0u64;
+
+    loop {
+        let (resolved, event) = reader
+            .read_resolved_event_into(&mut buffer)
+            .map_err(|_| PackageError::code("ODF_MANIFEST_XML_INVALID"))?;
+        xml_event_count = xml_event_count
+            .checked_add(1)
+            .ok_or_else(|| PackageError::code("ODF_MANIFEST_EVENT_OVERFLOW"))?;
+        if matches!(resolved, ResolveResult::Unknown(_)) {
+            return Err(PackageError::code("ODF_MANIFEST_NAMESPACE_PREFIX_UNKNOWN"));
+        }
+
+        match event {
+            Event::Start(element) => {
+                if root_closed {
+                    return Err(PackageError::code("ODF_MANIFEST_MULTIPLE_ROOTS"));
+                }
+                let is_manifest_ns = is_manifest_namespace(&resolved);
+                let local = element.local_name();
+                if !root_seen {
+                    if !is_manifest_ns || local.as_ref() != b"manifest" {
+                        return Err(PackageError::code("ODF_MANIFEST_ROOT_INVALID"));
+                    }
+                    root_seen = true;
+                }
+                depth = depth
+                    .checked_add(1)
+                    .ok_or_else(|| PackageError::code("ODF_MANIFEST_DEPTH_EXCEEDED"))?;
+                max_depth = max_depth.max(depth);
+                if depth > MAX_XML_DEPTH {
+                    return Err(PackageError::new(
+                        Diagnostic::error("ODF_MANIFEST_DEPTH_EXCEEDED").boundary(
+                            "xmlDepth",
+                            depth,
+                            MAX_XML_DEPTH,
+                        ),
+                    ));
+                }
+                if is_manifest_ns && local.as_ref() == b"file-entry" {
+                    file_entries.push(parse_file_entry(&element, reader.resolver())?);
+                    enforce_entry_limit(file_entries.len() as u64, max_file_entries)?;
+                } else if is_manifest_ns && local.as_ref() == b"encryption-data" {
+                    encryption_marker = true;
+                }
+            }
+            Event::Empty(element) => {
+                if !root_seen || root_closed {
+                    return Err(PackageError::code("ODF_MANIFEST_ROOT_INVALID"));
+                }
+                let is_manifest_ns = is_manifest_namespace(&resolved);
+                let local = element.local_name();
+                if is_manifest_ns && local.as_ref() == b"file-entry" {
+                    file_entries.push(parse_file_entry(&element, reader.resolver())?);
+                    enforce_entry_limit(file_entries.len() as u64, max_file_entries)?;
+                } else if is_manifest_ns && local.as_ref() == b"encryption-data" {
+                    encryption_marker = true;
+                }
+            }
+            Event::End(_) => {
+                if depth == 0 {
+                    return Err(PackageError::code("ODF_MANIFEST_XML_INVALID"));
+                }
+                depth -= 1;
+                if depth == 0 {
+                    root_closed = true;
+                }
+            }
+            Event::DocType(_) => {
+                return Err(PackageError::code("ODF_MANIFEST_DOCTYPE_FORBIDDEN"));
+            }
+            Event::Eof => break,
+            Event::Decl(_)
+            | Event::PI(_)
+            | Event::Comment(_)
+            | Event::Text(_)
+            | Event::CData(_) => {}
+            Event::GeneralRef(_) => {
+                return Err(PackageError::code(
+                    "ODF_MANIFEST_ENTITY_REFERENCE_FORBIDDEN",
+                ));
+            }
+        }
+        buffer.clear();
+    }
+
+    if !root_seen || !root_closed || depth != 0 {
+        return Err(PackageError::code("ODF_MANIFEST_ROOT_INVALID"));
+    }
+    Ok(ManifestReport {
+        file_entries,
+        encryption_marker,
+        xml_event_count,
+        max_depth,
+    })
+}
+
+fn parse_file_entry(
+    element: &BytesStart<'_>,
+    resolver: &NamespaceResolver,
+) -> Result<ManifestEntry> {
+    let mut full_path = None;
+    let mut media_type = None;
+    for attribute in element.attributes() {
+        let attribute =
+            attribute.map_err(|_| PackageError::code("ODF_MANIFEST_ATTRIBUTE_INVALID"))?;
+        let (namespace, local) = resolver.resolve_attribute(attribute.key);
+        if matches!(namespace, ResolveResult::Unknown(_)) {
+            return Err(PackageError::code("ODF_MANIFEST_NAMESPACE_PREFIX_UNKNOWN"));
+        }
+        if !is_manifest_namespace(&namespace) {
+            continue;
+        }
+        let value = attribute
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+            .map_err(|_| PackageError::code("ODF_MANIFEST_ATTRIBUTE_INVALID"))?
+            .into_owned();
+        match local.as_ref() {
+            b"full-path" => full_path = Some(value),
+            b"media-type" => media_type = Some(value),
+            _ => {}
+        }
+    }
+    Ok(ManifestEntry {
+        full_path: full_path.ok_or_else(|| PackageError::code("ODF_MANIFEST_FULL_PATH_MISSING"))?,
+        media_type: media_type
+            .ok_or_else(|| PackageError::code("ODF_MANIFEST_MEDIA_TYPE_MISSING"))?,
+    })
+}
+
+fn is_manifest_namespace(namespace: &ResolveResult<'_>) -> bool {
+    matches!(namespace, ResolveResult::Bound(Namespace(value)) if *value == MANIFEST_NS)
+}
+
+fn enforce_entry_limit(actual: u64, allowed: u64) -> Result<()> {
+    if actual > allowed {
+        return Err(PackageError::new(
+            Diagnostic::error("LIMIT_MANIFEST_ENTRY_COUNT_EXCEEDED").boundary(
+                "manifestFileEntries",
+                actual,
+                allowed,
+            ),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn parse(xml: &str) -> Result<ManifestReport> {
+        read_manifest(Cursor::new(xml.as_bytes()), 10)
+    }
+
+    #[test]
+    fn package_security_namespace_aware讀取必要欄位() {
+        let report = parse(
+            r#"<?xml version="1.0"?>
+<m:manifest xmlns:m="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">
+  <m:file-entry m:full-path="/" m:media-type="application/vnd.oasis.opendocument.text"/>
+  <m:file-entry m:full-path="content.xml" m:media-type="text/xml"/>
+</m:manifest>"#,
+        )
+        .unwrap();
+        assert_eq!(report.file_entries.len(), 2);
+        assert_eq!(report.file_entries[0].full_path, "/");
+        assert!(!report.encryption_marker);
+    }
+
+    #[test]
+    fn package_security_prefix名稱不固定但namespace必須正確() {
+        let report = parse(
+            r#"<z:manifest xmlns:z="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><z:file-entry z:full-path="/" z:media-type="x"/></z:manifest>"#,
+        )
+        .unwrap();
+        assert_eq!(report.file_entries[0].media_type, "x");
+    }
+
+    #[test]
+    fn package_security_偵測加密marker() {
+        let report = parse(
+            r#"<m:manifest xmlns:m="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><m:file-entry m:full-path="/" m:media-type="x"><m:encryption-data/></m:file-entry></m:manifest>"#,
+        )
+        .unwrap();
+        assert!(report.encryption_marker);
+    }
+
+    #[test]
+    fn package_security_拒絕doctype與entity() {
+        let xml = r#"<!DOCTYPE x [<!ENTITY y "z">]><m:manifest xmlns:m="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">&y;</m:manifest>"#;
+        assert_eq!(
+            parse(xml).unwrap_err().to_string(),
+            "ODF_MANIFEST_DOCTYPE_FORBIDDEN"
+        );
+    }
+
+    #[test]
+    fn package_security_拒絕未宣告prefix() {
+        let xml = r#"<m:manifest><m:file-entry m:full-path="/" m:media-type="x"/></m:manifest>"#;
+        assert_eq!(
+            parse(xml).unwrap_err().to_string(),
+            "ODF_MANIFEST_NAMESPACE_PREFIX_UNKNOWN"
+        );
+    }
+
+    #[test]
+    fn package_security_file_entry上限先中止() {
+        let xml = r#"<m:manifest xmlns:m="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><m:file-entry m:full-path="/" m:media-type="x"/><m:file-entry m:full-path="a" m:media-type="x"/></m:manifest>"#;
+        assert_eq!(
+            read_manifest(Cursor::new(xml.as_bytes()), 1)
+                .unwrap_err()
+                .to_string(),
+            "LIMIT_MANIFEST_ENTRY_COUNT_EXCEEDED"
+        );
+    }
+}

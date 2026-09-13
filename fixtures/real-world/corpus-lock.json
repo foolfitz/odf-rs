@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "corpusRevision": "2026-08-07.1",
+  "purpose": "ADR-0024／0025／0026／0027 所依據之真實文件觀察的錨點；非回歸 gate",
+  "citationMode": "by-reference",
+  "redistribution": {
+    "vendored": false,
+    "reason": "第三方著作，來源 repo 無 LICENSE，本 repo 不取得亦不主張再散布權",
+    "decision": "decisions/ADR-0028-real-world-corpus-citation.md"
+  },
+  "source": {
+    "commit": "c8815ce0d97c6e7e3fc932a5f9fbb52d578b102c",
+    "path": "sample_files/",
+    "retrieval": "git -C <checkout> cat-file blob <blob>",
+    "note": "工作樹可能不含這些檔案；一律自釘選 commit 取 blob"
+  },
+  "observedWith": {
+    "toolCommit": "fe61a36c856c74f940c4624d4cb35f6dc63fb8c8",
+    "measuredOn": "2026-08-07",
+    "command": "odf-tool protocol --workspace <dir> --assets <repo>",
+    "note": "project 以 offset 迴圈取至 nextOffset 為 null；projectTotalBytes 為各窗格 projectionBytes 之和"
+  },
+  "documents": [
+    {
+      "name": "02子女教育補助預借與請領.odt",
+      "blob": "c17850eb66e44c9b88c642e00879bf9f3ba112ce",
+      "bytes": 21965,
+      "sha256": "c56b68d1f698476b075e6fe7288875b7c5ba2ef9438430e186077ed746878f6c",
+      "generator": "Aspose.Words for .NET 15.12.0.0",
+      "entries": 6,
+      "uncompressedBytes": 332057,
+      "maxCompressionRatio": 17.1,
+      "maxRatioEntry": "content.xml",
+      "observed": {
+        "inspect": "ok",
+        "project": "ok",
+        "projectWindows": 1,
+        "projectNodeCount": 623,
+        "projectTotalBytes": 1231739
+      }
+    },
+    {
+      "name": "02社團服務學習-活動企劃書.odt",
+      "blob": "f2b57ee54e0c95439ffb3acd20e3e7c4e1d566ea",
+      "bytes": 40464,
+      "sha256": "2057ef37005fcd707ffd31ce990a46941835e519fc24f70980215f7c54b28d7b",
+      "generator": "MODA_ODF_Application_Tools/3.8.2.1$Windows_X86_64 LibreOffice_project/e8932f1d24d93fcd5c5ccc6358e93f378821ee45",
+      "entries": 17,
+      "uncompressedBytes": 247907,
+      "maxCompressionRatio": 19.6,
+      "maxRatioEntry": "content.xml",
+      "observed": {
+        "inspect": "ok",
+        "project": "ok",
+        "projectWindows": 1,
+        "projectNodeCount": 648,
+        "projectTotalBytes": 1594362
+      }
+    },
+    {
+      "name": "231604593.odt",
+      "blob": "9ec4bced58d21b68405e87d49e9cd17d621f1348",
+      "bytes": 50580,
+      "sha256": "e3be2d06d6d470a3ca29b79ef5f89d53608e73157a34ffa2cd3c624a0afb5df1",
+      "generator": "MODA_ODF_Application_Tools/3.8.2.1$Windows_X86_64 LibreOffice_project/e8932f1d24d93fcd5c5ccc6358e93f378821ee45",
+      "entries": 17,
+      "uncompressedBytes": 307012,
+      "maxCompressionRatio": 16.4,
+      "maxRatioEntry": "styles.xml",
+      "observed": {
+        "inspect": "ok",
+        "project": "ok",
+        "projectWindows": 1,
+        "projectNodeCount": 630,
+        "projectTotalBytes": 1800880
+      }
+    },
+    {
+      "name": "26_臺南市政府工務局中程施政計畫_112年度至115年度_.odt",
+      "blob": "80b982503978c189f47d1b7c101310dfabe06d7c",
+      "bytes": 329542,
+      "sha256": "22f7324a50849fe3e5049cae80a8b7dec395a3f5a63392c15074a584d84d7e55",
+      "generator": "MODA_ODF_Application_Tools/4.0.1.2$Linux_X86_64 LibreOffice_project/4fe7fa5f4f65f5dd3193a39e152fc48afcc93fee",
+      "entries": 17,
+      "uncompressedBytes": 4397005,
+      "maxCompressionRatio": 18.9,
+      "maxRatioEntry": "styles.xml",
+      "observed": {
+        "inspect": "ok",
+        "project": "ok",
+        "projectWindows": 20,
+        "projectNodeCount": 12157,
+        "projectTotalBytes": 61903549
+      }
+    },
+    {
+      "name": "中國文化大學社團傳票(範例).odt",
+      "blob": "c4f14bd8d7334d939ddd978edd304fe1870ae87d",
+      "bytes": 24687,
+      "sha256": "b353f7946ca5f2d134ce6ac1776a1f79b17b16d73fb16d119db3f6bd3cb14fa8",
+      "generator": "MODA_ODF_Application_Tools/3.8.2.1$Windows_X86_64 LibreOffice_project/e8932f1d24d93fcd5c5ccc6358e93f378821ee45",
+      "entries": 17,
+      "uncompressedBytes": 305572,
+      "maxCompressionRatio": 21.0,
+      "maxRatioEntry": "styles.xml",
+      "observed": {
+        "inspect": "ok",
+        "project": "ok",
+        "projectWindows": 1,
+        "projectNodeCount": 261,
+        "projectTotalBytes": 1022289
+      }
+    },
+    {
+      "name": "商業登記申請書.odt",
+      "blob": "3b2e4e853751779eda48f0e10b5f1385acd9994b",
+      "bytes": 52234,
+      "sha256": "00346bbaacad7d3395c452947cf997f9a66b69ed48ae521a60e726eeaef35372",
+      "generator": "MODA_ODF_Application_Tools/3.8.2.1$Windows_X86_64 LibreOffice_project/e8932f1d24d93fcd5c5ccc6358e93f378821ee45",
+      "entries": 17,
+      "uncompressedBytes": 242869,
+      "maxCompressionRatio": 16.4,
+      "maxRatioEntry": "content.xml",
+      "observed": {
+        "inspect": "ok",
+        "project": "ok",
+        "projectWindows": 1,
+        "projectNodeCount": 497,
+        "projectTotalBytes": 2327744
+      }
+    },
+    {
+      "name": "序號1.申請全國性社會團體操作手冊.odt",
+      "blob": "04dcf17163c5ec252e00b9601b55f92e7f757d1c",
+      "bytes": 1850963,
+      "sha256": "6ef2f452af1c5e0f0fbeb218d39698edc7d6304de54a30d0a80551779d525ca2",
+      "generator": "MODA_ODF_Application_Tools/3.8.2.1$Windows_X86_64 LibreOffice_project/e8932f1d24d93fcd5c5ccc6358e93f378821ee45",
+      "entries": 37,
+      "uncompressedBytes": 3579629,
+      "maxCompressionRatio": 19.5,
+      "maxRatioEntry": "styles.xml",
+      "observed": {
+        "inspect": "ok",
+        "project": "ok",
+        "projectWindows": 9,
+        "projectNodeCount": 8631,
+        "projectTotalBytes": 28009010
+      }
+    },
+    {
+      "name": "採購規格書（WORD檔）.odt",
+      "blob": "b277e91d3245f2397dc3aa0950beeaa496c334f1",
+      "bytes": 353426,
+      "sha256": "b5534e0015a4e97f33f73b2fb82ec50a0aa5687cf9c15865066972b7d5b68867",
+      "generator": "MODA_ODF_Application_Tools/3.8.2.1$Windows_X86_64 LibreOffice_project/e8932f1d24d93fcd5c5ccc6358e93f378821ee45",
+      "entries": 19,
+      "uncompressedBytes": 19835739,
+      "maxCompressionRatio": 113.1,
+      "maxRatioEntry": "Pictures/1127DA1800021F5D0000A97E2895209B.emf",
+      "observed": {
+        "inspect": "ok",
+        "project": "ok",
+        "projectWindows": 1,
+        "projectNodeCount": 326,
+        "projectTotalBytes": 626669
+      }
+    },
+    {
+      "name": "調味醬食品製造業標準作業程序書範本.odt",
+      "blob": "f11bc66cfeaf7538f24f389044b3f155844eaeaf",
+      "bytes": 438044,
+      "sha256": "64b40df37ced6e85d5f298d6096336a585ef143cf6d95764e9e53c5c1a1e472f",
+      "generator": "MODA_ODF_Application_Tools/3.8.2.1$Windows_X86_64 LibreOffice_project/e8932f1d24d93fcd5c5ccc6358e93f378821ee45",
+      "entries": 20,
+      "uncompressedBytes": 3582519,
+      "maxCompressionRatio": 26.2,
+      "maxRatioEntry": "content.xml",
+      "observed": {
+        "inspect": "ok",
+        "project": "ok",
+        "projectWindows": 12,
+        "projectNodeCount": 11755,
+        "projectTotalBytes": 36027354
+      }
+    },
+    {
+      "name": "電子發票字軌號碼(含整合服務平台功能啟用停用)申請書-1120831版.odt",
+      "blob": "63fc66c346dbc4a958257a7e98c16ecc09b8eb1f",
+      "bytes": 54838,
+      "sha256": "89ed598000ff0c9b106f4cf9997ca6ab5648d9ff88d8bee515f6d177aece132a",
+      "generator": "MODA_ODF_Application_Tools/3.8.2.1$Windows_X86_64 LibreOffice_project/e8932f1d24d93fcd5c5ccc6358e93f378821ee45",
+      "entries": 17,
+      "uncompressedBytes": 284783,
+      "maxCompressionRatio": 15.7,
+      "maxRatioEntry": "content.xml",
+      "observed": {
+        "inspect": "ok",
+        "project": "ok",
+        "projectWindows": 1,
+        "projectNodeCount": 836,
+        "projectTotalBytes": 2526584
+      }
+    }
+  ]
+}

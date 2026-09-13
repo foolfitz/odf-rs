@@ -1,0 +1,12 @@
+{
+  "declaredLicense": "MIT/Apache-2.0",
+  "authors": [
+    "Devin R <devin.ragotzy@gmail.com>"
+  ],
+  "repository": "https://github.com/whatisaphone/genawaiter",
+  "cargoTomlOrigSha256": "a1c63a093f4df6472cb3fd912e5e94c22b13632963b95d444ecf491572be2c5b",
+  "vcsInfoSha256": "b2bc595035ac43300b0bddfaaede077837f7c4d2e6c4ac2a36bab431a22526cd",
+  "vcsCommit": "f48046a9f66fbd2e535d5614fa7fe0d0b1a6a046",
+  "upstreamPackageOmission": true,
+  "note": "crate tarball與固定repository revision未提供獨立LICENSE檔；保存實際manifest宣告與SPDX標準全文。"
+}

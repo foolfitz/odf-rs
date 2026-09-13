@@ -1,0 +1,30 @@
+{
+ "schemaVersion": 1,
+ "protocolVersion": 1,
+ "requestSchema": {
+  "path": "schemas/protocol/v1/request.schema.json",
+  "sha256": "7dde90038e900af419eca86ea474aef60266e0445fbf8edbb99d18d7e552c009"
+ },
+ "responseSchema": {
+  "path": "schemas/protocol/v1/response.schema.json",
+  "sha256": "ae69097abe603877dcb1a139b1f20514eabb37a3b9b0130b88948e1d40f956b6"
+ },
+ "protocolSchemaSha256": "d396954c7ac65abf6fe87fbe02c81001694bed2c4949b3bc47ba8df05e6a736f",
+ "operationRegistry": {
+  "path": "schemas/operations/registry.json",
+  "sha256": "5426a14eb4f0eaf378defdf547e2aeff6e83c941415ea9d3ca558cdacad11e7b"
+ },
+ "schemaLock": {
+  "path": "schemas/schema-lock.json",
+  "sha256": "ff99441c133d76313ee76af2ac89f837e2a113a92c848d817c487c053f44a5e6"
+ },
+ "formalDenominators": {
+  "requestCases": 36,
+  "stdioCases": 24,
+  "errorClasses": 18,
+  "errorRepeatsPerClass": 10,
+  "hostAttackCases": 20,
+  "realHostFlows": 4,
+  "planRepeats": 10
+ }
+}

@@ -1,0 +1,1301 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:odf-rs:protocol:v1:request",
+ "title": "odf-rs tool protocol v1 request",
+ "oneOf": [
+  {
+   "$ref": "#/$defs/inspectRequest"
+  },
+  {
+   "$ref": "#/$defs/projectRequest"
+  },
+  {
+   "$ref": "#/$defs/validateRequest"
+  },
+  {
+   "$ref": "#/$defs/applyPlanRequest"
+  },
+  {
+   "$ref": "#/$defs/applyCommitRequest"
+  },
+  {
+   "$ref": "#/$defs/repairPlanRequest"
+  },
+  {
+   "$ref": "#/$defs/repairCommitRequest"
+  }
+ ],
+ "$defs": {
+  "requestId": {
+   "type": "string",
+   "minLength": 1,
+   "maxLength": 64,
+   "pattern": "^[A-Za-z0-9._-]+$"
+  },
+  "relativePath": {
+   "type": "string",
+   "minLength": 1,
+   "maxLength": 4096
+  },
+  "sha256": {
+   "type": "string",
+   "pattern": "^[0-9a-f]{64}$"
+  },
+  "inspectOptions": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  },
+  "projectOptions": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "offset": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1000000
+    }
+   }
+  },
+  "validationOptions": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "validationProfile"
+   ],
+   "properties": {
+    "validationProfile": {
+     "enum": [
+      "strict-odf",
+      "preservation-lab",
+      "extended-odf"
+     ]
+    },
+    "odfVersion": {
+     "enum": [
+      "1.1",
+      "1.2",
+      "1.3",
+      "1.4"
+     ]
+    }
+   }
+  },
+  "applyPlanOptions": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "validationProfile",
+    "mode"
+   ],
+   "properties": {
+    "validationProfile": {
+     "enum": [
+      "strict-odf",
+      "preservation-lab",
+      "extended-odf"
+     ]
+    },
+    "odfVersion": {
+     "enum": [
+      "1.1",
+      "1.2",
+      "1.3",
+      "1.4"
+     ]
+    },
+    "mode": {
+     "const": "plan"
+    }
+   }
+  },
+  "applyCommitOptions": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "validationProfile",
+    "mode"
+   ],
+   "properties": {
+    "validationProfile": {
+     "enum": [
+      "strict-odf",
+      "preservation-lab",
+      "extended-odf"
+     ]
+    },
+    "odfVersion": {
+     "enum": [
+      "1.1",
+      "1.2",
+      "1.3",
+      "1.4"
+     ]
+    },
+    "mode": {
+     "const": "commit"
+    }
+   }
+  },
+  "experimentalOperationArguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "replacementText"
+   ],
+   "properties": {
+    "replacementText": {
+     "type": "string",
+     "maxLength": 4096
+    }
+   }
+  },
+  "experimentalOperationPreconditions": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "currentTextSha256",
+    "expectedMatches"
+   ],
+   "properties": {
+    "currentTextSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "expectedMatches": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000
+    }
+   }
+  },
+  "semanticName": {
+   "type": "string",
+   "minLength": 1,
+   "maxLength": 128,
+   "pattern": "^[^\\u0000-\\u001F\\u007F/:@*\\[\\]<>\\\"'\\\\]+$"
+  },
+  "productionOperationPreconditions": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "expectedMatches",
+    "expectedValueSha256"
+   ],
+   "properties": {
+    "expectedMatches": {
+     "const": 1
+    },
+    "expectedValueSha256": {
+     "$ref": "#/$defs/sha256"
+    }
+   }
+  },
+  "textOperationArguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "text"
+   ],
+   "properties": {
+    "text": {
+     "type": "string",
+     "maxLength": 100000
+    }
+   }
+  },
+  "frameTextOperationArguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "text"
+   ],
+   "properties": {
+    "text": {
+     "type": "string",
+     "maxLength": 16000
+    }
+   }
+  },
+  "experimentalOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments",
+    "preconditions"
+   ],
+   "properties": {
+    "name": {
+     "const": "experimental_replace_text"
+    },
+    "operationVersion": {
+     "const": 0
+    },
+    "target": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 1024
+    },
+    "arguments": {
+     "$ref": "#/$defs/experimentalOperationArguments"
+    },
+    "preconditions": {
+     "$ref": "#/$defs/experimentalOperationPreconditions"
+    }
+   }
+  },
+  "replaceTextBlockOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments",
+    "preconditions"
+   ],
+   "properties": {
+    "name": {
+     "const": "replace_text_block"
+    },
+    "operationVersion": {
+     "const": 3
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "anchorType",
+      "anchor"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "text"
+      },
+      "anchorType": {
+       "const": "bookmark"
+      },
+      "anchor": {
+       "$ref": "#/$defs/semanticName"
+      }
+     }
+    },
+    "arguments": {
+     "$ref": "#/$defs/textOperationArguments"
+    },
+    "preconditions": {
+     "$ref": "#/$defs/productionOperationPreconditions"
+    }
+   }
+  },
+  "paragraphPath": {
+   "type": "string",
+   "pattern": "^[0-9]{1,4}(/[0-9]{1,4}){0,15}$"
+  },
+  "stylePropertyKey": {
+   "type": "string",
+   "maxLength": 128,
+   "pattern": "^style:[a-z-]+-properties/[a-z][a-z0-9]*:[a-zA-Z][a-zA-Z0-9-]*$"
+  },
+  "stylePropertyValue": {
+   "type": "string",
+   "minLength": 1,
+   "maxLength": 1024
+  },
+  "stylePropertyAssignment": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "propertyKey",
+    "propertyValue"
+   ],
+   "properties": {
+    "propertyKey": {
+     "$ref": "#/$defs/stylePropertyKey"
+    },
+    "propertyValue": {
+     "$ref": "#/$defs/stylePropertyValue"
+    }
+   }
+  },
+  "setStylePropertiesOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments",
+    "preconditions"
+   ],
+   "properties": {
+    "name": {
+     "const": "set_style_properties"
+    },
+    "operationVersion": {
+     "const": 7
+    },
+    "target": {
+     "oneOf": [
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "documentFamily",
+        "anchorType",
+        "anchor"
+       ],
+       "properties": {
+        "documentFamily": {
+         "const": "text"
+        },
+        "anchorType": {
+         "const": "paragraph-path"
+        },
+        "anchor": {
+         "$ref": "#/$defs/paragraphPath"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "documentFamily",
+        "anchorType",
+        "anchor"
+       ],
+       "properties": {
+        "documentFamily": {
+         "const": "text"
+        },
+        "anchorType": {
+         "const": "style-name"
+        },
+        "anchor": {
+         "$ref": "#/$defs/semanticName"
+        }
+       }
+      }
+     ]
+    },
+    "arguments": {
+     "$ref": "#/$defs/stylePropertyAssignment"
+    },
+    "preconditions": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "expectedStyleName"
+     ],
+     "properties": {
+      "expectedStyleName": {
+       "$ref": "#/$defs/semanticName"
+      }
+     }
+    }
+   }
+  },
+  "createParagraphStyleOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments",
+    "preconditions"
+   ],
+   "properties": {
+    "name": {
+     "const": "create_paragraph_style"
+    },
+    "operationVersion": {
+     "const": 3
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "anchorType",
+      "anchor"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "text"
+      },
+      "anchorType": {
+       "const": "style-catalog"
+      },
+      "anchor": {
+       "$ref": "#/$defs/semanticName"
+      }
+     }
+    },
+    "arguments": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "styleProperties"
+     ],
+     "properties": {
+      "parentStyleName": {
+       "$ref": "#/$defs/semanticName"
+      },
+      "styleProperties": {
+       "type": "array",
+       "minItems": 1,
+       "maxItems": 32,
+       "items": {
+        "$ref": "#/$defs/stylePropertyAssignment"
+       }
+      }
+     }
+    },
+    "preconditions": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "expectedAbsent"
+     ],
+     "properties": {
+      "expectedAbsent": {
+       "const": true
+      }
+     }
+    }
+   }
+  },
+  "reanchorParagraphStyleOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments",
+    "preconditions"
+   ],
+   "properties": {
+    "name": {
+     "const": "reanchor_paragraph_style"
+    },
+    "operationVersion": {
+     "const": 3
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "anchorType",
+      "anchor"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "text"
+      },
+      "anchorType": {
+       "const": "paragraph-path"
+      },
+      "anchor": {
+       "$ref": "#/$defs/paragraphPath"
+      }
+     }
+    },
+    "arguments": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "styleName"
+     ],
+     "properties": {
+      "styleName": {
+       "$ref": "#/$defs/semanticName"
+      }
+     }
+    },
+    "preconditions": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "expectedStyleName"
+     ],
+     "properties": {
+      "expectedStyleName": {
+       "$ref": "#/$defs/semanticName"
+      }
+     }
+    }
+   }
+  },
+  "scalarOperationValue": {
+   "oneOf": [
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "type",
+      "value"
+     ],
+     "properties": {
+      "type": {
+       "const": "string"
+      },
+      "value": {
+       "type": "string",
+       "maxLength": 100000
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "type",
+      "value"
+     ],
+     "properties": {
+      "type": {
+       "const": "number"
+      },
+      "value": {
+       "type": "number"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "type",
+      "value"
+     ],
+     "properties": {
+      "type": {
+       "const": "boolean"
+      },
+      "value": {
+       "type": "boolean"
+      }
+     }
+    }
+   ]
+  },
+  "setCellRangeValuesOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments",
+    "preconditions"
+   ],
+   "properties": {
+    "name": {
+     "const": "set_cell_range_values"
+    },
+    "operationVersion": {
+     "const": 3
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "sheetName",
+      "range"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "spreadsheet"
+      },
+      "sheetName": {
+       "$ref": "#/$defs/semanticName"
+      },
+      "range": {
+       "type": "string",
+       "minLength": 2,
+       "maxLength": 32,
+       "pattern": "^[A-Z]+[1-9][0-9]*(:[A-Z]+[1-9][0-9]*)?$"
+      }
+     }
+    },
+    "arguments": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "values"
+     ],
+     "properties": {
+      "values": {
+       "type": "array",
+       "minItems": 1,
+       "maxItems": 10000,
+       "items": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 10000,
+        "items": {
+         "$ref": "#/$defs/scalarOperationValue"
+        }
+       }
+      }
+     }
+    },
+    "preconditions": {
+     "$ref": "#/$defs/productionOperationPreconditions"
+    }
+   }
+  },
+  "replaceTextFrameTextOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments",
+    "preconditions"
+   ],
+   "properties": {
+    "name": {
+     "const": "replace_text_frame_text"
+    },
+    "operationVersion": {
+     "const": 4
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "slideName",
+      "frameName"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "presentation"
+      },
+      "slideName": {
+       "$ref": "#/$defs/semanticName"
+      },
+      "frameName": {
+       "$ref": "#/$defs/semanticName"
+      }
+     }
+    },
+    "arguments": {
+     "$ref": "#/$defs/frameTextOperationArguments"
+    },
+    "preconditions": {
+     "$ref": "#/$defs/productionOperationPreconditions"
+    }
+   }
+  },
+  "operation": {
+   "oneOf": [
+    {
+     "$ref": "#/$defs/replaceTextBlockOperation"
+    },
+    {
+     "$ref": "#/$defs/setCellRangeValuesOperation"
+    },
+    {
+     "$ref": "#/$defs/replaceTextFrameTextOperation"
+    },
+    {
+     "$ref": "#/$defs/setStylePropertiesOperation"
+    },
+    {
+     "$ref": "#/$defs/createParagraphStyleOperation"
+    },
+    {
+     "$ref": "#/$defs/reanchorParagraphStyleOperation"
+    },
+    {
+     "$ref": "#/$defs/experimentalOperation"
+    }
+   ]
+  },
+  "inspectRequest": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "protocolVersion",
+    "requestId",
+    "action",
+    "source",
+    "expectedSourceSha256",
+    "options"
+   ],
+   "properties": {
+    "protocolVersion": {
+     "const": 1
+    },
+    "requestId": {
+     "$ref": "#/$defs/requestId"
+    },
+    "action": {
+     "const": "inspect"
+    },
+    "source": {
+     "$ref": "#/$defs/relativePath"
+    },
+    "expectedSourceSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "options": {
+     "$ref": "#/$defs/inspectOptions"
+    }
+   }
+  },
+  "projectRequest": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "protocolVersion",
+    "requestId",
+    "action",
+    "source",
+    "expectedSourceSha256",
+    "options"
+   ],
+   "properties": {
+    "protocolVersion": {
+     "const": 1
+    },
+    "requestId": {
+     "$ref": "#/$defs/requestId"
+    },
+    "action": {
+     "const": "project"
+    },
+    "source": {
+     "$ref": "#/$defs/relativePath"
+    },
+    "expectedSourceSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "options": {
+     "$ref": "#/$defs/projectOptions"
+    }
+   }
+  },
+  "validateRequest": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "protocolVersion",
+    "requestId",
+    "action",
+    "source",
+    "expectedSourceSha256",
+    "options"
+   ],
+   "properties": {
+    "protocolVersion": {
+     "const": 1
+    },
+    "requestId": {
+     "$ref": "#/$defs/requestId"
+    },
+    "action": {
+     "const": "validate"
+    },
+    "source": {
+     "$ref": "#/$defs/relativePath"
+    },
+    "expectedSourceSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "options": {
+     "$ref": "#/$defs/validationOptions"
+    }
+   }
+  },
+  "applyPlanRequest": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "protocolVersion",
+    "requestId",
+    "action",
+    "source",
+    "expectedSourceSha256",
+    "output",
+    "operations",
+    "options"
+   ],
+   "properties": {
+    "protocolVersion": {
+     "const": 1
+    },
+    "requestId": {
+     "$ref": "#/$defs/requestId"
+    },
+    "action": {
+     "const": "apply"
+    },
+    "source": {
+     "$ref": "#/$defs/relativePath"
+    },
+    "expectedSourceSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "output": {
+     "$ref": "#/$defs/relativePath"
+    },
+    "operations": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 100,
+     "items": {
+      "$ref": "#/$defs/operation"
+     }
+    },
+    "options": {
+     "$ref": "#/$defs/applyPlanOptions"
+    }
+   }
+  },
+  "repairPlanOptions": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "validationProfile",
+    "mode"
+   ],
+   "properties": {
+    "validationProfile": {
+     "enum": [
+      "strict-odf",
+      "preservation-lab",
+      "extended-odf"
+     ]
+    },
+    "odfVersion": {
+     "enum": [
+      "1.1",
+      "1.2",
+      "1.3",
+      "1.4"
+     ]
+    },
+    "mode": {
+     "const": "plan"
+    }
+   }
+  },
+  "repairCommitOptions": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "validationProfile",
+    "mode"
+   ],
+   "properties": {
+    "validationProfile": {
+     "enum": [
+      "strict-odf",
+      "preservation-lab",
+      "extended-odf"
+     ]
+    },
+    "odfVersion": {
+     "enum": [
+      "1.1",
+      "1.2",
+      "1.3",
+      "1.4"
+     ]
+    },
+    "mode": {
+     "const": "commit"
+    }
+   }
+  },
+  "experimentalRepairOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments"
+   ],
+   "properties": {
+    "name": {
+     "const": "experimental_drop_unused_paragraph_styles"
+    },
+    "operationVersion": {
+     "const": 0
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "scope"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "text"
+      },
+      "scope": {
+       "const": "document"
+      }
+     }
+    },
+    "arguments": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "sabotagePart": {
+       "const": "styles.xml"
+      }
+     }
+    }
+   }
+  },
+  "deleteUnusedAutomaticStylesOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments"
+   ],
+   "properties": {
+    "name": {
+     "const": "delete_unused_automatic_styles"
+    },
+    "operationVersion": {
+     "const": 9
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "scope",
+      "styleFamily"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "text"
+      },
+      "scope": {
+       "const": "document"
+      },
+      "styleFamily": {
+       "enum": [
+        "paragraph",
+        "text",
+        "table-cell"
+       ]
+      }
+     }
+    },
+    "arguments": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {}
+    }
+   }
+  },
+  "convergeDuplicateAutomaticStylesOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments"
+   ],
+   "properties": {
+    "name": {
+     "const": "converge_duplicate_automatic_styles"
+    },
+    "operationVersion": {
+     "const": 12
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "scope",
+      "styleFamily"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "text"
+      },
+      "scope": {
+       "const": "document"
+      },
+      "styleFamily": {
+       "enum": [
+        "paragraph",
+        "text",
+        "table-cell"
+       ]
+      }
+     }
+    },
+    "arguments": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {}
+    }
+   }
+  },
+  "deleteUnusedConvertedNamedStylesOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments"
+   ],
+   "properties": {
+    "name": {
+     "const": "delete_unused_converted_named_styles"
+    },
+    "operationVersion": {
+     "const": 4
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "scope"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "text"
+      },
+      "scope": {
+       "const": "document"
+      }
+     }
+    },
+    "arguments": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {}
+    }
+   }
+  },
+  "renameConvertedNamedStylesOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments"
+   ],
+   "properties": {
+    "name": {
+     "const": "rename_converted_named_styles"
+    },
+    "operationVersion": {
+     "const": 4
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "scope"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "text"
+      },
+      "scope": {
+       "const": "document"
+      }
+     }
+    },
+    "arguments": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {}
+    }
+   }
+  },
+  "repairOperation": {
+   "oneOf": [
+    {
+     "$ref": "#/$defs/deleteUnusedAutomaticStylesOperation"
+    },
+    {
+     "$ref": "#/$defs/convergeDuplicateAutomaticStylesOperation"
+    },
+    {
+     "$ref": "#/$defs/deleteUnusedConvertedNamedStylesOperation"
+    },
+    {
+     "$ref": "#/$defs/renameConvertedNamedStylesOperation"
+    },
+    {
+     "$ref": "#/$defs/experimentalRepairOperation"
+    }
+   ]
+  },
+  "repairPlanRequest": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "protocolVersion",
+    "requestId",
+    "action",
+    "source",
+    "expectedSourceSha256",
+    "output",
+    "operations",
+    "options"
+   ],
+   "properties": {
+    "protocolVersion": {
+     "const": 1
+    },
+    "requestId": {
+     "$ref": "#/$defs/requestId"
+    },
+    "action": {
+     "const": "repair"
+    },
+    "source": {
+     "$ref": "#/$defs/relativePath"
+    },
+    "expectedSourceSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "output": {
+     "$ref": "#/$defs/relativePath"
+    },
+    "operations": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 1,
+     "items": {
+      "$ref": "#/$defs/repairOperation"
+     }
+    },
+    "options": {
+     "$ref": "#/$defs/repairPlanOptions"
+    }
+   }
+  },
+  "repairCommitRequest": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "protocolVersion",
+    "requestId",
+    "action",
+    "source",
+    "expectedSourceSha256",
+    "output",
+    "operations",
+    "options",
+    "expectedPlanSha256"
+   ],
+   "properties": {
+    "protocolVersion": {
+     "const": 1
+    },
+    "requestId": {
+     "$ref": "#/$defs/requestId"
+    },
+    "action": {
+     "const": "repair"
+    },
+    "source": {
+     "$ref": "#/$defs/relativePath"
+    },
+    "expectedSourceSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "output": {
+     "$ref": "#/$defs/relativePath"
+    },
+    "operations": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 1,
+     "items": {
+      "$ref": "#/$defs/repairOperation"
+     }
+    },
+    "options": {
+     "$ref": "#/$defs/repairCommitOptions"
+    },
+    "expectedPlanSha256": {
+     "$ref": "#/$defs/sha256"
+    }
+   }
+  },
+  "applyCommitRequest": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "protocolVersion",
+    "requestId",
+    "action",
+    "source",
+    "expectedSourceSha256",
+    "output",
+    "operations",
+    "options",
+    "expectedPlanSha256"
+   ],
+   "properties": {
+    "protocolVersion": {
+     "const": 1
+    },
+    "requestId": {
+     "$ref": "#/$defs/requestId"
+    },
+    "action": {
+     "const": "apply"
+    },
+    "source": {
+     "$ref": "#/$defs/relativePath"
+    },
+    "expectedSourceSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "output": {
+     "$ref": "#/$defs/relativePath"
+    },
+    "operations": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 100,
+     "items": {
+      "$ref": "#/$defs/operation"
+     }
+    },
+    "options": {
+     "$ref": "#/$defs/applyCommitOptions"
+    },
+    "expectedPlanSha256": {
+     "$ref": "#/$defs/sha256"
+    }
+   }
+  }
+ }
+}

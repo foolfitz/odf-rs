@@ -1,0 +1,733 @@
+{
+  "schemaVersion": 1,
+  "fixtureRevision": "2026-08-03.1",
+  "generatedAt": "2026-08-03T20:00:00+08:00",
+  "generatedBy": "tools/build_phase2_fixtures.py",
+  "license": "MIT OR Apache-2.0",
+  "baseCorpusRevision": "2026-08-03.4",
+  "baseCorpusManifestSha256": "60fc2bd307922f345741454e4f27c45261a4bbb43cd2c1730840b2761aebc61f",
+  "resourceProfile": "experimental-default-v1",
+  "cases": [
+    {
+      "id": "P2-ALIEN",
+      "family": "ODT",
+      "path": "fixtures/phase2/P2-ALIEN.odt",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mime": "application/vnd.oasis.opendocument.text",
+      "size": 1261,
+      "sha256": "a15e971f5301e41341b07c45fd6c6172dba13c79ce4064cc9d4117c3af72c248",
+      "contentXmlBytes": 1141,
+      "contentXmlSha256": "a05b7ed0a8b69333ff16bcacf153bc5d2a26b888b146569efccb6911a4de6fef",
+      "entryCount": 4,
+      "entries": [
+        {
+          "path": "mimetype",
+          "compressionMethod": "STORED",
+          "crc32": "0c32c65e",
+          "compressedBytes": 39,
+          "uncompressedBytes": 39
+        },
+        {
+          "path": "content.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "36da6fb8",
+          "compressedBytes": 490,
+          "uncompressedBytes": 1141
+        },
+        {
+          "path": "Thumbnails/thumbnail.png",
+          "compressionMethod": "DEFLATED",
+          "crc32": "739f6b61",
+          "compressedBytes": 63,
+          "uncompressedBytes": 68
+        },
+        {
+          "path": "META-INF/manifest.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "dcc52201",
+          "compressedBytes": 215,
+          "uncompressedBytes": 497
+        }
+      ],
+      "anchor": {
+        "kind": "bookmark",
+        "name": "p2-target"
+      },
+      "expectedMatches": 1,
+      "beforeTextSha256": "3c73534f36ae89b71a2b0f9013af84dc5c1fad582efc9599f31e5e944c920b7e",
+      "replacementText": "Phase 2 已修改",
+      "afterTextSha256": "f95378badb77e6478fd8dde4d5fc8b1bc98b64ccba3219003bdd9e21d8e96b76",
+      "knownFeatures": [
+        "alien elements and attributes",
+        "default namespace and undeclaration",
+        "nested prefix shadowing",
+        "two comments",
+        "two processing instructions",
+        "CDATA and significant whitespace"
+      ],
+      "qnameAssertions": [
+        {
+          "kind": "attribute",
+          "localName": "qname",
+          "value": "a:outer"
+        },
+        {
+          "kind": "attribute",
+          "localName": "ref",
+          "value": "a:item"
+        },
+        {
+          "kind": "text",
+          "elementLocalName": "shadow",
+          "value": "a:value"
+        }
+      ],
+      "expectedOracleVerdict": {
+        "jing20220510Canonical": "VALID",
+        "openpreserve0.20-beta-1Extended": "VALID",
+        "odfdom0.13.0Load": "LOAD",
+        "libreOffice26.2.4.2Reopen": "OPEN"
+      },
+      "source": {
+        "baseId": "CORPUS-ALIEN",
+        "baseSha256": "3acfcc30b5e1cee9df997d500b1a541cb5fb25c40e15a76e5a5fad43daaa81a7",
+        "builder": "tools/build_phase2_fixtures.py"
+      },
+      "casePath": "fixtures/phase2/cases/P2-ALIEN.json",
+      "caseSha256": "94907a4af504d59cba05901606d4ccd180c8a5d03984f74559600f1a9ef72b36"
+    },
+    {
+      "id": "P2-LARGE-CONTENT",
+      "family": "ODT",
+      "path": "fixtures/phase2/P2-LARGE-CONTENT.odt",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mime": "application/vnd.oasis.opendocument.text",
+      "size": 4731303,
+      "sha256": "282ff035703ccd263242bc30fdee4049e588da08a6c83d18bd75cca94543ff96",
+      "contentXmlBytes": 4723265,
+      "contentXmlSha256": "a6477f2d8cbfd5bc74faf23cbec2052e07189e8d26ebb86997190af169a532c5",
+      "entryCount": 9,
+      "entries": [
+        {
+          "path": "mimetype",
+          "compressionMethod": "STORED",
+          "crc32": "0c32c65e",
+          "compressedBytes": 39,
+          "uncompressedBytes": 39
+        },
+        {
+          "path": "Configurations2/",
+          "compressionMethod": "STORED",
+          "crc32": "00000000",
+          "compressedBytes": 0,
+          "uncompressedBytes": 0
+        },
+        {
+          "path": "styles.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "5e443edf",
+          "compressedBytes": 2022,
+          "uncompressedBytes": 11661
+        },
+        {
+          "path": "manifest.rdf",
+          "compressionMethod": "DEFLATED",
+          "crc32": "d268f7b4",
+          "compressedBytes": 261,
+          "uncompressedBytes": 899
+        },
+        {
+          "path": "content.xml",
+          "compressionMethod": "STORED",
+          "crc32": "9dce312a",
+          "compressedBytes": 4723265,
+          "uncompressedBytes": 4723265
+        },
+        {
+          "path": "meta.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "49d94d7e",
+          "compressedBytes": 446,
+          "uncompressedBytes": 972
+        },
+        {
+          "path": "settings.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "cb81f51c",
+          "compressedBytes": 2162,
+          "uncompressedBytes": 15325
+        },
+        {
+          "path": "Thumbnails/thumbnail.png",
+          "compressionMethod": "STORED",
+          "crc32": "b8e0d355",
+          "compressedBytes": 1857,
+          "uncompressedBytes": 1857
+        },
+        {
+          "path": "META-INF/manifest.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "ae87dc19",
+          "compressedBytes": 301,
+          "uncompressedBytes": 1061
+        }
+      ],
+      "anchor": {
+        "kind": "bookmark",
+        "name": "p2-target"
+      },
+      "expectedMatches": 1,
+      "beforeTextSha256": "8816e400967f23ced59dad39ed2f55ff8661de98d70e20aab587bb14ab7194de",
+      "replacementText": "Phase 2 已修改",
+      "afterTextSha256": "f95378badb77e6478fd8dde4d5fc8b1bc98b64ccba3219003bdd9e21d8e96b76",
+      "knownFeatures": [
+        "20,000 synthetic paragraphs",
+        "stored content.xml",
+        "unique bookmark anchor"
+      ],
+      "qnameAssertions": [],
+      "expectedOracleVerdict": {
+        "jing20220510Canonical": "VALID",
+        "openpreserve0.20-beta-1Extended": "VALID",
+        "odfdom0.13.0Load": "LOAD",
+        "libreOffice26.2.4.2Reopen": "OPEN"
+      },
+      "source": {
+        "baseId": "CORPUS-ODT-MIN",
+        "baseSha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa",
+        "builder": "tools/build_phase2_fixtures.py"
+      },
+      "casePath": "fixtures/phase2/cases/P2-LARGE-CONTENT.json",
+      "caseSha256": "c66d8aa166cc454047b8ead0b787659b6e629a5c487b489ee12a264fe8f78cd6"
+    },
+    {
+      "id": "P2-MEDIA",
+      "family": "ODT",
+      "path": "fixtures/phase2/P2-MEDIA.odt",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mime": "application/vnd.oasis.opendocument.text",
+      "size": 8724,
+      "sha256": "c0d83eaf504971642709af9872c5306047aad49f281f060f01f1f00d1dcc60ce",
+      "contentXmlBytes": 3958,
+      "contentXmlSha256": "3817fee07af44fa81c38ab798f39f94ba0e86463eae2d81377689724ab8bb7b4",
+      "entryCount": 10,
+      "entries": [
+        {
+          "path": "mimetype",
+          "compressionMethod": "STORED",
+          "crc32": "0c32c65e",
+          "compressedBytes": 39,
+          "uncompressedBytes": 39
+        },
+        {
+          "path": "Configurations2/",
+          "compressionMethod": "STORED",
+          "crc32": "00000000",
+          "compressedBytes": 0,
+          "uncompressedBytes": 0
+        },
+        {
+          "path": "styles.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "f6427ea5",
+          "compressedBytes": 2061,
+          "uncompressedBytes": 11503
+        },
+        {
+          "path": "manifest.rdf",
+          "compressionMethod": "DEFLATED",
+          "crc32": "d268f7b4",
+          "compressedBytes": 261,
+          "uncompressedBytes": 899
+        },
+        {
+          "path": "content.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "bd34bcf7",
+          "compressedBytes": 1151,
+          "uncompressedBytes": 3958
+        },
+        {
+          "path": "meta.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "b03abbbc",
+          "compressedBytes": 442,
+          "uncompressedBytes": 969
+        },
+        {
+          "path": "settings.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "c82b08a9",
+          "compressedBytes": 2159,
+          "uncompressedBytes": 15323
+        },
+        {
+          "path": "Pictures/1000000100000002000000021157B9B2.png",
+          "compressionMethod": "STORED",
+          "crc32": "decc11db",
+          "compressedBytes": 73,
+          "uncompressedBytes": 73
+        },
+        {
+          "path": "Thumbnails/thumbnail.png",
+          "compressionMethod": "STORED",
+          "crc32": "1046ad78",
+          "compressedBytes": 1093,
+          "uncompressedBytes": 1093
+        },
+        {
+          "path": "META-INF/manifest.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "b44da80e",
+          "compressedBytes": 329,
+          "uncompressedBytes": 1184
+        }
+      ],
+      "anchor": {
+        "kind": "bookmark",
+        "name": "p2-target"
+      },
+      "expectedMatches": 1,
+      "beforeTextSha256": "7bcb7c0ed490163bdc4e07837bed58b2d0d55445829b0722f7f558b182367af3",
+      "replacementText": "Phase 2 已修改",
+      "afterTextSha256": "f95378badb77e6478fd8dde4d5fc8b1bc98b64ccba3219003bdd9e21d8e96b76",
+      "knownFeatures": [
+        "stored PNG resource",
+        "inline image",
+        "simple isolated target"
+      ],
+      "qnameAssertions": [],
+      "expectedOracleVerdict": {
+        "jing20220510Canonical": "VALID",
+        "openpreserve0.20-beta-1Extended": "VALID",
+        "odfdom0.13.0Load": "LOAD",
+        "libreOffice26.2.4.2Reopen": "OPEN"
+      },
+      "source": {
+        "baseId": "CORPUS-MEDIA",
+        "baseSha256": "b00f1a7b4f57afe980665924f4685ba824e8f4b4fdcd7228957ceb5fbfe79a5c",
+        "builder": "tools/build_phase2_fixtures.py"
+      },
+      "casePath": "fixtures/phase2/cases/P2-MEDIA.json",
+      "caseSha256": "ffea58fe5256a0063a3f2f08350592151fe08d3d1d8f211591449a5c922b9615"
+    },
+    {
+      "id": "P2-ODP",
+      "family": "ODP",
+      "path": "fixtures/phase2/P2-ODP.odp",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mime": "application/vnd.oasis.opendocument.presentation",
+      "size": 13067,
+      "sha256": "300d6ae47efde1c51868631d8d2f4fa14c1f78b55c777f02293d1a51a66d306d",
+      "contentXmlBytes": 9913,
+      "contentXmlSha256": "97b2e9243af0d62c8be08d91cfd71981a4ba0bcc017c4a66bd258821e283230e",
+      "entryCount": 8,
+      "entries": [
+        {
+          "path": "mimetype",
+          "compressionMethod": "STORED",
+          "crc32": "a8ac2633",
+          "compressedBytes": 47,
+          "uncompressedBytes": 47
+        },
+        {
+          "path": "Configurations2/",
+          "compressionMethod": "STORED",
+          "crc32": "00000000",
+          "compressedBytes": 0,
+          "uncompressedBytes": 0
+        },
+        {
+          "path": "styles.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "4a6c9e0a",
+          "compressedBytes": 4164,
+          "uncompressedBytes": 50427
+        },
+        {
+          "path": "content.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "2ac6af56",
+          "compressedBytes": 1644,
+          "uncompressedBytes": 9913
+        },
+        {
+          "path": "settings.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "f1796bd6",
+          "compressedBytes": 1453,
+          "uncompressedBytes": 10037
+        },
+        {
+          "path": "meta.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "283c6490",
+          "compressedBytes": 427,
+          "uncompressedBytes": 1010
+        },
+        {
+          "path": "Thumbnails/thumbnail.png",
+          "compressionMethod": "STORED",
+          "crc32": "273a1217",
+          "compressedBytes": 4189,
+          "uncompressedBytes": 4189
+        },
+        {
+          "path": "META-INF/manifest.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "a4d89227",
+          "compressedBytes": 293,
+          "uncompressedBytes": 969
+        }
+      ],
+      "anchor": {
+        "kind": "bookmark",
+        "name": "p2-target"
+      },
+      "expectedMatches": 1,
+      "beforeTextSha256": "516cf67b7fabed197dc5457fe65d5e08e4e5735a36137805736b92d34f39ed33",
+      "replacementText": "Phase 2 已修改",
+      "afterTextSha256": "f95378badb77e6478fd8dde4d5fc8b1bc98b64ccba3219003bdd9e21d8e96b76",
+      "knownFeatures": [
+        "unique bookmark anchor",
+        "single direct text node",
+        "UTF-8"
+      ],
+      "qnameAssertions": [],
+      "expectedOracleVerdict": {
+        "jing20220510Canonical": "VALID",
+        "openpreserve0.20-beta-1Extended": "VALID",
+        "odfdom0.13.0Load": "LOAD",
+        "libreOffice26.2.4.2Reopen": "OPEN"
+      },
+      "source": {
+        "baseId": "CORPUS-ODP-MIN",
+        "baseSha256": "546ae1e0634181586b15f1f5583e2da9a691056fb727ddfa6e44a0508b44fe36",
+        "builder": "tools/build_phase2_fixtures.py"
+      },
+      "casePath": "fixtures/phase2/cases/P2-ODP.json",
+      "caseSha256": "4ca12ba700587ece85440561d4be40b9d5ebb0c2bd427e382c87681e5b7d682f"
+    },
+    {
+      "id": "P2-ODS",
+      "family": "ODS",
+      "path": "fixtures/phase2/P2-ODS.ods",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mime": "application/vnd.oasis.opendocument.spreadsheet",
+      "size": 9364,
+      "sha256": "be3e09bcf7bbafbc962e1b12334deefb2a8fdcb7fdd84576790904c16d53a6c8",
+      "contentXmlBytes": 4523,
+      "contentXmlSha256": "86f69a18310ec2a98bde40b8408f124a15d6a297d04944f4b3b041f98967f458",
+      "entryCount": 9,
+      "entries": [
+        {
+          "path": "mimetype",
+          "compressionMethod": "STORED",
+          "crc32": "8a396c85",
+          "compressedBytes": 46,
+          "uncompressedBytes": 46
+        },
+        {
+          "path": "Configurations2/",
+          "compressionMethod": "STORED",
+          "crc32": "00000000",
+          "compressedBytes": 0,
+          "uncompressedBytes": 0
+        },
+        {
+          "path": "styles.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "798fbf1c",
+          "compressedBytes": 2342,
+          "uncompressedBytes": 13722
+        },
+        {
+          "path": "manifest.rdf",
+          "compressionMethod": "DEFLATED",
+          "crc32": "d268f7b4",
+          "compressedBytes": 261,
+          "uncompressedBytes": 899
+        },
+        {
+          "path": "content.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "f9f15a22",
+          "compressedBytes": 1290,
+          "uncompressedBytes": 4523
+        },
+        {
+          "path": "meta.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "aa9aeab9",
+          "compressedBytes": 404,
+          "uncompressedBytes": 838
+        },
+        {
+          "path": "settings.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "09a2ae69",
+          "compressedBytes": 1249,
+          "uncompressedBytes": 11465
+        },
+        {
+          "path": "Thumbnails/thumbnail.png",
+          "compressionMethod": "STORED",
+          "crc32": "67cdcfb8",
+          "compressedBytes": 2516,
+          "uncompressedBytes": 2516
+        },
+        {
+          "path": "META-INF/manifest.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "aa8a1d9f",
+          "compressedBytes": 306,
+          "uncompressedBytes": 1068
+        }
+      ],
+      "anchor": {
+        "kind": "bookmark",
+        "name": "p2-target"
+      },
+      "expectedMatches": 1,
+      "beforeTextSha256": "488eb1e0cca75524cc7025e1bfac5e74d71951243668ba80fd5f62dc812fc316",
+      "replacementText": "Phase 2 已修改",
+      "afterTextSha256": "f95378badb77e6478fd8dde4d5fc8b1bc98b64ccba3219003bdd9e21d8e96b76",
+      "knownFeatures": [
+        "unique bookmark anchor",
+        "single direct text node",
+        "UTF-8"
+      ],
+      "qnameAssertions": [],
+      "expectedOracleVerdict": {
+        "jing20220510Canonical": "VALID",
+        "openpreserve0.20-beta-1Extended": "VALID",
+        "odfdom0.13.0Load": "LOAD",
+        "libreOffice26.2.4.2Reopen": "OPEN"
+      },
+      "source": {
+        "baseId": "CORPUS-ODS-MIN",
+        "baseSha256": "194d2186b0371137470d238ab7bdd5f59c67aaebfafe6b41ccb7e1f1391ceb05",
+        "builder": "tools/build_phase2_fixtures.py"
+      },
+      "casePath": "fixtures/phase2/cases/P2-ODS.json",
+      "caseSha256": "3f2f5a0c04294d382bcaf321bf6b6ba25c3f3f395db8d045ab5541edbd7c0098"
+    },
+    {
+      "id": "P2-ODT",
+      "family": "ODT",
+      "path": "fixtures/phase2/P2-ODT.odt",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mime": "application/vnd.oasis.opendocument.text",
+      "size": 8920,
+      "sha256": "418499dbdf5bfe05e1c49b2f1a0159d288ed083591b77a22fcdd899d6687c461",
+      "contentXmlBytes": 3278,
+      "contentXmlSha256": "afd85d40386462b594817a55199eac10c4d60b69e7341d9fc433b61f52167c83",
+      "entryCount": 9,
+      "entries": [
+        {
+          "path": "mimetype",
+          "compressionMethod": "STORED",
+          "crc32": "0c32c65e",
+          "compressedBytes": 39,
+          "uncompressedBytes": 39
+        },
+        {
+          "path": "Configurations2/",
+          "compressionMethod": "STORED",
+          "crc32": "00000000",
+          "compressedBytes": 0,
+          "uncompressedBytes": 0
+        },
+        {
+          "path": "styles.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "5e443edf",
+          "compressedBytes": 2022,
+          "uncompressedBytes": 11661
+        },
+        {
+          "path": "manifest.rdf",
+          "compressionMethod": "DEFLATED",
+          "crc32": "d268f7b4",
+          "compressedBytes": 261,
+          "uncompressedBytes": 899
+        },
+        {
+          "path": "content.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "0f267657",
+          "compressedBytes": 882,
+          "uncompressedBytes": 3278
+        },
+        {
+          "path": "meta.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "49d94d7e",
+          "compressedBytes": 446,
+          "uncompressedBytes": 972
+        },
+        {
+          "path": "settings.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "cb81f51c",
+          "compressedBytes": 2162,
+          "uncompressedBytes": 15325
+        },
+        {
+          "path": "Thumbnails/thumbnail.png",
+          "compressionMethod": "STORED",
+          "crc32": "b8e0d355",
+          "compressedBytes": 1857,
+          "uncompressedBytes": 1857
+        },
+        {
+          "path": "META-INF/manifest.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "ae87dc19",
+          "compressedBytes": 301,
+          "uncompressedBytes": 1061
+        }
+      ],
+      "anchor": {
+        "kind": "bookmark",
+        "name": "p2-target"
+      },
+      "expectedMatches": 1,
+      "beforeTextSha256": "c9db755bbe7cf30b53728173126e56ad64f32998da99fbae5956385dfedfa0da",
+      "replacementText": "Phase 2 已修改",
+      "afterTextSha256": "f95378badb77e6478fd8dde4d5fc8b1bc98b64ccba3219003bdd9e21d8e96b76",
+      "knownFeatures": [
+        "unique bookmark anchor",
+        "single direct text node",
+        "UTF-8"
+      ],
+      "qnameAssertions": [],
+      "expectedOracleVerdict": {
+        "jing20220510Canonical": "VALID",
+        "openpreserve0.20-beta-1Extended": "VALID",
+        "odfdom0.13.0Load": "LOAD",
+        "libreOffice26.2.4.2Reopen": "OPEN"
+      },
+      "source": {
+        "baseId": "CORPUS-ODT-MIN",
+        "baseSha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa",
+        "builder": "tools/build_phase2_fixtures.py"
+      },
+      "casePath": "fixtures/phase2/cases/P2-ODT.json",
+      "caseSha256": "081487fe5b4891c9c7b34411e42c3370835add87a7b6e3fee8d93077d657f653"
+    },
+    {
+      "id": "P2-UNICODE",
+      "family": "ODT",
+      "path": "fixtures/phase2/P2-UNICODE.odt",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mime": "application/vnd.oasis.opendocument.text",
+      "size": 9002,
+      "sha256": "55d669e5fe598608f7e5635791942f791e976e3fc01793501c4248efeec12523",
+      "contentXmlBytes": 3460,
+      "contentXmlSha256": "82d48f2c13d6b31bc9115b0ed3123c7ed32567a6b4658f51bcaf990fccc4691e",
+      "entryCount": 9,
+      "entries": [
+        {
+          "path": "mimetype",
+          "compressionMethod": "STORED",
+          "crc32": "0c32c65e",
+          "compressedBytes": 39,
+          "uncompressedBytes": 39
+        },
+        {
+          "path": "Configurations2/",
+          "compressionMethod": "STORED",
+          "crc32": "00000000",
+          "compressedBytes": 0,
+          "uncompressedBytes": 0
+        },
+        {
+          "path": "styles.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "5e443edf",
+          "compressedBytes": 2022,
+          "uncompressedBytes": 11661
+        },
+        {
+          "path": "manifest.rdf",
+          "compressionMethod": "DEFLATED",
+          "crc32": "d268f7b4",
+          "compressedBytes": 261,
+          "uncompressedBytes": 899
+        },
+        {
+          "path": "content.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "e01e2d83",
+          "compressedBytes": 964,
+          "uncompressedBytes": 3460
+        },
+        {
+          "path": "meta.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "49d94d7e",
+          "compressedBytes": 446,
+          "uncompressedBytes": 972
+        },
+        {
+          "path": "settings.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "cb81f51c",
+          "compressedBytes": 2162,
+          "uncompressedBytes": 15325
+        },
+        {
+          "path": "Thumbnails/thumbnail.png",
+          "compressionMethod": "STORED",
+          "crc32": "b8e0d355",
+          "compressedBytes": 1857,
+          "uncompressedBytes": 1857
+        },
+        {
+          "path": "META-INF/manifest.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "ae87dc19",
+          "compressedBytes": 301,
+          "uncompressedBytes": 1061
+        }
+      ],
+      "anchor": {
+        "kind": "bookmark",
+        "name": "p2-target"
+      },
+      "expectedMatches": 1,
+      "beforeTextSha256": "2efd6fb54694447755296ec2fa5e6e30211e9dfcf91dbcac459015ef2e61ce80",
+      "replacementText": "Phase 2 已修改",
+      "afterTextSha256": "f95378badb77e6478fd8dde4d5fc8b1bc98b64ccba3219003bdd9e21d8e96b76",
+      "knownFeatures": [
+        "NFD and NFC",
+        "emoji",
+        "RTL",
+        "XML escapes",
+        "non-ASCII namespace prefix"
+      ],
+      "qnameAssertions": [],
+      "expectedOracleVerdict": {
+        "jing20220510Canonical": "VALID",
+        "openpreserve0.20-beta-1Extended": "VALID",
+        "odfdom0.13.0Load": "LOAD",
+        "libreOffice26.2.4.2Reopen": "OPEN"
+      },
+      "source": {
+        "baseId": "CORPUS-ODT-MIN",
+        "baseSha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa",
+        "builder": "tools/build_phase2_fixtures.py"
+      },
+      "casePath": "fixtures/phase2/cases/P2-UNICODE.json",
+      "caseSha256": "97c304c353c26a8534abf74bd2f9f680a938f2fea910d8c151fa45258a552131"
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:odf-rs:repair-operation:converge_duplicate_automatic_styles:v12",
+ "title": "converge_duplicate_automatic_styles v12",
+ "description": "Converges duplicate automatic styles for paragraph, text, and table-cell; table-cell visibility is limited to table:table-cell/@table:style-name, while table:covered-table-cell references are refused.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "name",
+  "operationVersion",
+  "target",
+  "arguments"
+ ],
+ "properties": {
+  "name": {
+   "const": "converge_duplicate_automatic_styles"
+  },
+  "operationVersion": {
+   "const": 12
+  },
+  "target": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "scope",
+    "styleFamily"
+   ],
+   "properties": {
+    "documentFamily": {
+     "const": "text"
+    },
+    "scope": {
+     "const": "document"
+    },
+    "styleFamily": {
+     "enum": [
+      "paragraph",
+      "text",
+      "table-cell"
+     ]
+    }
+   }
+  },
+  "arguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  }
+ }
+}

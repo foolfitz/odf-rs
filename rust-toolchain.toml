@@ -1,0 +1,8 @@
+# 開發用 toolchain（ADR-0021）：讓貢獻者環境一致，**不是**再現性 pin，
+# 也不是 MSRV。MSRV 宣告於 Cargo.toml 的 rust-version（1.88），
+# 以 `cargo +1.88.0 test --workspace --all-targets --locked` 驗證。
+# 本檔只作用於本目錄的建置，不影響以 path／git dependency 消費本 library 的專案。
+[toolchain]
+channel = "1.96.0"
+targets = ["x86_64-unknown-linux-gnu"]
+profile = "minimal"

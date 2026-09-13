@@ -1,0 +1,6 @@
+<element xmlns="http://relaxng.org/ns/structure/1.0"
+         xmlns:p="urn:expected"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes"
+         name="root">
+  <value type="QName">p:local</value>
+</element>

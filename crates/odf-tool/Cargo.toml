@@ -1,0 +1,25 @@
+[package]
+name = "odf-tool"
+version = "0.1.0"
+description = "odf-core 的Phase 1證據與診斷CLI"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[features]
+default = []
+protocol-test-operation = []
+
+[dependencies]
+odf-core = { path = "../odf-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+
+[build-dependencies]
+sha2 = "0.11"
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,25 @@
+[package]
+name = "odf-core"
+version = "0.1.0"
+description = "ODF package 的 fail-closed 檢查、raw round-trip 與安全發布核心"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+odf-relaxng = { path = "../odf-relaxng" }
+quick-xml = { version = "=0.41.0", default-features = false }
+rustix = { version = "=1.1.4", features = ["fs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+unicode-normalization = "=0.1.25"
+xot = "=0.31.2"
+zip = { version = "=8.6.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints.rust]
+unsafe_code = "forbid"

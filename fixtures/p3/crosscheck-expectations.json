@@ -1,0 +1,170 @@
+{
+ "archivedFixtureRevision": "2026-08-04.1",
+ "archivedSpec": "experiments/EXP-P3-004-package-crosschecks/fixtures/fixture-spec.json",
+ "cases": [
+  {
+   "expected": {
+    "expectedCategory": "package",
+    "expectedCode": "ODF_PACKAGE_INVALID",
+    "expectedSeverity": "error"
+   },
+   "id": "MIMETYPE-NOT-FIRST",
+   "sameAsArchived": true
+  },
+  {
+   "expected": {
+    "expectedCategory": "package",
+    "expectedCode": "ODF_PACKAGE_INVALID",
+    "expectedSeverity": "error"
+   },
+   "id": "MIMETYPE-COMPRESSED",
+   "sameAsArchived": true
+  },
+  {
+   "expected": {
+    "expectedCategory": "package",
+    "expectedCode": "ODF_PACKAGE_INVALID",
+    "expectedSeverity": "error"
+   },
+   "id": "ROOT-MIME-CONFLICT",
+   "sameAsArchived": true
+  },
+  {
+   "expected": {
+    "expectedCategory": "reference",
+    "expectedCode": "ODF_REFERENCE_MISSING",
+    "expectedSeverity": "error"
+   },
+   "id": "MANIFEST-MISSING-ENTRY",
+   "sameAsArchived": true
+  },
+  {
+   "expected": {
+    "expectedCategory": "package",
+    "expectedCode": "ODF_PACKAGE_INVALID",
+    "expectedSeverity": "error"
+   },
+   "id": "MANIFEST-DUPLICATE-NORMALIZED",
+   "sameAsArchived": true
+  },
+  {
+   "divergesFrom": {
+    "archived": {
+     "expectedCategory": "reference",
+     "expectedCode": "ODF_REFERENCE_MISSING",
+     "expectedSeverity": "error"
+    },
+    "decision": "decisions/ADR-0044-required-parts-conformance-rule.md",
+    "note": "ODF document conformance A.2 只要求 content.xml 與 styles.xml 至少其一；本案不得產生 diagnostic，verdict 為 valid。"
+   },
+   "expected": null,
+   "id": "REQUIRED-CONTENT-MISSING"
+  },
+  {
+   "divergesFrom": {
+    "archived": {
+     "expectedCategory": "reference",
+     "expectedCode": "ODF_REFERENCE_MISSING",
+     "expectedSeverity": "error"
+    },
+    "decision": "decisions/ADR-0044-required-parts-conformance-rule.md",
+    "note": "ODF document conformance A.2 只要求 content.xml 與 styles.xml 至少其一；本案不得產生 diagnostic，verdict 為 valid。"
+   },
+   "expected": null,
+   "id": "REQUIRED-STYLES-MISSING"
+  },
+  {
+   "expected": {
+    "expectedCategory": "package",
+    "expectedCode": "ODF_PACKAGE_INVALID",
+    "expectedSeverity": "error"
+   },
+   "id": "CONTENT-MEDIA-TYPE-WRONG",
+   "sameAsArchived": true
+  },
+  {
+   "expected": {
+    "expectedCategory": "package",
+    "expectedCode": "ODF_PACKAGE_INVALID",
+    "expectedSeverity": "error"
+   },
+   "id": "STYLES-MEDIA-TYPE-WRONG",
+   "sameAsArchived": true
+  },
+  {
+   "expected": {
+    "expectedCategory": "reference",
+    "expectedCode": "ODF_REFERENCE_MISSING",
+    "expectedSeverity": "error"
+   },
+   "id": "XLINK-RELATIVE-MISSING",
+   "sameAsArchived": true
+  },
+  {
+   "divergesFrom": {
+    "archived": {
+     "expectedCategory": "package",
+     "expectedCode": "ODF_PACKAGE_INVALID",
+     "expectedSeverity": "error"
+    },
+    "decision": "decisions/ADR-0043-traversal-reference-reclassification.md",
+    "note": "`..` 逃出套件根依 ODF Part 2 §3.7 是外部參照，不是套件錯誤。verdict 因而自 invalid 轉 valid。"
+   },
+   "expected": {
+    "expectedCategory": "reference",
+    "expectedCode": "ODF_EXTERNAL_REFERENCE",
+    "expectedSeverity": "warning"
+   },
+   "id": "XLINK-TRAVERSAL"
+  },
+  {
+   "expected": {
+    "expectedCategory": "reference",
+    "expectedCode": "ODF_EXTERNAL_REFERENCE",
+    "expectedSeverity": "warning"
+   },
+   "id": "XLINK-EXTERNAL",
+   "sameAsArchived": true
+  },
+  {
+   "expected": {
+    "expectedCategory": "package",
+    "expectedCode": "ODF_PACKAGE_INVALID",
+    "expectedSeverity": "error"
+   },
+   "id": "PNG-BYTES-MEDIA-JPEG",
+   "sameAsArchived": true
+  },
+  {
+   "expected": {
+    "expectedCategory": "package",
+    "expectedCode": "ODF_PACKAGE_INVALID",
+    "expectedSeverity": "error"
+   },
+   "id": "JPEG-BYTES-MEDIA-PNG",
+   "sameAsArchived": true
+  },
+  {
+   "expected": {
+    "expectedCategory": "version",
+    "expectedCode": "ODF_VERSION_CONFLICT",
+    "expectedSeverity": "error"
+   },
+   "id": "PART-VERSION-CONFLICT",
+   "sameAsArchived": true
+  },
+  {
+   "expected": {
+    "expectedCategory": "version",
+    "expectedCode": "ODF_VERSION_CONFLICT",
+    "expectedSeverity": "error"
+   },
+   "id": "REQUEST-VERSION-CONFLICT",
+   "sameAsArchived": true
+  }
+ ],
+ "invariant": "每一案非 `sameAsArchived` 即帶 `divergesFrom`。測試對前者斷言期望等於封存值，對後者斷言封存值等於 `divergesFrom.archived` 且 `decision` 檔存在。**兩個方向都釘住**：期望檔不能悄悄偏離封存，封存也不能被改動而不被發現。",
+ "purpose": "`EXP-P3-004` 十六個 package crosscheck 的**現行**期望值。封存的 `fixtures/fixture-spec.json` 記錄的是**當時**的行為，依 spec/00 §7 不得回溯改寫；但 live 回歸測試必須斷言現行行為。故期望值移到本檔，**fixture 的 bytes 與 SHA-256 仍自封存目錄讀取並比對**——解耦的是期望，不是輸入。",
+ "revision": "2026-08-15.1",
+ "schemaVersion": 1
+}

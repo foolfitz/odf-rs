@@ -1,0 +1,240 @@
+{
+ "corpusRevision": "2026-08-06.1",
+ "fixtures": {
+  "P7-ODT-AUTOMATIC.odt": {
+   "bytes": 7529,
+   "entries": [
+    {
+     "bytes": 39,
+     "compressionMethod": 0,
+     "name": "mimetype",
+     "order": 0,
+     "sha256": "714dbe370b0a7063669217d91b287566fe8babbc8599b629b24476ff81b83593"
+    },
+    {
+     "bytes": 0,
+     "compressionMethod": 0,
+     "name": "Configurations2/",
+     "order": 1,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "bytes": 3035,
+     "compressionMethod": 8,
+     "name": "styles.xml",
+     "order": 2,
+     "sha256": "c857a25048835cf77ce957918afb0215304a7f54dc4091116ee456fa45640755"
+    },
+    {
+     "bytes": 899,
+     "compressionMethod": 8,
+     "name": "manifest.rdf",
+     "order": 3,
+     "sha256": "aeb297984b26a30bd9a26f304b39bc7d91a2645749b35e7bf3f44c4b9511dc75"
+    },
+    {
+     "bytes": 2328,
+     "compressionMethod": 8,
+     "name": "content.xml",
+     "order": 4,
+     "sha256": "a4225c68f4fea0f275d7dd811b407a4c143640cae04068ab6259275ade7784c4"
+    },
+    {
+     "bytes": 972,
+     "compressionMethod": 8,
+     "name": "meta.xml",
+     "order": 5,
+     "sha256": "046f6c9f3223ba4fc603d0548f19714b9d596cedafe2155c8f45a72038c2feff"
+    },
+    {
+     "bytes": 15325,
+     "compressionMethod": 8,
+     "name": "settings.xml",
+     "order": 6,
+     "sha256": "1479206e9cadd1e23ae206cfe798ffb85bcaba25197d57240580ac80527b85fa"
+    },
+    {
+     "bytes": 1857,
+     "compressionMethod": 0,
+     "name": "Thumbnails/thumbnail.png",
+     "order": 7,
+     "sha256": "33d9da715ed67b52334a71a18f0001f75df6277a7c34d1c5cfb86b22252c69c9"
+    },
+    {
+     "bytes": 1061,
+     "compressionMethod": 8,
+     "name": "META-INF/manifest.xml",
+     "order": 8,
+     "sha256": "59a0926acbc5785c67b474521a413ccb21ce59c481c448e871c61143220bcc64"
+    }
+   ],
+   "sha256": "41d8c62b378080a0a65a33b67a1e4b7d57cf8a0c49a019d0d28d9bfe37bbc87e",
+   "validation": {
+    "jingSchemaValid": true,
+    "oxodfToolSchemaValid": true
+   }
+  },
+  "P7-ODT-CONVERTED-LIKE.odt": {
+   "bytes": 7624,
+   "entries": [
+    {
+     "bytes": 39,
+     "compressionMethod": 0,
+     "name": "mimetype",
+     "order": 0,
+     "sha256": "714dbe370b0a7063669217d91b287566fe8babbc8599b629b24476ff81b83593"
+    },
+    {
+     "bytes": 0,
+     "compressionMethod": 0,
+     "name": "Configurations2/",
+     "order": 1,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "bytes": 3035,
+     "compressionMethod": 8,
+     "name": "styles.xml",
+     "order": 2,
+     "sha256": "c857a25048835cf77ce957918afb0215304a7f54dc4091116ee456fa45640755"
+    },
+    {
+     "bytes": 899,
+     "compressionMethod": 8,
+     "name": "manifest.rdf",
+     "order": 3,
+     "sha256": "aeb297984b26a30bd9a26f304b39bc7d91a2645749b35e7bf3f44c4b9511dc75"
+    },
+    {
+     "bytes": 5108,
+     "compressionMethod": 8,
+     "name": "content.xml",
+     "order": 4,
+     "sha256": "1d990d268f7213691aa8e94e8bcff3990222915b5fd7836fb20897173b57d7dc"
+    },
+    {
+     "bytes": 972,
+     "compressionMethod": 8,
+     "name": "meta.xml",
+     "order": 5,
+     "sha256": "046f6c9f3223ba4fc603d0548f19714b9d596cedafe2155c8f45a72038c2feff"
+    },
+    {
+     "bytes": 15325,
+     "compressionMethod": 8,
+     "name": "settings.xml",
+     "order": 6,
+     "sha256": "1479206e9cadd1e23ae206cfe798ffb85bcaba25197d57240580ac80527b85fa"
+    },
+    {
+     "bytes": 1857,
+     "compressionMethod": 0,
+     "name": "Thumbnails/thumbnail.png",
+     "order": 7,
+     "sha256": "33d9da715ed67b52334a71a18f0001f75df6277a7c34d1c5cfb86b22252c69c9"
+    },
+    {
+     "bytes": 1061,
+     "compressionMethod": 8,
+     "name": "META-INF/manifest.xml",
+     "order": 8,
+     "sha256": "59a0926acbc5785c67b474521a413ccb21ce59c481c448e871c61143220bcc64"
+    }
+   ],
+   "sha256": "0c999879739205b8e491b85c8650dbaf81977bcabbc811ae3fae7076accb0235",
+   "validation": {
+    "jingSchemaValid": true,
+    "oxodfToolSchemaValid": true
+   }
+  },
+  "P7-ODT-STYLE-CHAIN.odt": {
+   "bytes": 7403,
+   "entries": [
+    {
+     "bytes": 39,
+     "compressionMethod": 0,
+     "name": "mimetype",
+     "order": 0,
+     "sha256": "714dbe370b0a7063669217d91b287566fe8babbc8599b629b24476ff81b83593"
+    },
+    {
+     "bytes": 0,
+     "compressionMethod": 0,
+     "name": "Configurations2/",
+     "order": 1,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "bytes": 3035,
+     "compressionMethod": 8,
+     "name": "styles.xml",
+     "order": 2,
+     "sha256": "c857a25048835cf77ce957918afb0215304a7f54dc4091116ee456fa45640755"
+    },
+    {
+     "bytes": 899,
+     "compressionMethod": 8,
+     "name": "manifest.rdf",
+     "order": 3,
+     "sha256": "aeb297984b26a30bd9a26f304b39bc7d91a2645749b35e7bf3f44c4b9511dc75"
+    },
+    {
+     "bytes": 1940,
+     "compressionMethod": 8,
+     "name": "content.xml",
+     "order": 4,
+     "sha256": "4e49b9033f966a8f7e367187583fdb5eb5238311cf6b24dae10861e480d5989d"
+    },
+    {
+     "bytes": 972,
+     "compressionMethod": 8,
+     "name": "meta.xml",
+     "order": 5,
+     "sha256": "046f6c9f3223ba4fc603d0548f19714b9d596cedafe2155c8f45a72038c2feff"
+    },
+    {
+     "bytes": 15325,
+     "compressionMethod": 8,
+     "name": "settings.xml",
+     "order": 6,
+     "sha256": "1479206e9cadd1e23ae206cfe798ffb85bcaba25197d57240580ac80527b85fa"
+    },
+    {
+     "bytes": 1857,
+     "compressionMethod": 0,
+     "name": "Thumbnails/thumbnail.png",
+     "order": 7,
+     "sha256": "33d9da715ed67b52334a71a18f0001f75df6277a7c34d1c5cfb86b22252c69c9"
+    },
+    {
+     "bytes": 1061,
+     "compressionMethod": 8,
+     "name": "META-INF/manifest.xml",
+     "order": 8,
+     "sha256": "59a0926acbc5785c67b474521a413ccb21ce59c481c448e871c61143220bcc64"
+    }
+   ],
+   "sha256": "c6addac1055af35d31447d028102b42fad6cf8fe99494ec4996ca379fc3b6fa4",
+   "validation": {
+    "jingSchemaValid": true,
+    "oxodfToolSchemaValid": true
+   }
+  }
+ },
+ "generatedBy": "tools/build_p7_fixtures.py",
+ "license": "MIT OR Apache-2.0",
+ "provenance": {
+  "baseFixture": {
+   "path": "fixtures/phase5/corpus/P5-ODT-MIN.odt",
+   "sha256": "95da20177fd9c5400fb82e2e76c45f165461663f46fbbeb26d3de5138e1ab29c"
+  },
+  "method": "由鎖定 base 整份替換 content.xml 與 styles.xml；其餘 entry 與 ZIP metadata 原樣沿用",
+  "odfVersion": "1.4",
+  "validationOracles": [
+   "oxodf-tool validate --profile strict-odf（schema lock 2026-08-03.1）",
+   "jing-20220510 對 content.xml 與 styles.xml（OpenDocument-v1.4-schema.rng）"
+  ]
+ },
+ "purpose": "ADR-0019 §3 成長路徑的樣式豐富 text-family corpus（投影／樣式操作／LLM 評估）",
+ "schemaVersion": 1
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<grammar xmlns="http://relaxng.org/ns/structure/1.0"
+         xmlns:t="urn:example:phase3:qname-test"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <start>
+    <element name="t:root">
+      <element name="t:value"><data type="QName"/></element>
+    </element>
+  </start>
+</grammar>

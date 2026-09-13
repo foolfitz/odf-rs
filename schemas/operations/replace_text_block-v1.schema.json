@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odf-rs:operation:replace_text_block:v1",
+  "title": "replace_text_block operation v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "operationVersion", "target", "arguments", "preconditions"],
+  "properties": {
+    "name": { "const": "replace_text_block" },
+    "operationVersion": { "const": 1 },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["documentFamily", "anchorType", "anchor"],
+      "properties": {
+        "documentFamily": { "const": "text" },
+        "anchorType": { "const": "bookmark" },
+        "anchor": {
+          "$ref": "#/$defs/semanticName"
+        }
+      }
+    },
+    "arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 100000
+        }
+      }
+    },
+    "preconditions": {
+      "$ref": "#/$defs/preconditions"
+    }
+  },
+  "$defs": {
+    "semanticName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\u0000-\\u001F\\u007F/:@*\\[\\]<>\\\"'\\\\]+$"
+    },
+    "preconditions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expectedMatches", "expectedValueSha256"],
+      "properties": {
+        "expectedMatches": { "const": 1 },
+        "expectedValueSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

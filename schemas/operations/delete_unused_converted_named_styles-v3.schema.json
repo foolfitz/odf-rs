@@ -1,0 +1,43 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://odf-rs.invalid/schemas/operations/delete_unused_converted_named_styles-v3.schema.json",
+ "title": "delete_unused_converted_named_styles v3",
+ "description": "ADR-0074 §2.5 (version ruling, 2026-08-27): v2 supersedes v1. The fence and the safety argument are unchanged (fingerprint + zero reference across the package's XML corpus); what changed is the corpus itself -- XML part membership is decided by the manifest media type (ADR-0076 rule R), not by sniffing an entry's leading bytes. A constructed witness (probes/2026-08-27-adr-0074-version-witness/) shows v1 and v2 differ end-to-end on the same input.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "name",
+  "operationVersion",
+  "target",
+  "arguments"
+ ],
+ "properties": {
+  "name": {
+   "const": "delete_unused_converted_named_styles"
+  },
+  "operationVersion": {
+   "const": 3
+  },
+  "target": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "scope"
+   ],
+   "properties": {
+    "documentFamily": {
+     "const": "text"
+    },
+    "scope": {
+     "const": "document"
+    }
+   }
+  },
+  "arguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  }
+ }
+}

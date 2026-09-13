@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odf-rs:repair-operation:delete_unused_automatic_styles:v1",
+  "title": "delete_unused_automatic_styles v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments"
+  ],
+  "properties": {
+    "name": {
+      "const": "delete_unused_automatic_styles"
+    },
+    "operationVersion": {
+      "const": 1
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "documentFamily",
+        "scope",
+        "styleFamily"
+      ],
+      "properties": {
+        "documentFamily": {
+          "const": "text"
+        },
+        "scope": {
+          "const": "document"
+        },
+        "styleFamily": {
+          "const": "paragraph"
+        }
+      }
+    },
+    "arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    }
+  }
+}

@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "lockRevision": "2026-09-02.1",
+  "generatedAt": "2026-09-02T14:10:25Z",
+  "generatedBy": "probes/2026-09-02i-adr-0090-landing/build_lock_1_1.py（自 EXP-P0-004 build_lock.py 之資產形狀，僅追加 1.1 兩筆）",
+  "policy": {
+    "runtimeNetworkAccess": false,
+    "unlistedAssetsAllowed": false,
+    "mathmlIncluded": false,
+    "mathmlDeferral": "Phase 0 corpus 不含 MathML；首次納入前建立新 lock revision"
+  },
+  "assets": [
+    {
+      "assetId": "odf-1.1-document-rng",
+      "odfVersion": "1.1",
+      "role": "document",
+      "sourceUrl": "https://docs.oasis-open.org/office/v1.1/OS/OpenDocument-schema-v1.1.rng",
+      "retrievedAt": "2026-09-02T14:10:19Z",
+      "bytes": 548605,
+      "sha256": "430edbfbae1b61d4e68d6c7e637547d048b1a0f6cadb4b071188122a6200ed40",
+      "license": "LicenseRef-OASIS-IPR-Policy-14.1-14.2",
+      "licenseText": "third-party/licenses/oasis/OASIS-IPR-Policy.html",
+      "includes": [],
+      "localPath": "schemas/odf/1.1/OpenDocument-v1.1-schema.rng"
+    },
+    {
+      "assetId": "odf-1.1-manifest-rng",
+      "odfVersion": "1.1",
+      "role": "manifest",
+      "sourceUrl": "https://docs.oasis-open.org/office/v1.1/OS/OpenDocument-manifest-schema-v1.1.rng",
+      "retrievedAt": "2026-09-02T14:10:20Z",
+      "bytes": 3102,
+      "sha256": "3c815c222e3969aaf5a23f2e412818710382459ce3e4ea31235a66871a921e08",
+      "license": "LicenseRef-OASIS-IPR-Policy-14.1-14.2",
+      "licenseText": "third-party/licenses/oasis/OASIS-IPR-Policy.html",
+      "includes": [],
+      "localPath": "schemas/odf/1.1/OpenDocument-v1.1-manifest-schema.rng"
+    },
+    {
+      "assetId": "odf-1.2-document-rng",
+      "odfVersion": "1.2",
+      "role": "document",
+      "sourceUrl": "https://docs.oasis-open.org/office/v1.2/os/OpenDocument-v1.2-os-schema.rng",
+      "retrievedAt": "2026-08-03T03:40:43Z",
+      "bytes": 450728,
+      "sha256": "ca5d2510858c6f922b20cd27dc76d34959c1a976b9dfc6b5caeadbebfc83dbbb",
+      "license": "LicenseRef-OASIS-IPR-Policy-14.1-14.2",
+      "licenseText": "third-party/licenses/oasis/OASIS-IPR-Policy.html",
+      "includes": [],
+      "localPath": "schemas/odf/1.2/OpenDocument-v1.2-schema.rng"
+    },
+    {
+      "assetId": "odf-1.2-manifest-rng",
+      "odfVersion": "1.2",
+      "role": "manifest",
+      "sourceUrl": "https://docs.oasis-open.org/office/v1.2/os/OpenDocument-v1.2-os-manifest-schema.rng",
+      "retrievedAt": "2026-08-03T03:40:45Z",
+      "bytes": 6097,
+      "sha256": "75f972902bc785c15e51fb4e112e2f1b24e2327829eb54786cf8687ee39c7631",
+      "license": "LicenseRef-OASIS-IPR-Policy-14.1-14.2",
+      "licenseText": "third-party/licenses/oasis/OASIS-IPR-Policy.html",
+      "includes": [],
+      "localPath": "schemas/odf/1.2/OpenDocument-v1.2-manifest-schema.rng"
+    },
+    {
+      "assetId": "odf-1.3-document-rng",
+      "odfVersion": "1.3",
+      "role": "document",
+      "sourceUrl": "https://docs.oasis-open.org/office/OpenDocument/v1.3/os/schemas/OpenDocument-v1.3-schema.rng",
+      "retrievedAt": "2026-08-03T03:40:45Z",
+      "bytes": 596938,
+      "sha256": "40bad03efdbb02825230d357da0aa6ac679934c5bf56c6281752c0c24d58e4e6",
+      "license": "LicenseRef-OASIS-IPR-Policy-14.1-14.2",
+      "licenseText": "third-party/licenses/oasis/OASIS-IPR-Policy.html",
+      "includes": [],
+      "localPath": "schemas/odf/1.3/OpenDocument-v1.3-schema.rng"
+    },
+    {
+      "assetId": "odf-1.3-manifest-rng",
+      "odfVersion": "1.3",
+      "role": "manifest",
+      "sourceUrl": "https://docs.oasis-open.org/office/OpenDocument/v1.3/os/schemas/OpenDocument-v1.3-manifest-schema.rng",
+      "retrievedAt": "2026-08-03T03:40:47Z",
+      "bytes": 7826,
+      "sha256": "8aee71f03484be112af972d622cc9031280c007b0a454ae8815e8e333c9bdd17",
+      "license": "LicenseRef-OASIS-IPR-Policy-14.1-14.2",
+      "licenseText": "third-party/licenses/oasis/OASIS-IPR-Policy.html",
+      "includes": [],
+      "localPath": "schemas/odf/1.3/OpenDocument-v1.3-manifest-schema.rng"
+    },
+    {
+      "assetId": "odf-1.4-document-rng",
+      "odfVersion": "1.4",
+      "role": "document",
+      "sourceUrl": "https://docs.oasis-open.org/office/OpenDocument/v1.4/os/schemas/OpenDocument-v1.4-schema.rng",
+      "retrievedAt": "2026-08-03T03:40:48Z",
+      "bytes": 610092,
+      "sha256": "4034ec6be29205d5fc1ee5f42468ac6ef824287b3aba6d9289032af4fafbda7f",
+      "license": "LicenseRef-OASIS-IPR-Policy-14.1-14.2",
+      "licenseText": "third-party/licenses/oasis/OASIS-IPR-Policy.html",
+      "includes": [],
+      "localPath": "schemas/odf/1.4/OpenDocument-v1.4-schema.rng"
+    },
+    {
+      "assetId": "odf-1.4-manifest-rng",
+      "odfVersion": "1.4",
+      "role": "manifest",
+      "sourceUrl": "https://docs.oasis-open.org/office/OpenDocument/v1.4/os/schemas/OpenDocument-v1.4-manifest-schema.rng",
+      "retrievedAt": "2026-08-03T03:40:49Z",
+      "bytes": 7828,
+      "sha256": "f96e1fe95f4e3609717a307c28e2fe0654c890fe70ea03eb8a53caa20b684782",
+      "license": "LicenseRef-OASIS-IPR-Policy-14.1-14.2",
+      "licenseText": "third-party/licenses/oasis/OASIS-IPR-Policy.html",
+      "includes": [],
+      "localPath": "schemas/odf/1.4/OpenDocument-v1.4-manifest-schema.rng"
+    }
+  ]
+}

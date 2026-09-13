@@ -1,0 +1,12 @@
+{
+  "declaredLicense": "MIT",
+  "authors": [
+    "John Simon <john@whatisaph.one>"
+  ],
+  "repository": "https://github.com/whatisaphone/genawaiter",
+  "cargoTomlOrigSha256": "976e626e7931f71616d71a9affc97b297a1d55171e7c33bc5028b41c1726a6e4",
+  "vcsInfoSha256": "d7dc303cd6463a5e910b5f6723613dcb543e89b4b10f680d32c443a217b2ae5d",
+  "vcsCommit": "b7e93c2d444a5c63e94e14f6809c8dc27785c1c7",
+  "upstreamPackageOmission": true,
+  "note": "crate tarball與固定repository revision未提供獨立LICENSE檔；保存實際manifest宣告與SPDX標準全文。"
+}

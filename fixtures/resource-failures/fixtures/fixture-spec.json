@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "fixtureRevision": "2026-08-04.1",
+  "generatedAt": "2026-08-04T00:00:56+08:00",
+  "generatedBy": "experiments/EXP-P3-006-resource-failures/probe/generate.py",
+  "license": "MIT OR Apache-2.0",
+  "base": {
+    "path": "fixtures/phase3/corpus/P3-ODT-1.4.odt",
+    "sha256": "caca7ad6cca1ad8f3fb65c58d3571bbe779ef9e6f2bc96259f7c3a7509625fcb"
+  },
+  "cases": [
+    {
+      "id": "TRUNCATED-XML",
+      "path": "fixtures/TRUNCATED-XML.odt",
+      "bytes": 8906,
+      "sha256": "f175782f4ef25848b00209a5c67a937ab9651d4a191104f3cdfb1fb28d3bb125",
+      "expectedCode": "ODF_XML_MALFORMED",
+      "expectedCategory": "xml",
+      "expectedToolFailure": false,
+      "expectedNetworkOperations": 0
+    },
+    {
+      "id": "DTD",
+      "path": "fixtures/DTD.odt",
+      "bytes": 8934,
+      "sha256": "02c05381b6dc7c621b4193a9146886b302cf473305285a13e5b5a251e50d632e",
+      "expectedCode": "ODF_XML_MALFORMED",
+      "expectedCategory": "xml",
+      "expectedToolFailure": false,
+      "expectedNetworkOperations": 0
+    },
+    {
+      "id": "XXE-INTERNAL",
+      "path": "fixtures/XXE-INTERNAL.odt",
+      "bytes": 8952,
+      "sha256": "cfd702f109fe6a86b7626b50baad2126e4193cfe803b0ef38f6f2b63f15b2bd5",
+      "expectedCode": "ODF_XML_MALFORMED",
+      "expectedCategory": "xml",
+      "expectedToolFailure": false,
+      "expectedNetworkOperations": 0
+    },
+    {
+      "id": "XXE-EXTERNAL",
+      "path": "fixtures/XXE-EXTERNAL.odt",
+      "bytes": 8971,
+      "sha256": "00b04afc73fe79e49a068efd535b8d90b508e9fa469fc04f05834401601ae8d6",
+      "expectedCode": "ODF_XML_MALFORMED",
+      "expectedCategory": "xml",
+      "expectedToolFailure": false,
+      "expectedNetworkOperations": 0
+    }
+  ]
+}

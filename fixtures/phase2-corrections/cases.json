@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "fixtureRevision": "2026-08-03.2-odp",
+  "generatedAt": "2026-08-03T21:05:00+08:00",
+  "generatedBy": "experiments/EXP-P2-008-odp-anchor-correction/probe/build.py",
+  "license": "MIT OR Apache-2.0",
+  "baseCorpusRevision": "2026-08-03.4",
+  "baseCorpusManifestSha256": "60fc2bd307922f345741454e4f27c45261a4bbb43cd2c1730840b2761aebc61f",
+  "supersedesForOdpOnly": "fixtures/phase2/cases.json#P2-ODP",
+  "reason": "text:bookmark ODP fixture failed mandatory LibreOffice baseline",
+  "cases": [
+    {
+      "id": "P2-ODP-v2",
+      "family": "ODP",
+      "path": "fixtures/phase2-corrections/P2-ODP-v2.odp",
+      "license": "MIT OR Apache-2.0",
+      "odfVersion": "1.4",
+      "mime": "application/vnd.oasis.opendocument.presentation",
+      "size": 13125,
+      "sha256": "546ae1e0634181586b15f1f5583e2da9a691056fb727ddfa6e44a0508b44fe36",
+      "contentXmlBytes": 9875,
+      "contentXmlSha256": "5575e99d201ec7ae783d6ac7313800f228437abd169e94efd24910b01cc58909",
+      "entryCount": 8,
+      "entries": [
+        {
+          "path": "mimetype",
+          "compressionMethod": "STORED",
+          "crc32": "a8ac2633",
+          "compressedBytes": 47,
+          "uncompressedBytes": 47
+        },
+        {
+          "path": "Configurations2/",
+          "compressionMethod": "STORED",
+          "crc32": "00000000",
+          "compressedBytes": 0,
+          "uncompressedBytes": 0
+        },
+        {
+          "path": "styles.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "4a6c9e0a",
+          "compressedBytes": 4164,
+          "uncompressedBytes": 50427
+        },
+        {
+          "path": "content.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "c07c7a5c",
+          "compressedBytes": 1622,
+          "uncompressedBytes": 9875
+        },
+        {
+          "path": "settings.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "f1796bd6",
+          "compressedBytes": 1453,
+          "uncompressedBytes": 10037
+        },
+        {
+          "path": "meta.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "283c6490",
+          "compressedBytes": 427,
+          "uncompressedBytes": 1010
+        },
+        {
+          "path": "Thumbnails/thumbnail.png",
+          "compressionMethod": "STORED",
+          "crc32": "273a1217",
+          "compressedBytes": 4189,
+          "uncompressedBytes": 4189
+        },
+        {
+          "path": "META-INF/manifest.xml",
+          "compressionMethod": "DEFLATED",
+          "crc32": "a4d89227",
+          "compressedBytes": 293,
+          "uncompressedBytes": 969
+        }
+      ],
+      "anchor": {
+        "kind": "named-frame",
+        "name": "P0SecondFrame"
+      },
+      "expectedMatches": 1,
+      "beforeTextSha256": "516cf67b7fabed197dc5457fe65d5e08e4e5735a36137805736b92d34f39ed33",
+      "replacementText": "Phase 2 已修改",
+      "afterTextSha256": "f95378badb77e6478fd8dde4d5fc8b1bc98b64ccba3219003bdd9e21d8e96b76",
+      "knownFeatures": [
+        "existing LibreOffice-native named frame",
+        "single direct text paragraph",
+        "no injected bookmark",
+        "byte-identical to Phase 0 ODP base"
+      ],
+      "qnameAssertions": [],
+      "selectorFacts": {
+        "frameMatches": 1,
+        "paragraphMatches": 1,
+        "directTextMatches": 1,
+        "bookmarkCount": 0,
+        "beforeTextSha256": "516cf67b7fabed197dc5457fe65d5e08e4e5735a36137805736b92d34f39ed33"
+      },
+      "expectedOracleVerdict": {
+        "jing20220510Canonical": "VALID",
+        "openpreserve0.20-beta-1Extended": "VALID",
+        "odfdom0.13.0Load": "LOAD",
+        "libreOffice26.2.4.2Reopen": "OPEN"
+      },
+      "source": {
+        "baseId": "CORPUS-ODP-MIN",
+        "baseSha256": "546ae1e0634181586b15f1f5583e2da9a691056fb727ddfa6e44a0508b44fe36",
+        "builder": "experiments/EXP-P2-008-odp-anchor-correction/probe/build.py",
+        "transformation": "byte-identical copy"
+      },
+      "casePath": "fixtures/phase2-corrections/cases/P2-ODP-v2.json",
+      "caseSha256": "5556aa61e1ab3f82422f877423723aae9a39920d37f249556a5e0a858a7e45de"
+    }
+  ]
+}

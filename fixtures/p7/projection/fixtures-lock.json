@@ -1,0 +1,140 @@
+{
+ "fixtures": {
+  "P7-PROJ-COLUMN-DEFAULT.odt": {
+   "bytes": 7514,
+   "set": "ADR-0034",
+   "sha256": "9a2728adb326f1198206183621399e20fe42a36e373f7fc7a5194195360a9919"
+  },
+  "P7-PROJ-COVERED-CELL.odt": {
+   "bytes": 7566,
+   "set": "ADR-0034",
+   "sha256": "e2f7dc3c5944321ddc41787adfb2057938c0f6c1c7c46e81718750558d304cf1"
+  },
+  "P7-PROJ-ROW-DEFAULT.odt": {
+   "bytes": 7517,
+   "set": "ADR-0034",
+   "sha256": "b8478d4ec95a4efc077087d22928ab40237f679f10107a2474991713f17b5844"
+  },
+  "P7-PROJ-STYLED-FRAME.odt": {
+   "bytes": 7514,
+   "set": "ADR-0034",
+   "sha256": "bd7ef6f86b5d587b9fe8587f299698c339f828a464a1d037000c7caf6745423e"
+  },
+  "P7-PROJ-STYLED-TABLE.odt": {
+   "bytes": 7553,
+   "set": "ADR-0034",
+   "sha256": "630c1ccfceb369ffbcb349a45b90557deccb85f7d48e5cab94c13241e53308e2"
+  },
+  "P7-PROJ-UNCLASSIFIED-REF.odt": {
+   "bytes": 7565,
+   "set": "ADR-0034",
+   "sha256": "4f7c84030d2bc216996557d13306eec182c5f27091e81a7b24d5a0093fd60b3b"
+  },
+  "SYN-COL-DEFAULT-CELL.odt": {
+   "bytes": 8976,
+   "set": "ADR-0091",
+   "sha256": "f88b0fa7d826077cacb219946d6e8af992900ba3696806aec69e6fa6e900d7ae"
+  },
+  "SYN-GATE-CELL-GREEN.odt": {
+   "bytes": 9034,
+   "set": "ADR-0091",
+   "sha256": "91e905fb026f2af304cc741e389a6bba01a9f5f4f4ad7afd3b32a47faa741c23"
+  },
+  "SYN-GATE-COL-BLOCKED-TEXT.odt": {
+   "bytes": 9015,
+   "set": "ADR-0091",
+   "sha256": "6cb4525ab8dd0b4f2ad6e66069ec17f09fbd921f10bf4ba5041c962d3aa5a647"
+  },
+  "SYN-GATE-COL-BLOCKED.odt": {
+   "bytes": 9011,
+   "set": "ADR-0091",
+   "sha256": "8c52580df7ddde56829407a77fc7bbe5e92ae4f6cb2df75573e8d808edba7d48"
+  },
+  "SYN-GATE-COL-NOGROUP.odt": {
+   "bytes": 8987,
+   "set": "ADR-0091",
+   "sha256": "037befcda387ee6287259aeba2bb744bc115f02c9b3ca98f4a239a4524b6639e"
+  },
+  "SYN-GATE-ROW-BLOCKED-TEXT.odt": {
+   "bytes": 9014,
+   "set": "ADR-0091",
+   "sha256": "e1814f44328f16779f7ff98b4cecc2cdb74f659255b94fa877236f7c7c2be497"
+  },
+  "SYN-GATE-ROW-BLOCKED.odt": {
+   "bytes": 9006,
+   "set": "ADR-0091",
+   "sha256": "c4c438b7d4e535306a7d54c5295a2c2af02cdc2c377fe8a26e21c1a984a2226c"
+  },
+  "SYN-GATE-ROW-NOGROUP.odt": {
+   "bytes": 8984,
+   "set": "ADR-0091",
+   "sha256": "129a6c8d2a9b9d10aec7116ddcace9c255942b45c8133eb965dca932de164e5c"
+  },
+  "SYN-LOEXT-ROW-MIXED.odt": {
+   "bytes": 8975,
+   "set": "ADR-0091",
+   "sha256": "b99933645eb1a0238d96f35f9ab91033ef6dbf563efd0b1547f4405860ec4790"
+  },
+  "SYN-LOEXT-ROW.odt": {
+   "bytes": 8964,
+   "set": "ADR-0091",
+   "sha256": "57e7505af86ca4a5f0fa3beb2521f357d5a866db6bea703c5b8efd4eed27a847"
+  },
+  "SYN-NAME-FAMILY-COLLISION.odt": {
+   "bytes": 9011,
+   "set": "ADR-0091",
+   "sha256": "9091ccab354ec2a5c447de36b1b4133dc34b691175cee26fced118545ea7a47e"
+  },
+  "SYN-ROW-DANGLING.odt": {
+   "bytes": 8938,
+   "set": "ADR-0091",
+   "sha256": "7b440a814e5a9ad4d115efedd47b176d768255f7384f4df7015507f4497cf654"
+  },
+  "SYN-ROW-DEFAULT-CELL.odt": {
+   "bytes": 8975,
+   "set": "ADR-0091",
+   "sha256": "26878cde4f135e5e6679dd490a54dfb45fa6bbb679e1740aa9abf7cf0e0d238f"
+  },
+  "SYN-ROW-DEFAULT-ONLY.odt": {
+   "bytes": 8929,
+   "set": "ADR-0091",
+   "sha256": "b5114be0f382b61b9272f25b6b2e35bfb04802fb6b56581a092932ec92982d65"
+  },
+  "SYN-ROW-TARGET.odt": {
+   "bytes": 9107,
+   "set": "ADR-0091",
+   "sha256": "158bcb597f0aa8420d35ca26106f1e327faeae2451a3b5a75619ed3f73190d1e"
+  },
+  "SYN-ROWCOL-BASIC.odt": {
+   "bytes": 9041,
+   "set": "ADR-0091",
+   "sha256": "62801a34dc9a9b8297aea25d2ff297f67d202cf7e931c7edee072f663e3767f5"
+  },
+  "SYN-ROWCOL-PARENT.odt": {
+   "bytes": 9022,
+   "set": "ADR-0091",
+   "sha256": "ad49f575fb893796e41ae4d7e55288290b8fbfd9410cf83c135945b06f57eaea"
+  }
+ },
+ "note": "合成 fixture，不承載任何關於真實文件的宣稱。schemaVersion 2（ADR-0091 落地）：本目錄自此有兩組來源不同的 fixture，故每一列的基底與依據由 `sets` 明列、`fixtures[*].set` 指名，不再靠單一的頂層 base／decision——ADR-0034 的六份自 `fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt` 改寫，ADR-0091 的十七份自 `fixtures/corpus/CORPUS-ODT-MIN.odt` 改寫。`tools/build_projection_fixtures.py` 只是 ADR-0034 那六份的配方；ADR-0091 那十七份的配方是 `probes/2026-09-04d-adr-0091-acceptance-instruments/build_syn.py`，其產物已提交、bytes 即判準指名者，不得重建覆蓋。",
+ "revision": "2026-09-04.1",
+ "schemaVersion": 2,
+ "sets": {
+  "ADR-0034": {
+   "base": {
+    "path": "fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt",
+    "sha256": "c6addac1055af35d31447d028102b42fad6cf8fe99494ec4996ca379fc3b6fa4"
+   },
+   "decision": "decisions/ADR-0034-projection-table-cell-family.md",
+   "recipe": "tools/build_projection_fixtures.py"
+  },
+  "ADR-0091": {
+   "base": {
+    "path": "fixtures/corpus/CORPUS-ODT-MIN.odt",
+    "sha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa"
+   },
+   "decision": "decisions/ADR-0091-projection-table-row-column-family.md",
+   "recipe": "probes/2026-09-04d-adr-0091-acceptance-instruments/build_syn.py"
+  }
+ }
+}

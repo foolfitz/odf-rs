@@ -1,0 +1,13 @@
+{
+  "source": "P2-ODT.odt",
+  "output": "output/P2-ODT.odt",
+  "part": "content.xml",
+  "anchor": {
+    "kind": "bookmark",
+    "name": "p2-target"
+  },
+  "expectedMatches": 1,
+  "beforeTextSha256": "c9db755bbe7cf30b53728173126e56ad64f32998da99fbae5956385dfedfa0da",
+  "replacementText": "Phase 2 已修改",
+  "afterTextSha256": "f95378badb77e6478fd8dde4d5fc8b1bc98b64ccba3219003bdd9e21d8e96b76"
+}

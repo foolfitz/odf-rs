@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "fixtureRevision": "2026-08-04.1",
+  "generatedAt": "2026-08-04T00:00:56+08:00",
+  "generatedBy": "experiments/EXP-P3-010-alien-profile-correction/probe/generate.py",
+  "license": "MIT OR Apache-2.0",
+  "base": {
+    "path": "fixtures/phase3/corpus/P3-ODT-1.4.odt",
+    "sha256": "caca7ad6cca1ad8f3fb65c58d3571bbe779ef9e6f2bc96259f7c3a7509625fcb"
+  },
+  "cases": [
+    {
+      "id": "ALIEN-ALLOWED",
+      "path": "fixtures/ALIEN-ALLOWED.odt",
+      "bytes": 8976,
+      "sha256": "ec136eb543215a6e6712e68d22eb59c20cc020521b05ce69c55e65c544e932d0",
+      "alienNamespace": "urn:oxodf:phase0:alien:1",
+      "expectedSchemaVerdict": "VALID",
+      "expectedPreservationAssertion": true
+    },
+    {
+      "id": "ALIEN-DISALLOWED",
+      "path": "fixtures/ALIEN-DISALLOWED.odt",
+      "bytes": 8951,
+      "sha256": "a5c7c076dbfc0751aaf65fed25033ee3c4d352d92b292187237ff018ceb0582d",
+      "alienNamespace": "urn:oxodf:phase0:alien:1",
+      "expectedSchemaVerdict": "INVALID",
+      "expectedPreservationAssertion": true
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/odf-relaxng",
+    "crates/odf-core",
+    "crates/odf-tool",
+]
+
+# 實驗目錄下的 probe crate 是 spec 03 §1 允許的 throwaway probe，
+# 有各自獨立的 Cargo.lock 作為證據，不得被 workspace 自動納為 member。
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.88"
+publish = false
+# Rust 生態標準雙授權。全文見 repository 根目錄的 LICENSE-MIT 與 LICENSE-APACHE。
+license = "MIT OR Apache-2.0"

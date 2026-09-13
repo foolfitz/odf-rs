@@ -1,0 +1,136 @@
+{
+ "corpusRevision": "2026-08-08.3",
+ "fixtures": {
+  "P7-ADR0097-CELL-AUTO-CHAIN.odt": {
+   "bytes": 7142,
+   "sha256": "30292e0081e8a1d579a353e4de1b160cb6c9ba5d0ef0a1f4592ca9cdf507229e"
+  },
+  "P7-ADR0097-CELL-COLUMN-DEFAULT.odt": {
+   "bytes": 7137,
+   "sha256": "13d5cac79127f1bca2b6c810686217f2be8a68542549d8f13387c40cd3fa9515"
+  },
+  "P7-ADR0097-CELL-CONVERGE.odt": {
+   "bytes": 7121,
+   "sha256": "627ab8e274379965c99f8875fc114d84743af66a508cb205ec569defab97a80e"
+  },
+  "P7-ADR0097-CELL-COVERED-IN-GROUP.odt": {
+   "bytes": 7137,
+   "sha256": "0a5674cc5880128ef2ac2a2f2330fb3eec482aabad2f55b47132b7eb5a89ce7d"
+  },
+  "P7-ADR0097-CELL-COVERED-OUTSIDE-GROUP.odt": {
+   "bytes": 7144,
+   "sha256": "50c7d80c73dc08efc7e49534d8a4e913a7a6197f767fd03585b59c349ffeee9c"
+  },
+  "P7-ADR0097-CELL-DUPLICATE-NAME.odt": {
+   "bytes": 7124,
+   "sha256": "0bb194e81da8aad8c3b697a58b66708522f578e2cb6718d580eac3355ef9828d"
+  },
+  "P7-ADR0097-CELL-FAMILY-COLLISION.odt": {
+   "bytes": 7158,
+   "sha256": "419af2f501dfc842bb405b365a277f4f3436d73db79e8700d00cd0b1f57f6889"
+  },
+  "P7-ADR0097-CELL-GATE-9.odt": {
+   "bytes": 7156,
+   "sha256": "c81451305dcf61a158722fbe0d1bc99da235bc54f6a002757483fbe0505bcb9f"
+  },
+  "P7-ADR0097-CELL-NAME-MISSING.odt": {
+   "bytes": 7128,
+   "sha256": "7dfac213721cd66947dd3302ae57fa9938a043e612a3b61606707840a7bdd93f"
+  },
+  "P7-ADR0097-CELL-STYLE-MAP.odt": {
+   "bytes": 7146,
+   "sha256": "7221196fbb8792cc3085fe1b6472f092b1f4a07567e55012dcc1fc97464681af"
+  },
+  "P7-ADR0098-CELL-ROW01-ORPHAN.odt": {
+   "bytes": 7149,
+   "sha256": "58d0ee5d18729492a0e3dc551e73a4e0f86b12cfc0c38dad48139425b7d761f3"
+  },
+  "P7-ADR0098-CELL-ROW02-COVERED-ONLY.odt": {
+   "bytes": 7142,
+   "sha256": "0dcddc08e61c401aa43ff11774a98c3fadc6558c1281838717d4b218b85f7ebf"
+  },
+  "P7-ADR0098-CELL-ROW03-LOEXT-CELL.odt": {
+   "bytes": 7169,
+   "sha256": "6b567592c3f93ec450ee7f4158511db6ae0c72aa0984a6878812d5da57fc9c77"
+  },
+  "P7-ADR0098-CELL-ROW04-COLUMN-DEFAULT.odt": {
+   "bytes": 7141,
+   "sha256": "5ff845a96586ee4101d7affd37afdc5cce006104c6c53a1a6c75d2a2d10c8d88"
+  },
+  "P7-ADR0098-CELL-ROW05-LIST-TOKEN.odt": {
+   "bytes": 7149,
+   "sha256": "1c5d76b2a05d25a82fbb7da3f8c0909ea73e31da1aed39355a69f2a6c5563f9f"
+  },
+  "P7-ADR0098-CELL-ROW06-STYLE-MAP.odt": {
+   "bytes": 7161,
+   "sha256": "d008257ed10344e7ff292b4d5205f4d769d0afc1e3209d0defcf2c0ab83de157"
+  },
+  "P7-ADR0098-CELL-ROW07-AUTO-CHAIN.odt": {
+   "bytes": 7156,
+   "sha256": "b918b9dceb6fa14eda04b00bd9567f091e2195ce60f1c111444eb0b41bc89ad7"
+  },
+  "P7-ADR0098-CELL-ROW08-NAME-MISSING.odt": {
+   "bytes": 7137,
+   "sha256": "c11bb35c5ffe4655c5e2ed2c7956ce7c23fd3f5aae25f39bdf74c648c8ea3c51"
+  },
+  "P7-ADR0098-CELL-ROW09-FAMILY-COLLISION.odt": {
+   "bytes": 7174,
+   "sha256": "00f5877e2f1e00d87184a78d156ce86c92e0250968cc67815b551e3e47577b06"
+  },
+  "P7-ADR0098-CELL-ROW13-NO-CELL-DEFINITIONS.odt": {
+   "bytes": 7037,
+   "sha256": "6c8680441d0c3092c8aca09f7a2e963d5f6a3cd8cf8ab9e8f5b261174c63257f"
+  },
+  "P7-ADR0098-CELL-ROW17-SPREADSHEET.odt": {
+   "bytes": 7136,
+   "sha256": "d88b0d21418fd3236840df8860523833f3100505ebefeaed41e19bd22c21219a"
+  },
+  "P7-REPAIR-AUTO-CHAIN.odt": {
+   "bytes": 7490,
+   "sha256": "2ff329f0610c31206e3657c4408489a50a3ff83f2cb72d528240d2cef202b39a"
+  },
+  "P7-REPAIR-CLASS-NAMES.odt": {
+   "bytes": 7495,
+   "sha256": "9f6b29d126b9634b4ce56d48fca3c2d35c3287587584d1ca1d0d7ad72fe34c37"
+  },
+  "P7-REPAIR-CONVERGE.odt": {
+   "bytes": 7495,
+   "sha256": "72351884bc28e32643111fbec91622c208f3fc137e9b8af573ba1d4cec18d809"
+  },
+  "P7-REPAIR-FAMILY-COLLISION.odt": {
+   "bytes": 7507,
+   "sha256": "48ce3ea9f265ede966da414a0c5e5b66ed173b0473ef66f9ecdd84fd40d98f02"
+  },
+  "P7-REPAIR-INVISIBLE-REF.odt": {
+   "bytes": 7521,
+   "sha256": "823bca2615152c309691ac50c2e76d18a19def69191c6c26ebc749c0aa3d7058"
+  },
+  "P7-REPAIR-ORPHANS.odt": {
+   "bytes": 7512,
+   "sha256": "6e49745a030e2525d8fad3ab403bfeefb7cb23e275895568d84ec8f8d6cacda2"
+  },
+  "P7-REPAIR-OVERSIZE.odt": {
+   "bytes": 20052,
+   "sha256": "085b981ae48d375a24ab4f07701e24d9ab4f9d4e80fdc69c009c9d3e52c3a387"
+  },
+  "P7-REPAIR-STYLE-MAP.odt": {
+   "bytes": 7514,
+   "sha256": "bfb3d39c478f468090baf3f328c8fecc37aefbcd2d9969e73c0deca8730cd39d"
+  },
+  "P7-REPAIR-TEXT-ORPHANS.odt": {
+   "bytes": 7554,
+   "sha256": "778aa1a712c9f8bff7a724b150c6d4f3cf9e544c7820635489edc4ab3b37c47c"
+  }
+ },
+ "generatedBy": "tools/build_repair_fixtures.py",
+ "license": "MIT OR Apache-2.0",
+ "provenance": {
+  "baseFixture": {
+   "path": "fixtures/p7/corpus/P7-ODT-STYLE-CHAIN.odt",
+   "sha256": "c6addac1055af35d31447d028102b42fad6cf8fe99494ec4996ca379fc3b6fa4"
+  },
+  "method": "只替換 content.xml；其餘 entry 與 ZIP metadata 以 copy.copy(ZipInfo) 沿用"
+ },
+ "purpose": "ADR-0030 §4 第 4 項與 ADR-0031 §4：修復操作的合成回歸 fixture（不承載真實文件宣稱）",
+ "schemaVersion": 1
+}

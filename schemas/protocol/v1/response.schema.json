@@ -1,0 +1,1806 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:odf-rs:protocol:v1:response",
+ "title": "odf-rs tool protocol v1 response",
+ "oneOf": [
+  {
+   "$ref": "#/$defs/successResponse"
+  },
+  {
+   "$ref": "#/$defs/errorResponse"
+  }
+ ],
+ "$defs": {
+  "requestId": {
+   "type": "string",
+   "minLength": 1,
+   "maxLength": 64,
+   "pattern": "^(unknown|[A-Za-z0-9._-]+)$"
+  },
+  "sha256": {
+   "type": "string",
+   "pattern": "^[0-9a-f]{64}$"
+  },
+  "tool": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "version",
+    "sourceRevision",
+    "buildTarget"
+   ],
+   "properties": {
+    "name": {
+     "const": "odf-tool"
+    },
+    "version": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "sourceRevision": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "buildTarget": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    }
+   }
+  },
+  "source": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "path",
+    "bytes",
+    "sha256",
+    "mediaType",
+    "odfVersion"
+   ],
+   "properties": {
+    "path": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 4096
+    },
+    "bytes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "sha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "mediaType": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 256
+    },
+    "odfVersion": {
+     "enum": [
+      "1.1",
+      "1.2",
+      "1.3",
+      "1.4"
+     ]
+    }
+   }
+  },
+  "output": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "path",
+    "bytes",
+    "sha256",
+    "mediaType",
+    "validation"
+   ],
+   "properties": {
+    "path": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 4096
+    },
+    "bytes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "sha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "mediaType": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 256
+    },
+    "validation": {
+     "$ref": "#/$defs/validationSummary"
+    }
+   }
+  },
+  "provenance": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "protocolSchemaSha256",
+    "operationRegistrySha256",
+    "schemaLockSha256"
+   ],
+   "properties": {
+    "protocolSchemaSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "operationRegistrySha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "schemaLockSha256": {
+     "$ref": "#/$defs/sha256"
+    }
+   }
+  },
+  "diagnostic": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "code",
+    "severity",
+    "category",
+    "part",
+    "line",
+    "column",
+    "message",
+    "schemaAssetId",
+    "validator",
+    "cause",
+    "subject"
+   ],
+   "properties": {
+    "code": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "severity": {
+     "enum": [
+      "error",
+      "warning"
+     ]
+    },
+    "category": {
+     "enum": [
+      "differential",
+      "package",
+      "reference",
+      "resourceLimit",
+      "schema",
+      "toolFailure",
+      "version",
+      "xml"
+     ]
+    },
+    "part": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 4096
+    },
+    "line": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 1
+    },
+    "column": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 1
+    },
+    "message": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 512
+    },
+    "schemaAssetId": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 256
+    },
+    "validator": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "cause": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 128
+    },
+    "subject": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 256
+    }
+   }
+  },
+  "capabilityOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion"
+   ],
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "operationVersion": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 65535
+    }
+   }
+  },
+  "capabilities": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "actions",
+    "operations",
+    "repairOperations",
+    "odfVersions",
+    "validationProfiles",
+    "resourceProfile",
+    "readContracts"
+   ],
+   "properties": {
+    "actions": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "inspect",
+       "project",
+       "validate",
+       "apply",
+       "repair"
+      ]
+     },
+     "minItems": 5,
+     "maxItems": 5,
+     "uniqueItems": true
+    },
+    "operations": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/capabilityOperation"
+     }
+    },
+    "repairOperations": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/capabilityOperation"
+     }
+    },
+    "odfVersions": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "1.1",
+       "1.2",
+       "1.3",
+       "1.4"
+      ]
+     },
+     "minItems": 4,
+     "maxItems": 4,
+     "uniqueItems": true
+    },
+    "validationProfiles": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "strict-odf",
+       "preservation-lab",
+       "extended-odf"
+      ]
+     },
+     "minItems": 3,
+     "maxItems": 3,
+     "uniqueItems": true
+    },
+    "resourceProfile": {
+     "const": "experimental-default-v1"
+    },
+    "readContracts": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "inspect",
+      "project",
+      "validate"
+     ],
+     "properties": {
+      "inspect": {
+       "const": 2
+      },
+      "project": {
+       "const": 3
+      },
+      "validate": {
+       "const": 2
+      }
+     }
+    }
+   }
+  },
+  "inspectResult": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "kind",
+    "entryCount",
+    "declaredUncompressedBytes",
+    "actualUncompressedBytes",
+    "capabilities",
+    "readContractVersion"
+   ],
+   "properties": {
+    "kind": {
+     "const": "inspect"
+    },
+    "entryCount": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "declaredUncompressedBytes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "actualUncompressedBytes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "capabilities": {
+     "$ref": "#/$defs/capabilities"
+    },
+    "readContractVersion": {
+     "const": 2
+    }
+   }
+  },
+  "elementPath": {
+   "type": "string",
+   "pattern": "^[0-9]{1,4}(/[0-9]{1,4}){0,15}$"
+  },
+  "semanticName": {
+   "type": "string",
+   "minLength": 1,
+   "maxLength": 128,
+   "pattern": "^[^\\u0000-\\u001F\\u007F/:@*\\[\\]<>\\\"'\\\\]+$"
+  },
+  "stylePropertyKey": {
+   "type": "string",
+   "maxLength": 128,
+   "pattern": "^style:[a-z-]+-properties/[a-z][a-z0-9]*:[a-zA-Z][a-zA-Z0-9-]*$"
+  },
+  "computedStyleProperty": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "propertyKey",
+    "value",
+    "style",
+    "file",
+    "level",
+    "origin"
+   ],
+   "properties": {
+    "propertyKey": {
+     "$ref": "#/$defs/stylePropertyKey"
+    },
+    "value": {
+     "type": "string",
+     "maxLength": 1024
+    },
+    "style": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "file": {
+     "enum": [
+      "content.xml",
+      "styles.xml"
+     ]
+    },
+    "level": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 64
+    },
+    "origin": {
+     "enum": [
+      "style",
+      "default-style"
+     ]
+    }
+   }
+  },
+  "projectionNode": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "address",
+    "kind",
+    "excerpt",
+    "styleName",
+    "computedProperties"
+   ],
+   "properties": {
+    "address": {
+     "$ref": "#/$defs/elementPath"
+    },
+    "kind": {
+     "enum": [
+      "paragraph",
+      "heading",
+      "span",
+      "frame",
+      "table",
+      "table-cell",
+      "table-row",
+      "table-column"
+     ]
+    },
+    "excerpt": {
+     "type": "string",
+     "maxLength": 80
+    },
+    "outlineLevel": {
+     "type": "string",
+     "pattern": "^[1-9][0-9]?$"
+    },
+    "styleName": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/semanticName"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "computedProperties": {
+     "type": "array",
+     "maxItems": 4096,
+     "items": {
+      "$ref": "#/$defs/computedStyleProperty"
+     }
+    }
+   }
+  },
+  "projectionStats": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "nodeCount",
+    "autoContentStyles",
+    "commonStyles",
+    "defaultStyles",
+    "skippedMasterStyles",
+    "unresolvedStyleRefs",
+    "styleCycles",
+    "skippedUnmappedProperties",
+    "projectionBytes"
+   ],
+   "properties": {
+    "nodeCount": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "autoContentStyles": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Number of distinct (style:family, style:name) keys among the style:style elements registered from office:automatic-styles containers of content.xml. The nearest enclosing office:styles / office:automatic-styles element decides the bucket; office:master-styles subtrees are skipped; a missing style:family or style:name enters the key as the empty string. Definitions sharing one key count once: the projection resolves such a key to the definition latest in ingestion order (ADR-0069). This is not the number of style:style elements; duplicate definitions are neither counted separately nor reported by any other field."
+    },
+    "commonStyles": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "defaultStyles": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "skippedMasterStyles": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "unresolvedStyleRefs": {
+     "type": "array",
+     "maxItems": 1024,
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "styleCycles": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "skippedUnmappedProperties": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "projectionBytes": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "projectionWindow": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "offset",
+    "returnedNodeCount",
+    "nextOffset"
+   ],
+   "properties": {
+    "offset": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "returnedNodeCount": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "nextOffset": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    }
+   }
+  },
+  "projectResult": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "kind",
+    "documentFamily",
+    "window",
+    "nodes",
+    "stats",
+    "readContractVersion"
+   ],
+   "properties": {
+    "kind": {
+     "const": "project"
+    },
+    "documentFamily": {
+     "const": "text"
+    },
+    "window": {
+     "$ref": "#/$defs/projectionWindow"
+    },
+    "nodes": {
+     "type": "array",
+     "maxItems": 5000,
+     "items": {
+      "$ref": "#/$defs/projectionNode"
+     }
+    },
+    "stats": {
+     "$ref": "#/$defs/projectionStats"
+    },
+    "readContractVersion": {
+     "const": 3
+    }
+   }
+  },
+  "validationVerdict": {
+   "oneOf": [
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "verdict",
+      "profile"
+     ],
+     "properties": {
+      "verdict": {
+       "enum": [
+        "valid",
+        "invalid"
+       ]
+      },
+      "errorCodes": {
+       "type": "array",
+       "maxItems": 4096,
+       "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+       }
+      },
+      "profile": {
+       "enum": [
+        "strict-odf",
+        "preservation-lab",
+        "extended-odf"
+       ]
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "verdict",
+      "cause",
+      "profile"
+     ],
+     "properties": {
+      "verdict": {
+       "const": "undetermined"
+      },
+      "cause": {
+       "enum": [
+        "VALIDATION_NOT_ATTEMPTED_SIZE_LIMIT",
+        "VALIDATION_DEADLINE_BUDGET_EXCEEDED",
+        "VALIDATION_NOT_ATTEMPTED_PLAN_PHASE",
+        "VALIDATION_TOOL_FAILURE"
+       ]
+      },
+      "profile": {
+       "enum": [
+        "strict-odf",
+        "preservation-lab",
+        "extended-odf"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "repairMetric": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "direction",
+    "before",
+    "after"
+   ],
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "direction": {
+     "enum": [
+      "decreasing"
+     ]
+    },
+    "before": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "after": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "repairOperationStatus": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "index",
+    "name",
+    "operationVersion",
+    "status",
+    "metric",
+    "declaredParts"
+   ],
+   "properties": {
+    "index": {
+     "const": 0
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "operationVersion": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 65535
+    },
+    "status": {
+     "enum": [
+      "planned",
+      "applied"
+     ]
+    },
+    "metric": {
+     "$ref": "#/$defs/repairMetric"
+    },
+    "declaredParts": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 64,
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+     }
+    }
+   }
+  },
+  "repairCommitOperationStatus": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "index",
+    "name",
+    "operationVersion",
+    "status",
+    "metric",
+    "declaredParts",
+    "renamed"
+   ],
+   "properties": {
+    "index": {
+     "const": 0
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "operationVersion": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 65535
+    },
+    "status": {
+     "enum": [
+      "planned",
+      "applied"
+     ]
+    },
+    "metric": {
+     "$ref": "#/$defs/repairMetric"
+    },
+    "declaredParts": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 64,
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+     }
+    },
+    "renamed": {
+     "type": "array",
+     "uniqueItems": true,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "site",
+       "oldName",
+       "newName"
+      ],
+      "properties": {
+       "site": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+       },
+       "oldName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+       },
+       "newName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+       }
+      }
+     }
+    }
+   }
+  },
+  "repairPlanResult": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "kind",
+    "mode",
+    "planSha256",
+    "wouldPublish",
+    "operations",
+    "sourceValidation"
+   ],
+   "properties": {
+    "kind": {
+     "const": "repair"
+    },
+    "mode": {
+     "const": "plan"
+    },
+    "planSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "wouldPublish": {
+     "const": false
+    },
+    "operations": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 1,
+     "items": {
+      "$ref": "#/$defs/repairOperationStatus"
+     }
+    },
+    "sourceValidation": {
+     "$ref": "#/$defs/validationVerdict"
+    }
+   }
+  },
+  "repairCommitResult": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "kind",
+    "mode",
+    "planSha256",
+    "wouldPublish",
+    "operations",
+    "sourceValidation",
+    "outputValidation",
+    "baselineAvailable",
+    "rewrittenParts",
+    "output"
+   ],
+   "properties": {
+    "kind": {
+     "const": "repair"
+    },
+    "mode": {
+     "const": "commit"
+    },
+    "planSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "wouldPublish": {
+     "const": true
+    },
+    "operations": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 1,
+     "items": {
+      "$ref": "#/$defs/repairCommitOperationStatus"
+     }
+    },
+    "sourceValidation": {
+     "$ref": "#/$defs/validationVerdict"
+    },
+    "outputValidation": {
+     "$ref": "#/$defs/validationVerdict"
+    },
+    "baselineAvailable": {
+     "type": "boolean"
+    },
+    "newErrorCodes": {
+     "type": "array",
+     "maxItems": 4096,
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "rewrittenParts": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 64,
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+     }
+    },
+    "output": {
+     "$ref": "#/$defs/repairOutput"
+    }
+   }
+  },
+  "repairOutput": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "path",
+    "bytes",
+    "sha256",
+    "mediaType"
+   ],
+   "properties": {
+    "path": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 4096
+    },
+    "bytes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "sha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "mediaType": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 256
+    }
+   }
+  },
+  "validationSummary": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "valid",
+    "toolFailure",
+    "profile",
+    "schemaValid",
+    "preservationAssertionsPassed",
+    "diagnosticCount",
+    "filteredForeign",
+    "validatedParts"
+   ],
+   "properties": {
+    "valid": {
+     "type": "boolean"
+    },
+    "toolFailure": {
+     "type": "boolean"
+    },
+    "profile": {
+     "enum": [
+      "strict-odf",
+      "preservation-lab",
+      "extended-odf"
+     ]
+    },
+    "schemaValid": {
+     "type": "boolean"
+    },
+    "preservationAssertionsPassed": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "diagnosticCount": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "filteredForeign": {
+     "$ref": "#/$defs/filteredForeign"
+    },
+    "validatedParts": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "part",
+       "schemaAssetId",
+       "schemaValid"
+      ],
+      "properties": {
+       "part": {
+        "type": "string",
+        "minLength": 1
+       },
+       "schemaAssetId": {
+        "type": "string",
+        "minLength": 1
+       },
+       "schemaValid": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  },
+  "validateResult": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "kind",
+    "validation",
+    "readContractVersion"
+   ],
+   "properties": {
+    "kind": {
+     "const": "validate"
+    },
+    "validation": {
+     "$ref": "#/$defs/validationSummary"
+    },
+    "readContractVersion": {
+     "const": 2
+    }
+   }
+  },
+  "normalizedOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments",
+    "preconditions"
+   ],
+   "properties": {
+    "name": {
+     "enum": [
+      "replace_text_block",
+      "set_cell_range_values",
+      "replace_text_frame_text",
+      "set_style_properties",
+      "create_paragraph_style",
+      "reanchor_paragraph_style",
+      "experimental_replace_text"
+     ]
+    },
+    "operationVersion": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 65535
+    },
+    "target": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/textBlockTarget"
+      },
+      {
+       "$ref": "#/$defs/cellRangeTarget"
+      },
+      {
+       "$ref": "#/$defs/presentationTextTarget"
+      },
+      {
+       "$ref": "#/$defs/styleOperationTarget"
+      },
+      {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 1024
+      }
+     ]
+    },
+    "arguments": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/textOperationArguments"
+      },
+      {
+       "$ref": "#/$defs/cellRangeArguments"
+      },
+      {
+       "$ref": "#/$defs/styleAssignmentArguments"
+      },
+      {
+       "$ref": "#/$defs/createStyleArguments"
+      },
+      {
+       "$ref": "#/$defs/reanchorArguments"
+      },
+      {
+       "$ref": "#/$defs/experimentalOperationArguments"
+      }
+     ]
+    },
+    "preconditions": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/productionOperationPreconditions"
+      },
+      {
+       "$ref": "#/$defs/styleNamePreconditions"
+      },
+      {
+       "$ref": "#/$defs/createStylePreconditions"
+      },
+      {
+       "$ref": "#/$defs/experimentalOperationPreconditions"
+      }
+     ]
+    }
+   }
+  },
+  "styleOperationTarget": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "anchorType",
+    "anchor"
+   ],
+   "properties": {
+    "documentFamily": {
+     "const": "text"
+    },
+    "anchorType": {
+     "enum": [
+      "paragraph-path",
+      "style-name",
+      "style-catalog"
+     ]
+    },
+    "anchor": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    }
+   }
+  },
+  "styleAssignmentArguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "propertyKey",
+    "propertyValue"
+   ],
+   "properties": {
+    "propertyKey": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "propertyValue": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 1024
+    }
+   }
+  },
+  "createStyleArguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "styleProperties"
+   ],
+   "properties": {
+    "parentStyleName": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "styleProperties": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 32,
+     "items": {
+      "$ref": "#/$defs/styleAssignmentArguments"
+     }
+    }
+   }
+  },
+  "reanchorArguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "styleName"
+   ],
+   "properties": {
+    "styleName": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    }
+   }
+  },
+  "styleNamePreconditions": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "expectedStyleName"
+   ],
+   "properties": {
+    "expectedStyleName": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    }
+   }
+  },
+  "createStylePreconditions": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "expectedAbsent"
+   ],
+   "properties": {
+    "expectedAbsent": {
+     "const": true
+    }
+   }
+  },
+  "textBlockTarget": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "anchorType",
+    "anchor"
+   ],
+   "properties": {
+    "documentFamily": {
+     "const": "text"
+    },
+    "anchorType": {
+     "const": "bookmark"
+    },
+    "anchor": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    }
+   }
+  },
+  "cellRangeTarget": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "sheetName",
+    "range"
+   ],
+   "properties": {
+    "documentFamily": {
+     "const": "spreadsheet"
+    },
+    "sheetName": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "range": {
+     "type": "string",
+     "minLength": 2,
+     "maxLength": 32
+    }
+   }
+  },
+  "presentationTextTarget": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "slideName",
+    "frameName"
+   ],
+   "properties": {
+    "documentFamily": {
+     "const": "presentation"
+    },
+    "slideName": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "frameName": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    }
+   }
+  },
+  "textOperationArguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "text"
+   ],
+   "properties": {
+    "text": {
+     "type": "string",
+     "maxLength": 100000
+    }
+   }
+  },
+  "cellRangeArguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "values"
+   ],
+   "properties": {
+    "values": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 10000,
+     "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10000,
+      "items": {
+       "$ref": "#/$defs/scalarOperationValue"
+      }
+     }
+    }
+   }
+  },
+  "scalarOperationValue": {
+   "oneOf": [
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "type",
+      "value"
+     ],
+     "properties": {
+      "type": {
+       "const": "string"
+      },
+      "value": {
+       "type": "string",
+       "maxLength": 100000
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "type",
+      "value"
+     ],
+     "properties": {
+      "type": {
+       "const": "number"
+      },
+      "value": {
+       "type": "number"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "type",
+      "value"
+     ],
+     "properties": {
+      "type": {
+       "const": "boolean"
+      },
+      "value": {
+       "type": "boolean"
+      }
+     }
+    }
+   ]
+  },
+  "experimentalOperationArguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "replacementText"
+   ],
+   "properties": {
+    "replacementText": {
+     "type": "string",
+     "maxLength": 4096
+    }
+   }
+  },
+  "productionOperationPreconditions": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "expectedMatches",
+    "expectedValueSha256"
+   ],
+   "properties": {
+    "expectedMatches": {
+     "const": 1
+    },
+    "expectedValueSha256": {
+     "$ref": "#/$defs/sha256"
+    }
+   }
+  },
+  "experimentalOperationPreconditions": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "expectedMatches",
+    "currentTextSha256"
+   ],
+   "properties": {
+    "expectedMatches": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000
+    },
+    "currentTextSha256": {
+     "$ref": "#/$defs/sha256"
+    }
+   }
+  },
+  "operationStatus": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "index",
+    "name",
+    "operationVersion",
+    "status",
+    "normalizedOperation",
+    "matchedTarget",
+    "matchCount",
+    "changedCount",
+    "changedPart",
+    "currentValueSha256",
+    "replacementValueSha256",
+    "targetPostcondition",
+    "preservationPostcondition",
+    "postcondition"
+   ],
+   "properties": {
+    "index": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 99
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "operationVersion": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 65535
+    },
+    "status": {
+     "enum": [
+      "planned",
+      "applied"
+     ]
+    },
+    "normalizedOperation": {
+     "$ref": "#/$defs/normalizedOperation"
+    },
+    "matchedTarget": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 1024
+    },
+    "matchCount": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "changedCount": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 10000
+    },
+    "changedPart": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 4096
+    },
+    "currentValueSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "replacementValueSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "targetPostcondition": {
+     "type": "boolean"
+    },
+    "preservationPostcondition": {
+     "type": "boolean"
+    },
+    "postcondition": {
+     "enum": [
+      "pending",
+      "passed"
+     ]
+    }
+   }
+  },
+  "applyPlanResult": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "kind",
+    "mode",
+    "planSha256",
+    "wouldPublish",
+    "operations"
+   ],
+   "properties": {
+    "kind": {
+     "const": "apply"
+    },
+    "mode": {
+     "const": "plan"
+    },
+    "planSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "wouldPublish": {
+     "const": false
+    },
+    "operations": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 100,
+     "items": {
+      "$ref": "#/$defs/operationStatus"
+     }
+    }
+   }
+  },
+  "applyCommitResult": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "kind",
+    "mode",
+    "planSha256",
+    "wouldPublish",
+    "operations",
+    "output"
+   ],
+   "properties": {
+    "kind": {
+     "const": "apply"
+    },
+    "mode": {
+     "const": "commit"
+    },
+    "planSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "wouldPublish": {
+     "const": true
+    },
+    "operations": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 100,
+     "items": {
+      "$ref": "#/$defs/operationStatus"
+     }
+    },
+    "output": {
+     "$ref": "#/$defs/output"
+    }
+   }
+  },
+  "error": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "code",
+    "category",
+    "message",
+    "retryable"
+   ],
+   "properties": {
+    "code": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "category": {
+     "enum": [
+      "protocol",
+      "policy",
+      "document",
+      "resource",
+      "operation",
+      "tool"
+     ]
+    },
+    "message": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 512
+    },
+    "retryable": {
+     "type": "boolean"
+    }
+   }
+  },
+  "successResponse": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "protocolVersion",
+    "requestId",
+    "status",
+    "action",
+    "tool",
+    "source",
+    "result",
+    "diagnostics",
+    "provenance"
+   ],
+   "properties": {
+    "protocolVersion": {
+     "const": 1
+    },
+    "requestId": {
+     "$ref": "#/$defs/requestId"
+    },
+    "status": {
+     "const": "success"
+    },
+    "action": {
+     "enum": [
+      "inspect",
+      "project",
+      "validate",
+      "apply",
+      "repair"
+     ]
+    },
+    "tool": {
+     "$ref": "#/$defs/tool"
+    },
+    "source": {
+     "$ref": "#/$defs/source"
+    },
+    "result": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/inspectResult"
+      },
+      {
+       "$ref": "#/$defs/projectResult"
+      },
+      {
+       "$ref": "#/$defs/validateResult"
+      },
+      {
+       "$ref": "#/$defs/applyPlanResult"
+      },
+      {
+       "$ref": "#/$defs/applyCommitResult"
+      },
+      {
+       "$ref": "#/$defs/repairPlanResult"
+      },
+      {
+       "$ref": "#/$defs/repairCommitResult"
+      }
+     ]
+    },
+    "diagnostics": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/diagnostic"
+     }
+    },
+    "provenance": {
+     "$ref": "#/$defs/provenance"
+    }
+   }
+  },
+  "errorResponse": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "protocolVersion",
+    "requestId",
+    "status",
+    "action",
+    "error",
+    "diagnostics"
+   ],
+   "properties": {
+    "protocolVersion": {
+     "const": 1
+    },
+    "requestId": {
+     "$ref": "#/$defs/requestId"
+    },
+    "status": {
+     "const": "error"
+    },
+    "action": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "inspect",
+      "project",
+      "validate",
+      "apply",
+      "repair",
+      null
+     ]
+    },
+    "error": {
+     "$ref": "#/$defs/error"
+    },
+    "result": {
+     "$ref": "#/$defs/validateResult"
+    },
+    "diagnostics": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/diagnostic"
+     }
+    },
+    "provenance": {
+     "$ref": "#/$defs/provenance"
+    }
+   }
+  },
+  "filteredForeign": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "elements",
+    "attributes",
+    "namespaces"
+   ],
+   "properties": {
+    "elements": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "attributes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "namespaces": {
+     "type": "array",
+     "maxItems": 256,
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     }
+    }
+   }
+  }
+ }
+}

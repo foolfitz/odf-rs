@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odf-rs:repair-operation:experimental_drop_unused_paragraph_styles:v0",
+  "title": "experimental_drop_unused_paragraph_styles v0 (test build only)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments"
+  ],
+  "properties": {
+    "name": {
+      "const": "experimental_drop_unused_paragraph_styles"
+    },
+    "operationVersion": {
+      "const": 0
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "documentFamily",
+        "scope"
+      ],
+      "properties": {
+        "documentFamily": {
+          "const": "text"
+        },
+        "scope": {
+          "const": "document"
+        }
+      }
+    },
+    "arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sabotagePart": {
+          "const": "styles.xml"
+        }
+      }
+    }
+  }
+}

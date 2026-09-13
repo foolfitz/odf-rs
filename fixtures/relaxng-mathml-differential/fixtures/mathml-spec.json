@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "fixtureRevision": "2026-08-04.1",
+  "generatedAt": "2026-08-04T00:00:56+08:00",
+  "generatedBy": "experiments/EXP-P3-002-jing-differential/probe/generate_mathml.py",
+  "license": "MIT OR Apache-2.0",
+  "base": {
+    "path": "fixtures/phase3/corpus/P3-ODP-1.4.odp",
+    "sha256": "0c7a973a0f37188fe0572a8345346909a2ac0d518e4d4694b4fda9c42c3e5c09",
+    "part": "content.xml"
+  },
+  "mathmlSchemaDeferred": true,
+  "cases": [
+    {
+      "id": "MATHML-VALID",
+      "path": "fixtures/MATHML-VALID.xml",
+      "bytes": 9929,
+      "sha256": "e3018c120d8fae339d968a7cab0c53665853f3a55f8f2b294b1bc4d556e5caef",
+      "expected": "VALID",
+      "schemaAssetId": "odf-1.4-document-rng",
+      "mutation": "invalid案保留math:math lexical QName，但把math prefix局部綁到office namespace；draw:object位置只接受真正MathML expanded QName"
+    },
+    {
+      "id": "MATHML-INVALID-POSITION",
+      "path": "fixtures/MATHML-INVALID-POSITION.xml",
+      "bytes": 9991,
+      "sha256": "8971f772a2857570ce74e7ded4b22941aece363e912aa70840ed886a178838fa",
+      "expected": "INVALID",
+      "schemaAssetId": "odf-1.4-document-rng",
+      "mutation": "invalid案保留math:math lexical QName，但把math prefix局部綁到office namespace；draw:object位置只接受真正MathML expanded QName"
+    }
+  ]
+}

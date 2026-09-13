@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "fixtureRevision": "2026-08-04.1",
+  "license": "MIT OR Apache-2.0",
+  "schemas": [
+    {
+      "id": "QNAME-DATA",
+      "path": "fixtures/qname-data.rng",
+      "sha256": "deaf2dfc1966b30a31d3f006e32c5ec049ed3f2c123842df2c3c3f165928764c"
+    },
+    {
+      "id": "QNAME-VALUE",
+      "path": "fixtures/qname-value.rng",
+      "sha256": "6603c3fa164d70cd6305f268f606407f1127d6e9e7671038559753496e982a3c"
+    }
+  ],
+  "cases": [
+    {
+      "id": "DECLARED-PREFIX",
+      "schemaId": "QNAME-DATA",
+      "path": "fixtures/declared-prefix.xml",
+      "sha256": "b91cdfaeabcf6012081fda49fa7fbfac7f55c1f9d7032736be2f8c59867f84ec",
+      "expected": "VALID"
+    },
+    {
+      "id": "INHERITED-PREFIX",
+      "schemaId": "QNAME-DATA",
+      "path": "fixtures/inherited-prefix.xml",
+      "sha256": "6fb20c0bdd6ef2325ba09f9789429980572ff67afb69a4a017c6b688ca35e57e",
+      "expected": "VALID"
+    },
+    {
+      "id": "LOCAL-REBIND-EXPECTED",
+      "schemaId": "QNAME-VALUE",
+      "path": "fixtures/local-rebind-expected.xml",
+      "sha256": "20f993edcdfa5abe8de7a4b1346de4248edfe2df004c5d90edd9eb3531e1fc20",
+      "expected": "VALID"
+    },
+    {
+      "id": "DEFAULT-EXPECTED",
+      "schemaId": "QNAME-VALUE",
+      "path": "fixtures/default-expected.xml",
+      "sha256": "42cc5950968235b4d2af524808624c5e9e48bafaed588b8976e77cbfd533288e",
+      "expected": "VALID"
+    },
+    {
+      "id": "DEFAULT-INHERITED",
+      "schemaId": "QNAME-VALUE",
+      "path": "fixtures/default-inherited.xml",
+      "sha256": "a0bee5415ff1d5b74a9750aa64599114d3017de7cd3d46fb4c740dd1a8904032",
+      "expected": "VALID"
+    },
+    {
+      "id": "UNPREFIXED-NO-DEFAULT",
+      "schemaId": "QNAME-DATA",
+      "path": "fixtures/unprefixed-no-default.xml",
+      "sha256": "0e53d4664cf4d7d466f07dc66e29379f28148f4b7bfe4eedbb3b8bb3015068d4",
+      "expected": "VALID"
+    },
+    {
+      "id": "PREFIX-WHITESPACE-NORMALIZED",
+      "schemaId": "QNAME-DATA",
+      "path": "fixtures/prefix-whitespace-normalized.xml",
+      "sha256": "653d0b0c038ba43ff6097c2848074ac3754123a81acd8c84f103cc9545b08a78",
+      "expected": "VALID"
+    },
+    {
+      "id": "SAME-LOCAL-EXPECTED-URI",
+      "schemaId": "QNAME-VALUE",
+      "path": "fixtures/same-local-expected-uri.xml",
+      "sha256": "b2d99bb641cc9bffc6a9ed8b8415bb22ce0e940b1762cc07dc83aee8db467f89",
+      "expected": "VALID"
+    },
+    {
+      "id": "UNDECLARED-PREFIX",
+      "schemaId": "QNAME-DATA",
+      "path": "fixtures/undeclared-prefix.xml",
+      "sha256": "ff756d72d4a5fe7534d259d6d8748fe54678de58a852750e28ba1c780837fa9b",
+      "expected": "INVALID"
+    },
+    {
+      "id": "WRONG-URI",
+      "schemaId": "QNAME-VALUE",
+      "path": "fixtures/wrong-uri.xml",
+      "sha256": "a7ce36a7639c0a3a81b3a0bfecc783d28823ce2827eeb5946a509b05ce28bb07",
+      "expected": "INVALID"
+    },
+    {
+      "id": "LOCAL-SHADOW-WRONG",
+      "schemaId": "QNAME-VALUE",
+      "path": "fixtures/local-shadow-wrong.xml",
+      "sha256": "8d9a6fc72387ba6de50bb1314d0bfc83960e4a7b73d287ea23e184e6e3639222",
+      "expected": "INVALID"
+    },
+    {
+      "id": "DEFAULT-SHADOW-WRONG",
+      "schemaId": "QNAME-VALUE",
+      "path": "fixtures/default-shadow-wrong.xml",
+      "sha256": "b9e17c39aad844051954771a59f42f7094cea8f61741815f711d7c3a53384a18",
+      "expected": "INVALID"
+    },
+    {
+      "id": "PREFIX-EMPTY-LOCAL",
+      "schemaId": "QNAME-DATA",
+      "path": "fixtures/prefix-empty-local.xml",
+      "sha256": "0e67f3b2795f8db3c4c5f08ee63fbeea7ba3242ba9b27b44e3506b113a637995",
+      "expected": "INVALID"
+    },
+    {
+      "id": "MULTIPLE-COLONS",
+      "schemaId": "QNAME-DATA",
+      "path": "fixtures/multiple-colons.xml",
+      "sha256": "8b638dd46686332721a09f40fb2a87bda547a6f51c8627ee1d63b61919c3f040",
+      "expected": "INVALID"
+    },
+    {
+      "id": "LEADING-COLON",
+      "schemaId": "QNAME-DATA",
+      "path": "fixtures/leading-colon.xml",
+      "sha256": "234e5fe5669e4d10dc996599f72c7e43f968a8ab6307ccf8b7da4968cc64265a",
+      "expected": "INVALID"
+    },
+    {
+      "id": "INVALID-NCNAME",
+      "schemaId": "QNAME-DATA",
+      "path": "fixtures/invalid-ncname.xml",
+      "sha256": "356a6533e38686f9dc6bab732004bd55d1b723b5b13d1c3e427a20328df2ec9e",
+      "expected": "INVALID"
+    }
+  ]
+}

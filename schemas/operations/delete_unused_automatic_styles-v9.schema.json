@@ -1,0 +1,51 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:odf-rs:repair-operation:delete_unused_automatic_styles:v9",
+ "title": "delete_unused_automatic_styles v9",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "name",
+  "operationVersion",
+  "target",
+  "arguments"
+ ],
+ "properties": {
+  "name": {
+   "const": "delete_unused_automatic_styles"
+  },
+  "operationVersion": {
+   "const": 9
+  },
+  "target": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "scope",
+    "styleFamily"
+   ],
+   "properties": {
+    "documentFamily": {
+     "const": "text"
+    },
+    "scope": {
+     "const": "document"
+    },
+    "styleFamily": {
+     "enum": [
+      "paragraph",
+      "text",
+      "table-cell"
+     ]
+    }
+   }
+  },
+  "arguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  }
+ },
+ "description": "ADR-0098: the styleFamily fence opens to table-cell (paragraph | text | table-cell). Selection, conservative token scan, preconditions and postconditions are unchanged from v8; references on table:covered-table-cell, table:default-cell-style-name and foreign-namespace elements count as references (kept, not refused)."
+}
