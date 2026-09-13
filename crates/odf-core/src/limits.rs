@@ -3,7 +3,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// `experimental-default-v1`；數值固定自 spec 02。
+/// `experimental-default-v1` limit profile; these values are fixed by
+/// specification, not derived at runtime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResourceLimits {
     pub max_source_bytes: u64,
@@ -17,9 +18,12 @@ pub struct ResourceLimits {
     pub max_request_bytes: u64,
     pub max_stdout_bytes: u64,
     pub deadline: Duration,
-    /// ADR-0031 §2.1：`repair` 的 best-effort 驗證判定（`verdict_of`）在受驗
-    /// XML part 未壓縮 bytes 總和超過此值時**不啟動引擎**，直接回
-    /// `undetermined`。只約束回報路徑；`validate` action 與後置條件不經此值。
+    /// The best-effort verification verdict for `repair` (`verdict_of`)
+    /// does **not start the validation engine** when the total
+    /// uncompressed bytes of the XML part under test exceeds this value,
+    /// and returns `undetermined` directly instead. This only constrains
+    /// the reporting path; the `validate` action and postconditions do
+    /// not go through this value.
     pub verdict_attempt_max_xml_bytes: u64,
 }
 
@@ -30,8 +34,11 @@ impl Default for ResourceLimits {
             max_entries: 10_000,
             max_entry_uncompressed_bytes: 256 * 1024 * 1024,
             max_total_uncompressed_bytes: 1024 * 1024 * 1024,
-            // ADR-0026：1000:1。實際解壓量的界限由串流計數的絕對上限強制，
-            // 與本值無關；本值只是提早拒絕的啟發式。100 對合法向量圖偽陽性。
+            // 1000:1. The actual bound on decompressed volume is enforced
+            // by an absolute cap on streamed byte counts, independent of
+            // this value; this value is only a heuristic for early
+            // rejection. 100 produced false positives on legitimate
+            // vector graphics.
             max_compression_ratio: 1000,
             max_xml_depth: 256,
             max_xml_attributes_per_element: 1_024,
@@ -39,37 +46,44 @@ impl Default for ResourceLimits {
             max_request_bytes: 1024 * 1024,
             max_stdout_bytes: 4 * 1024 * 1024,
             deadline: Duration::from_secs(60),
-            // ADR-0031：512 KiB。corpus 間隙 332,018 → 1,836,225（5.5 倍）內的
-            // 保守落點；校準義務見該 ADR §2.1，調整需 ADR。
+            // 512 KiB. A conservative point within the corpus gap of
+            // 332,018 to 1,836,225 bytes (a 5.5x margin); changing this
+            // value requires a deliberate, reviewed re-calibration.
             verdict_attempt_max_xml_bytes: 512 * 1024,
         }
     }
 }
 
-/// 資源／控制類核心碼的分類。**ADR-0055 §3.4：全 repo 只准有這一份。**
+/// Classification of resource/control core codes. **This is the single
+/// canonical classification in the repo — do not duplicate it.**
 ///
-/// 這幾個核心碼在協定面各有一個**已登錄且為真**的公開碼，但等價的判斷
-/// 曾在三處各寫一次（`validation.rs::resource_cause()`、
-/// `engine.rs::core_failure()`、`engine.rs::operation_failure()`）。
-/// `spec/07` §5.1 標頭自陳同型漂移在 diagnostic 側已發生兩次、兩次都靠人讀出來；
-/// 分散的謂詞是同一種病的下一個宿主。
+/// Each of these core codes already has a registered, accurate public
+/// code at the protocol level, but the equivalent classification used to
+/// be duplicated across three call sites (`validation.rs::resource_cause()`,
+/// `engine.rs::core_failure()`, and `engine.rs::operation_failure()`).
+/// This kind of drift has happened before on the diagnostic side, and was
+/// only caught by manual review both times; scattered predicates are the
+/// next host for the same disease.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceCondition {
-    /// 外部旗標取消。協定面 `RESOURCE_CANCELLED`——`spec/07` §5.1 登錄的
-    /// **唯一 `retryable: true`** 的碼。
+    /// Cancelled via an external flag. Protocol-level `RESOURCE_CANCELLED`
+    /// — the **only** code with `retryable: true`.
     Cancelled,
-    /// 超過固定 deadline。協定面 `RESOURCE_DEADLINE_EXCEEDED`。
+    /// Exceeded a fixed deadline. Protocol-level
+    /// `RESOURCE_DEADLINE_EXCEEDED`.
     DeadlineExceeded,
-    /// 觸及固定資源邊界（`LIMIT_*`／`XML_LIMIT_*`）。協定面
-    /// `RESOURCE_VALIDATION_LIMIT`；具體邊界經 `diagnostics[].cause` 帶出（ADR-0027），
-    /// 公開碼刻意不區分層。
+    /// Hit a fixed resource boundary (`LIMIT_*` / `XML_LIMIT_*`).
+    /// Protocol-level `RESOURCE_VALIDATION_LIMIT`; the specific boundary
+    /// is carried in `diagnostics[].cause`, and the public code
+    /// deliberately does not distinguish which layer raised it.
     Limit,
 }
 
-/// 核心碼是否屬資源／控制類，是的話屬哪一類。
+/// Whether a core code is a resource/control code, and if so, which kind.
 ///
-/// 入參是**核心碼**，不是 `cause`：`cause` 依 ADR-0035 §2.5.1 可能是
-/// `<核心碼>:<定位>`，呼叫端須先以**第一個** `:` 切出核心碼再問本函式。
+/// The argument is the **core code**, not the `cause`: `cause` may take
+/// the form `<core code>:<location>`, so callers must split on the
+/// **first** `:` to extract the core code before calling this function.
 #[must_use]
 pub fn classify_resource_code(code: &str) -> Option<ResourceCondition> {
     match code {
@@ -137,14 +151,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn profile數值固定() {
+    fn profile_values_are_pinned() {
         let limits = ResourceLimits::default();
         assert_eq!(limits.max_source_bytes, 268_435_456);
         assert_eq!(limits.max_entries, 10_000);
         assert_eq!(limits.max_entry_uncompressed_bytes, 268_435_456);
         assert_eq!(limits.max_total_uncompressed_bytes, 1_073_741_824);
-        // ADR-0026：100 → 1000。此 assert 是防止設定檔靜默漂移的把關，
-        // 改動必須有對應的 ADR；`experimental-default-v1` 識別碼維持不變（ADR-0026 §2.2）。
+        // 100 -> 1000. This assertion guards against the limit profile
+        // silently drifting; changing it requires a deliberate, reviewed
+        // change. The `experimental-default-v1` identifier itself stays
+        // unchanged.
         assert_eq!(limits.max_compression_ratio, 1000);
         assert_eq!(limits.max_xml_depth, 256);
         assert_eq!(limits.max_xml_attributes_per_element, 1_024);
@@ -152,7 +168,8 @@ mod tests {
         assert_eq!(limits.max_request_bytes, 1_048_576);
         assert_eq!(limits.max_stdout_bytes, 4_194_304);
         assert_eq!(limits.deadline, Duration::from_secs(60));
-        // ADR-0031：verdict 嘗試門檻。同上，改動必須有對應的 ADR。
+        // Verdict-attempt threshold. As above, changing this requires a
+        // deliberate, reviewed change.
         assert_eq!(limits.verdict_attempt_max_xml_bytes, 524_288);
         println!(
             "P3_RESOURCE_PROFILE_JSON={}",
@@ -176,14 +193,14 @@ mod tests {
     }
 
     #[test]
-    fn cancellation是決定性的() {
+    fn cancellation_is_deterministic() {
         let control = ExecutionControl::default();
         control.cancellation_handle().store(true, Ordering::Release);
         assert_eq!(control.check().unwrap_err().to_string(), "CANCELLED");
     }
 
     #[test]
-    fn 零deadline立即失敗() {
+    fn zero_deadline_fails_immediately() {
         let control = ExecutionControl::new(Duration::ZERO);
         assert_eq!(
             control.check().unwrap_err().to_string(),
@@ -191,12 +208,16 @@ mod tests {
         );
     }
 
-    /// ADR-0055 §3.4：分類是全 repo 的單一份，且對**實際會發射的**核心碼為全函式。
+    /// The classification is the repo's single source of truth, and is a
+    /// total function over the core codes that are actually emitted.
     ///
-    /// 反面同等重要：XML **格式**群與 `PROJECTION_*` **不得**被分類進來——
-    /// 它們的現行公開碼為真（ADR-0055 §3.2），誤收會使收攏臂失去它該接的東西。
+    /// The converse matters just as much: XML **format** codes and
+    /// `PROJECTION_*` codes **must not** be classified here — their
+    /// current public codes are already accurate, and absorbing them
+    /// would make the catch-all arm swallow what it is supposed to leave
+    /// for something else.
     #[test]
-    fn adr0055_資源控制分類覆蓋實際發射的碼且不誤收格式群() {
+    fn resource_control_classification_covers_emitted_codes_without_absorbing_format_codes() {
         for (code, expected) in [
             ("CANCELLED", ResourceCondition::Cancelled),
             ("DEADLINE_EXCEEDED", ResourceCondition::DeadlineExceeded),
@@ -221,7 +242,7 @@ mod tests {
             assert_eq!(
                 classify_resource_code(code),
                 Some(expected),
-                "{code} 必須被分類為資源／控制類"
+                "{code} must be classified as resource/control"
             );
         }
         for code in [
@@ -237,7 +258,7 @@ mod tests {
             assert_eq!(
                 classify_resource_code(code),
                 None,
-                "{code} 不是資源／控制類，誤收會吃掉收攏臂該接的東西"
+                "{code} is not resource/control; misclassifying it would swallow what the catch-all arm is supposed to receive"
             );
         }
     }

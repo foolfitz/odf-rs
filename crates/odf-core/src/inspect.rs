@@ -53,14 +53,19 @@ pub enum EntryKind {
     Directory,
 }
 
-/// ADR-0057 §3.2：**與結構無關**的來源指紋。
+/// A source fingerprint that is **independent of structural validity**.
 ///
-/// `inspect_package()` 也會算出同一個值，但只在結構檢查全數通過後才回傳。
-/// 協定層需要在結構判定**之前**比對指紋（「你給的不是你說的那份位元組」在契約層
-/// 先於「那份位元組的內容有問題」），故本函式把該計算獨立出來。
+/// `inspect_package()` computes the same value, but only returns it
+/// after every structural check has passed. The protocol layer needs to
+/// compare fingerprints **before** structural validation runs ("this
+/// isn't the bytes you said it was" is a contract-layer concern that
+/// comes before "those bytes have a content problem"), so this
+/// computation is factored out into its own function.
 ///
-/// **兩處共用 `hash_stream()`**——不另寫一份雜湊，避免「同一事實兩份表述」的漂移。
-/// 唯一的前置是來源大小上限，與任何套件結構性質無關。
+/// **Both call sites share `hash_stream()`** — there is no separate
+/// hashing implementation, avoiding the drift that comes from stating
+/// the same fact twice. The only precondition is the source size limit,
+/// which has nothing to do with any package structural property.
 pub fn source_fingerprint<R: Read + Seek>(
     reader: &mut R,
     limits: &ResourceLimits,
@@ -419,20 +424,28 @@ fn validate_manifest(
         .collect::<BTreeSet<_>>();
 
     for entry in &manifest.file_entries {
-        // ADR-0058 §3.2：**不解碼**。`manifest:full-path` 依 ODF Packages §4.16.4
-        // （1.2 為 §4.8.4）是「the name of a file or folder within the Zip file …
-        // The notation is the same as for the "filename" fields of the Zip file's
-        // central directory」，data type 為 `string`——**不是 IRI**。
-        // 三版 ODF 逐字引用的 APPNOTE 6.2.0 全文零 `%`／`percent`／`escape` 規則
-        // ⇒ ZIP 檔名裡的 `%` 是普通字元，字面 `%` 就是字面 `%`。
+        // **Not decoded.** `manifest:full-path`, per the ODF Packages
+        // specification, is defined as "the name of a file or folder
+        // within the Zip file ... The notation is the same as for the
+        // 'filename' fields of the Zip file's central directory", with
+        // data type `string` — **not an IRI**.
+        // The APPNOTE 6.2.0 text that ODF quotes verbatim across its
+        // versions has zero `%` / percent / escape rules, so `%` inside
+        // a ZIP filename is an ordinary character: a literal `%` is
+        // just a literal `%`.
         //
-        // 舊實作在此解碼，會把合法的 `Pictures/100%.png` 宣告拒為
-        // `ODF_MANIFEST_PATH_PERCENT_ENCODING_INVALID`（整包 fail closed）。
-        // 解碼器已搬家至 `validation.rs::decode_iri_segment()`（IRI 面）。
+        // A previous implementation decoded this field, which caused
+        // the legal declaration `Pictures/100%.png` to be rejected as
+        // `ODF_MANIFEST_PATH_PERCENT_ENCODING_INVALID` (failing the
+        // whole package closed). The decoder now lives in
+        // `validation.rs::decode_iri_segment()`, on the IRI side.
         //
-        // **下面的 DUPLICATE 與 NFC 檢查因此改吃字面字串**（ADR-0058 §4 負向第 6、7 項）：
-        // 偵測域收窄是修正（`a%20b.png` 與 `a b.png` 本來就是兩個不同的 ZIP 名，
-        // 舊行為製造的是假重複），但它是可觀測改動，已列入宣告集。
+        // **The DUPLICATE and NFC checks below therefore now compare
+        // literal strings**: this narrows the detection domain (that's
+        // a fix — `a%20b.png` and `a b.png` were always two different
+        // ZIP names, so the old behavior manufactured a false
+        // duplicate), but it is an observable behavior change and has
+        // been recorded as such.
         let path = entry.full_path.clone();
         if !exact.insert(path.clone()) {
             return Err(PackageError::new(
@@ -453,8 +466,10 @@ fn validate_manifest(
             continue;
         }
         validate_archive_path(&path)?;
-        // ADR-0024 §2.1：目錄宣告以子項判定存在（ZIP 不要求儲存目錄 entry）；
-        // 檔案宣告維持嚴格，必須有同名 entry。
+        // A directory declaration's existence is determined by its
+        // children (ZIP does not require a stored directory entry); a
+        // file declaration remains strict and must have a matching
+        // entry.
         let present = if path.ends_with('/') {
             archive_names.contains(path.as_str())
                 || archive_names.iter().any(|name| name.starts_with(&path))
@@ -478,8 +493,9 @@ fn validate_manifest(
         if matches!(name, "mimetype" | MANIFEST_PATH) || represented.contains(name) {
             continue;
         }
-        // ADR-0024 §2.2：已宣告目錄底下的**目錄** entry 視為已表述；
-        // 未宣告的**檔案** entry 仍拒絕（防止未宣告內容夾帶）。
+        // A **directory** entry under a declared directory is
+        // considered represented; an undeclared **file** entry is
+        // still rejected (to prevent smuggling in undeclared content).
         if name.ends_with('/')
             && declared_directories
                 .iter()
@@ -699,7 +715,8 @@ mod tests {
         cursor.into_inner()
     }
 
-    /// ADR-0024 測試用：可自由指定 manifest 宣告與 ZIP entry 的封裝。
+    /// Test helper: builds a package with freely specified manifest
+    /// declarations and ZIP entries.
     fn package_with_entries(manifest_paths: &[&str], archive_dirs: &[&str]) -> Vec<u8> {
         let mime = ODT_MIME;
         let declarations = manifest_paths
@@ -806,7 +823,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_合法最小odt通過且不parse_content_xml() {
+    fn a_minimal_valid_odt_passes_without_parsing_content_xml() {
         let report = inspect(package_with("content.xml", "")).unwrap();
         assert_eq!(report.package_media_type, ODT_MIME);
         assert_eq!(report.content_xml_parse_count, 0);
@@ -818,7 +835,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_schema_invalid_content仍是phase1正向control() {
+    fn schema_invalid_content_still_passes_the_structural_control() {
         let report = inspect(package_with("content.xml", "")).unwrap();
         let content = report
             .entries
@@ -830,7 +847,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_重複mimetype回傳odf專用診斷() {
+    fn duplicate_mimetype_returns_an_odf_specific_diagnostic() {
         assert_eq!(
             inspect(package_with_duplicate_mimetype())
                 .unwrap_err()
@@ -840,7 +857,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_拒絕manifest加密marker() {
+    fn rejects_manifest_encryption_marker() {
         let extra = "<m:encryption-data/>";
         assert_eq!(
             inspect(package_with("content.xml", extra))
@@ -851,49 +868,53 @@ mod tests {
     }
 
     #[test]
-    fn package_security_path對抗矩陣() {
+    fn path_adversarial_matrix() {
         for name in ["../x", "/x", "a//b", "a\\b", "C:x", "a/./b"] {
             assert!(inspect(package_with(name, "")).is_err(), "{name}");
         }
     }
 
-    /// ADR-0058 §3.2：manifest 面**不再解碼**。
+    /// The manifest side **no longer decodes** percent sequences.
     ///
-    /// 本測試取代舊的 `package_security_percent編碼只解安全字元`——那個測試
-    /// 釘的是已被判定為**錯的一側**的行為（把 Zip 檔名記法當 IRI 處理）。
+    /// This test replaces an older test that pinned behavior later
+    /// judged to be on the **wrong side** of the question (treating ZIP
+    /// filename notation as an IRI).
     ///
-    /// 承重案例：`Pictures/100%.png` 是合法的 ZIP filename
-    /// （APPNOTE 6.2.0 全文零 `%`／escape 規則），依 §4.16.4 的字面記法語意
-    /// manifest 這樣宣告就是對的；舊行為把它整包拒為
-    /// `ODF_MANIFEST_PATH_PERCENT_ENCODING_INVALID`。
+    /// Load-bearing case: `Pictures/100%.png` is a legal ZIP filename
+    /// (the APPNOTE 6.2.0 text has zero `%` / escape rules), so under
+    /// the literal-notation semantics of the manifest spec, declaring
+    /// it this way is correct; the old behavior rejected the whole
+    /// package as `ODF_MANIFEST_PATH_PERCENT_ENCODING_INVALID`.
     #[test]
-    fn adr0058_manifest面的字面百分號不再被當成編碼() {
+    fn literal_percent_in_manifest_is_no_longer_treated_as_encoding() {
         let package = package_with_entries(&["Pictures/100%.png"], &["Pictures/100%.png"]);
-        let report = inspect(package).expect("字面 % 的合法 ZIP 檔名不得被拒");
+        let report = inspect(package).expect("a legal ZIP filename with a literal % must not be rejected");
         assert!(
             report
                 .entries
                 .iter()
                 .any(|entry| entry.name == "Pictures/100%.png"),
-            "宣告與 entry 以**字面**同一性配對"
+            "the declaration and entry are matched by **literal** identity"
         );
     }
 
-    /// 反面：`a%20b.png` 的宣告不再命中字面 `a b.png` 的 entry。
+    /// The converse: a declaration of `a%20b.png` no longer matches a
+    /// literal `a b.png` entry.
     ///
-    /// 舊行為靠解碼才配得上，那是把兩個不同的 ZIP 名當成同一個
-    /// （ADR-0058 §4 負向第 7 項的 valid→invalid 方向）。
+    /// The old behavior only matched them because it decoded first,
+    /// which treated two different ZIP names as the same one (a
+    /// valid -> invalid direction change).
     #[test]
-    fn adr0058_manifest宣告不再靠解碼命中不同名的entry() {
+    fn manifest_declaration_no_longer_matches_a_differently_named_entry_via_decoding() {
         let package = package_with_entries(&["Pictures/a%20b.png"], &["Pictures/a b.png"]);
         assert!(
             inspect(package).is_err(),
-            "宣告 `a%20b.png` 而實存 `a b.png`：兩個不同的 ZIP 名，應為 resource missing"
+            "declaring `a%20b.png` while `a b.png` actually exists: two different ZIP names, should be resource missing"
         );
     }
 
     #[test]
-    fn package_security_固定seed一萬筆entry名稱不panic() {
+    fn fixed_seed_fuzz_of_ten_thousand_entry_names_does_not_panic() {
         let alphabet = b"abcXYZ019./\\:_-%";
         let mut state = 0x7a69_7065_6e74_u64;
         for _ in 0..10_000 {
@@ -912,11 +933,13 @@ mod tests {
         }
     }
 
-    // ---- ADR-0024：manifest 目錄項的存在性語意 ----
+    // ---- Existence semantics for manifest directory entries ----
 
     #[test]
-    fn adr0024_目錄宣告以子項判定存在() {
-        // LibreOffice 系列的真實形態：宣告 Configurations2/，ZIP 只有其子目錄。
+    fn directory_declaration_existence_is_determined_by_children() {
+        // The real-world shape produced by the LibreOffice family: it
+        // declares Configurations2/, while the ZIP only contains its
+        // subdirectories.
         let bytes = package_with_entries(
             &["Configurations2/"],
             &["Configurations2/toolbar/", "Configurations2/menubar/"],
@@ -925,29 +948,31 @@ mod tests {
     }
 
     #[test]
-    fn adr0024_目錄宣告有同名entry時仍接受() {
+    fn directory_declaration_still_accepted_with_matching_entry() {
         let bytes = package_with_entries(&["Configurations2/"], &["Configurations2/"]);
         assert!(inspect(bytes).is_ok());
     }
 
     #[test]
-    fn adr0024_完全不存在的目錄宣告仍被拒() {
+    fn a_wholly_nonexistent_directory_declaration_is_still_rejected() {
         let bytes = package_with_entries(&["Ghost/"], &[]);
         let error = inspect(bytes).unwrap_err();
         assert_eq!(error.diagnostic().code, "ODF_MANIFEST_RESOURCE_MISSING");
     }
 
     #[test]
-    fn adr0024_檔案宣告缺失仍被拒() {
-        // §2.1：非目錄宣告維持嚴格；即使同前綴有子項也不放行。
+    fn a_missing_file_declaration_is_still_rejected() {
+        // A non-directory declaration remains strict; having children
+        // with the same prefix does not let it pass.
         let bytes = package_with_entries(&["Missing/resource.bin"], &["Missing/resource.bin/x/"]);
         let error = inspect(bytes).unwrap_err();
         assert_eq!(error.diagnostic().code, "ODF_MANIFEST_RESOURCE_MISSING");
     }
 
     #[test]
-    fn adr0024_已宣告目錄下未宣告的檔案仍被拒() {
-        // §2.2：反向放寬只給目錄；未宣告的檔案內容必須擋下。
+    fn an_undeclared_file_under_a_declared_directory_is_still_rejected() {
+        // The relaxation only applies to directories; undeclared file
+        // content must still be blocked.
         let bytes = package_with_entries(
             &["Configurations2/"],
             &["Configurations2/toolbar/", "Configurations2/smuggled.bin"],
@@ -960,7 +985,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0024_未宣告且不在已宣告目錄下的目錄仍被拒() {
+    fn an_undeclared_directory_outside_any_declared_directory_is_still_rejected() {
         let bytes = package_with_entries(
             &["Configurations2/"],
             &["Configurations2/toolbar/", "Other/"],
@@ -972,18 +997,25 @@ mod tests {
         );
     }
 
-    /// **未載明的承重不變量**：`file_names().enumerate()` 的第 `i` 個名字，
-    /// 必須就是 `by_index(i)` 的那一個 entry。
+    /// **An undocumented load-bearing invariant**: the `i`-th name from
+    /// `file_names().enumerate()` must be the very same entry as
+    /// `by_index(i)`.
     ///
-    /// 這個假設在 core 內有**三處**依賴：`parse_manifest_part()`（讀 manifest 本身）、
-    /// `read_part()`（讀 `content.xml`／`styles.xml`）、`collect_extra_xml_parts()`
-    /// （`D-3` 的分類——名字決定 media type，bytes 決定內容）。若 `file_names()`
-    /// 改成雜湊序，三處都會**靜默**拿到別的 entry 的 bytes：分類看的是 A 的宣告、
-    /// 讀到的是 B 的內容。沒有任何現有測試釘住它，而它只需一次相依升版就會壞。
+    /// This assumption is relied on in **three** places in core:
+    /// `parse_manifest_part()` (reads the manifest itself), `read_part()`
+    /// (reads `content.xml` / `styles.xml`), and
+    /// `collect_extra_xml_parts()` (classification — the name determines
+    /// the media type, the bytes determine the content). If
+    /// `file_names()` were ever reordered by hash, all three would
+    /// **silently** end up with another entry's bytes: classification
+    /// would look at entry A's declaration while reading entry B's
+    /// content. No existing test pins this down, and a single
+    /// dependency upgrade could break it.
     ///
-    /// 本測試以刻意非字典序的名字建包，逐 index 比對兩者。
+    /// This test builds a package with names deliberately out of
+    /// lexicographic order, and compares both orderings index by index.
     #[test]
-    fn zip_file_names列舉序必須等同by_index序() {
+    fn file_names_enumeration_order_must_match_by_index_order() {
         let names = ["zzz.xml", "aaa.bin", "Mmm/deep.xml", "0start.txt", "yy.xml"];
         let mut cursor = Cursor::new(Vec::new());
         {
@@ -998,26 +1030,23 @@ mod tests {
         }
         let mut archive = ZipArchive::new(Cursor::new(cursor.into_inner())).unwrap();
         let listed: Vec<String> = archive.file_names().map(str::to_owned).collect();
-        assert_eq!(listed, names, "file_names() 必須是**寫入序**，不是雜湊序");
+        assert_eq!(listed, names, "file_names() must be the **write order**, not hash order");
         for (index, expected) in listed.iter().enumerate() {
             let entry = archive.by_index(index).unwrap();
             assert_eq!(
                 entry.name(),
                 expected,
-                "index {index}：分類用的名字與讀到的 bytes 必須是同一個 entry"
+                "index {index}: the name used for classification and the bytes read must come from the same entry"
             );
         }
     }
 
-    // ---- ADR-0076 `D-5`：manifest 缺席／基數不為一在**分類之前**就被擋 ----
+    // ---- Manifest absence, or an entry count other than one, is
+    // blocked **before** classification runs ----
     //
-    // ADR-0076 §4 判準 1(d) 宣稱 `D-5` 所引三個診斷碼「既有測試已釘，本 ADR 零新增」。
-    // 送審輪的覆核者 a 查出該宣稱**為假**：`ODF_MANIFEST_ENTRY_COUNT_INVALID`
-    // 在整個 workspace 內沒有任何測試斷言，只在一條 production 分支與散文中出現。
-    // 覆核者 b 以封存的 `EXP-P1-004`（case `manifest-missing`）判該物件通過——
-    // 封存證據確實觀測到該碼，但**它不是回歸 gate**，改壞了不會有東西變紅。
-    //
-    // 兩條紅路徑對應 `indexes.len() != 1` 的**兩側**；覆核者只構造了缺席側。
+    // This covers both failure paths of `indexes.len() != 1`: below
+    // (missing entirely, tested directly below) and above (present more
+    // than once, tested next).
 
     fn package_with_manifest_copies(copies: usize) -> Vec<u8> {
         let manifest = format!(
@@ -1037,16 +1066,19 @@ mod tests {
                 .start_file("content.xml", SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(b"<not-parsed>").unwrap();
-            // `zip` 的 writer 明文拒絕重名 entry，故第二份以**等長**的佔位名寫入，
-            // 完成後在 bytes 上換回真名——local header 與 central directory 兩處
-            // 的名稱長度不變，offset 與 CRC 因此不受影響。
+            // The `zip` writer explicitly rejects duplicate entry names,
+            // so additional copies are written with an **equal-length**
+            // placeholder name, then patched back to the real name in
+            // the raw bytes afterward — since the name length is
+            // unchanged in both the local header and the central
+            // directory, offsets and CRCs are unaffected.
             for i in 0..copies {
                 let name = if i == 0 {
                     MANIFEST_PATH.to_owned()
                 } else {
                     format!("META-INF/manifest.XQ{i}")
                 };
-                assert_eq!(name.len(), MANIFEST_PATH.len(), "佔位名必須等長");
+                assert_eq!(name.len(), MANIFEST_PATH.len(), "placeholder name must be the same length");
                 writer
                     .start_file(name, SimpleFileOptions::default())
                     .unwrap();
@@ -1069,59 +1101,66 @@ mod tests {
                 at = start + placeholder.len();
                 replaced += 1;
             }
-            // **錨不中就靜默無事**是本批十個缺陷的共同形態；此處斷言換了兩處
-            // （local header 與 central directory 各一）。
-            assert_eq!(replaced, 2, "佔位名應恰好出現在兩處");
+            // A failed anchor match here would silently do nothing, so
+            // this asserts that exactly two occurrences were replaced
+            // (one in the local header, one in the central directory).
+            assert_eq!(replaced, 2, "placeholder name should appear in exactly two places");
         }
         bytes
     }
 
     #[test]
-    fn adr0076_d5_manifest缺席即拒() {
+    fn manifest_absence_is_rejected() {
         let error = inspect(package_with_manifest_copies(0)).unwrap_err();
         assert_eq!(
             error.diagnostic().code,
             "ODF_MANIFEST_ENTRY_COUNT_INVALID",
-            "沒有 manifest 就沒有宣告可讀 ⇒ 分類永遠到不了那一步"
+            "with no manifest there are no declarations to read, so classification can never reach that step"
         );
     }
 
-    /// `!= 1` 的**另一側是死的**，而且是被更早的 gate 殺掉的——本測試釘住那件事。
+    /// The other side of `!= 1` is unreachable in practice, caught by
+    /// an earlier gate — this test pins that down.
     ///
-    /// 兩份同名 entry 在 raw ZIP 掃描階段就落 `ZIP_ENTRY_EXACT_DUPLICATE`
-    /// （名稱重複即拒，與內容無關），永遠到不了 `parse_manifest_part` 的基數判斷。
-    /// 故 `D-5` 實際承重的是 `== 0` 那一半＋這條更早的 ZIP gate，
-    /// 不是「基數不為一即拒」這句話字面上的兩側。**登錄為縱深，不是缺陷。**
+    /// Two entries with the same name are already rejected as
+    /// `ZIP_ENTRY_EXACT_DUPLICATE` during the raw ZIP scan (duplicate
+    /// names are rejected regardless of content), so execution never
+    /// reaches the entry-count check in `parse_manifest_part`. The load
+    /// actually carried by the count check is the `== 0` half, plus
+    /// this earlier ZIP gate — not literally both sides of "reject when
+    /// count isn't one". **This is defense in depth, not a gap.**
     #[test]
-    fn adr0076_d5_兩份manifest由更早的zip_gate擋下() {
+    fn duplicate_manifest_is_blocked_by_the_earlier_zip_gate() {
         let error = inspect(package_with_manifest_copies(2)).unwrap_err();
         assert_eq!(
             error.diagnostic().code,
             "ZIP_ENTRY_EXACT_DUPLICATE",
-            "若這裡改回 ODF_MANIFEST_ENTRY_COUNT_INVALID，表示 ZIP 層的重名 gate 沒了"
+            "if this ever reverts to ODF_MANIFEST_ENTRY_COUNT_INVALID, the ZIP-layer duplicate-name gate is gone"
         );
         assert_eq!(error.diagnostic().part.as_deref(), Some(MANIFEST_PATH));
     }
 
-    /// 反向控制：**恰一份**時本碼不得發出——否則上面兩條會被一個無條件拒絕滿足。
+    /// Control case: this code must **not** be emitted when there is
+    /// exactly one manifest — otherwise both tests above could be
+    /// satisfied by an unconditional rejection.
     #[test]
-    fn adr0076_d5_恰一份manifest時不發本碼() {
+    fn emits_neither_code_with_exactly_one_manifest() {
         let report = inspect(package_with_manifest_copies(1))
-            .expect("恰一份 manifest 的合法 package 不得被拒");
+            .expect("a legal package with exactly one manifest must not be rejected");
         assert_eq!(report.manifest.file_entries.len(), 2);
     }
 
-    // ---- ADR-0026：compression ratio 邊界 ----
+    // ---- Compression ratio boundary ----
 
     #[test]
-    fn adr0026_預設比率上限為1000() {
+    fn default_ratio_limit_is_1000() {
         assert_eq!(ResourceLimits::default().max_compression_ratio, 1000);
     }
 
     #[test]
-    fn adr0026_比率恰為上限時接受_超過即拒絕() {
+    fn ratio_at_limit_is_accepted_and_beyond_is_rejected() {
         let allowed = ResourceLimits::default().max_compression_ratio;
-        // 恰為 1000:1
+        // exactly 1000:1
         assert!(validate_ratio(1_000, 1_000_000, allowed, "entry").is_ok());
         // 1001:1
         let error = validate_ratio(1_000, 1_001_000, allowed, "entry").unwrap_err();
@@ -1129,8 +1168,9 @@ mod tests {
     }
 
     #[test]
-    fn adr0026_真實向量圖的比率不再被誤拒() {
-        // 採購規格書的 EMF：171,504 → 19,388,952（113.1:1），舊上限 100 會拒。
+    fn a_real_vector_graphic_ratio_is_no_longer_falsely_rejected() {
+        // An EMF from a procurement spec document: 171,504 -> 19,388,952
+        // (113.1:1); the old limit of 100 would have rejected it.
         let allowed = ResourceLimits::default().max_compression_ratio;
         assert!(validate_ratio(171_504, 19_388_952, allowed, "Pictures/x.emf").is_ok());
         assert!(validate_ratio(171_504, 19_388_952, 100, "Pictures/x.emf").is_err());

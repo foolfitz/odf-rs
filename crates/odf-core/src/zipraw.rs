@@ -85,9 +85,11 @@ struct Eocd {
     comment: Vec<u8>,
 }
 
-/// 讀取非ZIP64、single-disk ZIP，並對每個raw compressed payload建立SHA-256。
+/// Reads a non-ZIP64, single-disk ZIP archive, computing a SHA-256 for
+/// each raw compressed payload.
 ///
-/// 此函式不解壓entry，也不會把整份archive或central directory一次配置到記憶體。
+/// This function does not decompress entries, and never loads the whole
+/// archive or the central directory into memory at once.
 pub fn read_raw_zip<R: Read + Seek>(reader: &mut R) -> Result<RawZipReport> {
     read_raw_zip_with_control(reader, &ExecutionControl::default())
 }
@@ -592,7 +594,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_讀取raw_payload與container欄位() {
+    fn reads_raw_payload_and_container_fields() {
         let bytes = sample_zip();
         let report = read_raw_zip(&mut Cursor::new(bytes.clone())).unwrap();
         assert_eq!(report.source_bytes, bytes.len() as u64);
@@ -611,7 +613,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_拒絕multidisk標記() {
+    fn rejects_multi_disk_marker() {
         let mut bytes = sample_zip();
         let eocd = bytes.len() - 22 - 7;
         bytes[eocd + 4] = 1;
@@ -624,7 +626,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_拒絕trailing_junk() {
+    fn rejects_trailing_junk() {
         let mut bytes = sample_zip();
         bytes.push(0);
         assert_eq!(
@@ -636,7 +638,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_拒絕central_local方法歧異() {
+    fn rejects_central_local_method_mismatch() {
         let mut bytes = sample_zip();
         bytes[8] = 8;
         assert_eq!(

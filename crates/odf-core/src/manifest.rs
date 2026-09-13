@@ -25,9 +25,11 @@ pub struct ManifestEntry {
     pub media_type: String,
 }
 
-/// 唯讀解析 `META-INF/manifest.xml` 的 package-level 必要欄位。
+/// Read-only parser for the package-level required fields of
+/// `META-INF/manifest.xml`.
 ///
-/// 呼叫者不得把其他ODF XML stream傳入此函式；本module不提供writer。
+/// Callers must not pass any other ODF XML stream into this function;
+/// this module does not provide a writer.
 pub fn read_manifest<R: BufRead>(input: R, max_file_entries: u64) -> Result<ManifestReport> {
     let mut reader = NsReader::from_reader(input);
     reader.config_mut().check_comments = true;
@@ -200,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_namespace_aware讀取必要欄位() {
+    fn namespace_aware_reading_of_required_fields() {
         let report = parse(
             r#"<?xml version="1.0"?>
 <m:manifest xmlns:m="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">
@@ -215,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_prefix名稱不固定但namespace必須正確() {
+    fn prefix_name_is_arbitrary_but_namespace_must_be_correct() {
         let report = parse(
             r#"<z:manifest xmlns:z="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><z:file-entry z:full-path="/" z:media-type="x"/></z:manifest>"#,
         )
@@ -224,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_偵測加密marker() {
+    fn detects_encryption_marker() {
         let report = parse(
             r#"<m:manifest xmlns:m="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><m:file-entry m:full-path="/" m:media-type="x"><m:encryption-data/></m:file-entry></m:manifest>"#,
         )
@@ -233,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_拒絕doctype與entity() {
+    fn rejects_doctype_and_entity() {
         let xml = r#"<!DOCTYPE x [<!ENTITY y "z">]><m:manifest xmlns:m="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">&y;</m:manifest>"#;
         assert_eq!(
             parse(xml).unwrap_err().to_string(),
@@ -242,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_拒絕未宣告prefix() {
+    fn rejects_undeclared_prefix() {
         let xml = r#"<m:manifest><m:file-entry m:full-path="/" m:media-type="x"/></m:manifest>"#;
         assert_eq!(
             parse(xml).unwrap_err().to_string(),
@@ -251,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_file_entry上限先中止() {
+    fn file_entry_limit_aborts_early() {
         let xml = r#"<m:manifest xmlns:m="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><m:file-entry m:full-path="/" m:media-type="x"/><m:file-entry m:full-path="a" m:media-type="x"/></m:manifest>"#;
         assert_eq!(
             read_manifest(Cursor::new(xml.as_bytes()), 1)

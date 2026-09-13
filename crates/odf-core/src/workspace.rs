@@ -44,7 +44,8 @@ pub(crate) struct DirectoryIdentity {
 }
 
 impl Workspace {
-    /// `root`屬可信Host設定；request輸入不得用此入口改變root。
+    /// `root` is a trusted host setting; request input must never be able
+    /// to change `root` through this entry point.
     pub fn open(root: &Path) -> Result<Self> {
         let fd = open(
             root,
@@ -133,7 +134,7 @@ mod tests {
     }
 
     #[test]
-    fn package_publish_descriptor_relative開啟regular_source() {
+    fn opens_regular_source_via_descriptor_relative_lookup() {
         let root = test_dir();
         fs::write(root.join("sample.odt"), b"zip").unwrap();
         let workspace = Workspace::open(&root).unwrap();
@@ -147,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn package_publish_openat2拒絕symlink來源與中間目錄() {
+    fn openat2_rejects_symlink_source_and_intermediate_directory() {
         let root = test_dir();
         fs::create_dir(root.join("real")).unwrap();
         fs::write(root.join("real/sample.odt"), b"zip").unwrap();
@@ -168,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn package_publish_拒絕hard_link來源() {
+    fn rejects_hard_linked_source() {
         let root = test_dir();
         fs::write(root.join("sample.odt"), b"zip").unwrap();
         fs::hard_link(root.join("sample.odt"), root.join("other.odt")).unwrap();
@@ -185,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn package_publish_拒絕non_regular來源() {
+    fn rejects_non_regular_source() {
         let root = test_dir();
         fs::create_dir(root.join("directory.odt")).unwrap();
         let workspace = Workspace::open(&root).unwrap();

@@ -1,15 +1,21 @@
-//! ADR-0038：extended conformance 的外來內容過濾。
+//! Foreign-content filtering for extended conformance.
 //!
-//! ODF 自 1.2 起定義**兩個**一致性類別，後者明文允許外來（非 ODF 命名空間的）
-//! 元素與屬性。`extended-odf` 的判定即「把外來內容移除後，其餘部分是否通過
-//! 同一份鎖定 schema」。
+//! ODF has defined **two** conformance classes since 1.2, and the latter
+//! explicitly allows foreign (non-ODF-namespace) elements and attributes.
+//! `extended-odf` conformance is determined by asking: "with foreign
+//! content removed, does the rest validate against the same locked
+//! schema?"
 //!
-//! **過濾只發生在驗證路徑的記憶體副本上**——任何 part 都不因驗證而被改寫。
+//! **Filtering only happens on an in-memory copy used for the
+//! validation path** — no part is ever rewritten as a side effect of
+//! validation.
 //!
-//! 規則見 ADR-0038 §2.2.1，逐項移植自參考實作
-//! （`ForeignContentFilter.java`）。**命名空間集合則刻意與參考實作不同**
-//! （§2.3.1）：本檔自鎖定 schema 導出，不把 schema 自己定義的
-//! `anim:`／`math:` 判為外來。
+//! The filtering rules are ported item-by-item from a reference
+//! implementation (`ForeignContentFilter.java`). **The namespace set is
+//! deliberately different from the reference implementation**: this file
+//! derives its namespace list from the locked schema, so it does not
+//! treat `anim:` / `math:` — which the schema itself defines — as
+//! foreign.
 
 use std::collections::BTreeSet;
 
@@ -26,14 +32,18 @@ const DR3D_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0";
 const PRESENTATION_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0";
 const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 
-/// ODF 文件詞彙的命名空間（ADR-0038 §2.3／§2.3.1）。
+/// Namespaces belonging to the ODF document vocabulary.
 ///
-/// 自 `schemas/odf/<version>/*.rng` 導出：其 `xmlns:*` 宣告與
-/// `name="prefix:local"` 所能指名的全部命名空間，**加上** `xml`
-/// （依 XML 規範恆綁定，不以 `xmlns:` 宣告出現），**減去** RelaxNG 文法
-/// 自身的 `http://relaxng.org/ns/structure/1.0`（那是文法的語言，不是文件詞彙）。
+/// Derived from `schemas/odf/<version>/*.rng`: every namespace nameable
+/// by its `xmlns:*` declarations and `name="prefix:local"` attributes,
+/// **plus** `xml` (permanently bound by the XML specification, so it
+/// never appears as an `xmlns:` declaration), **minus** the RelaxNG
+/// grammar's own `http://relaxng.org/ns/structure/1.0` (that is the
+/// grammar's language, not part of the document vocabulary).
 ///
-/// 完備性由 `adr0038_命名空間清單與schema_lock各版本雙向相等` 動態枚舉鎖定版本斷言。
+/// Completeness is asserted by
+/// [`namespace_list_matches_schema_lock_versions_bidirectionally`] via
+/// dynamic enumeration of the locked schema versions.
 const ODF_NAMESPACES: &[&str] = &[
     "http://purl.org/dc/elements/1.1/",
     "http://www.w3.org/1998/Math/MathML",
@@ -62,8 +72,9 @@ const ODF_NAMESPACES: &[&str] = &[
     "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",
 ];
 
-/// 依 ODF 1.2 part 1 §3.17「不含字元資料」的元素——進入它們時**重設**段落
-/// 祖先旗標，使其下的外來元素預設丟棄內容（ADR-0038 §2.2.1 第 3 點）。
+/// Elements the ODF specification defines as "not containing character
+/// data" — entering one of these **resets** the paragraph-ancestor flag,
+/// so foreign elements beneath it default to dropping their content.
 fn resets_paragraph_ancestor(namespace: &str, local: &str) -> bool {
     match namespace {
         TEXT_NAMESPACE => matches!(
@@ -118,7 +129,8 @@ fn resets_paragraph_ancestor(namespace: &str, local: &str) -> bool {
 
 #[must_use]
 pub fn is_odf_namespace(namespace: &str) -> bool {
-    // 無前綴的屬性其命名空間為空字串——它屬於所在元素，永遠不是外來的。
+    // An unprefixed attribute has an empty-string namespace — it belongs
+    // to whatever element it's on, so it is never foreign.
     namespace.is_empty() || ODF_NAMESPACES.contains(&namespace)
 }
 
@@ -129,19 +141,23 @@ fn element_name(xot: &Xot, node: Node) -> Option<(String, String)> {
     })
 }
 
-/// 外來元素的處置決定。
+/// The disposition decided for a foreign element.
 struct ForeignElement {
     node: Node,
-    /// 內容是否保留並提升到原位置的父層（ADR-0038 §2.2.1 第 2 點）。
+    /// Whether the content is kept and hoisted up into the parent at the
+    /// original position.
     keep_content: bool,
 }
 
-/// **兩階段**：先唯讀決策，再套用。
+/// **Two phases**: decide read-only first, then apply.
 ///
-/// 不能邊走邊改：`xot` 的 `insert_before`／`remove` 會**合併相鄰文字節點**
-/// 並釋放其中一個，使先前收集的兄弟節點 id 失效（存取即
-/// `Try to access a freed node`）。決策只依賴祖先關係，而祖先關係不因這些
-/// 改動而變，故分階段是安全的；被釋放的一律是文字節點，決策清單裡只有元素。
+/// Mutating the tree while walking it is unsafe: `xot`'s `insert_before`
+/// / `remove` **merge adjacent text nodes** and free one of them, which
+/// invalidates previously collected sibling node ids (accessing one
+/// panics with `Try to access a freed node`). Decisions depend only on
+/// ancestor relationships, and those relationships are unaffected by
+/// these mutations, so splitting into phases is safe; only text nodes
+/// are ever freed, and the decision list holds only elements.
 struct Filter<'a> {
     control: &'a ExecutionControl,
     elements: u64,
@@ -152,12 +168,13 @@ struct Filter<'a> {
 }
 
 impl Filter<'_> {
-    /// 階段一（唯讀）：走訪並收集決定。`paragraph_ancestor` 自父層繼承。
+    /// Phase one (read-only): walk the tree and collect decisions.
+    /// `paragraph_ancestor` is inherited from the parent.
     fn decide(&mut self, xot: &Xot, parent: Node, paragraph_ancestor: bool) -> Result<()> {
         self.control.check()?;
         for child in xot.children(parent) {
             let Some((namespace, local)) = element_name(xot, child) else {
-                continue; // text／comment／PI：保留
+                continue; // text / comment / PI: keep as-is
             };
             if is_odf_namespace(&namespace) {
                 if xot.attributes(child).iter().any(|(name, _)| {
@@ -181,14 +198,18 @@ impl Filter<'_> {
             let keep_content = match attribute(xot, child, OFFICE_NAMESPACE, "process-content") {
                 Some("true") => true,
                 Some(_) => false,
-                // 未帶該屬性：ODF ≥ 1.2 依段落祖先決定。
+                // Attribute absent: ODF >= 1.2 falls back to the
+                // paragraph-ancestor flag.
                 None => paragraph_ancestor,
             };
             if keep_content {
-                // 外來元素**不**推進段落祖先堆疊（它不會被輸出），故沿用同一旗標。
+                // A foreign element does **not** push onto the
+                // paragraph-ancestor stack (it will not be emitted), so
+                // the same flag carries through unchanged.
                 self.decide(xot, child, paragraph_ancestor)?;
             }
-            // 內容丟棄時不下探——被丟棄的子樹內不計數、不回報（§2.2.1 第 4 點）。
+            // When content is dropped, do not recurse into it — nothing
+            // inside a dropped subtree is counted or reported.
             self.foreign.push(ForeignElement {
                 node: child,
                 keep_content,
@@ -197,15 +218,19 @@ impl Filter<'_> {
         Ok(())
     }
 
-    /// 階段二：套用。外來元素**反向**處理，使巢狀者先於其祖先完成。
+    /// Phase two: apply. Foreign elements are processed **in reverse
+    /// order**, so nested ones are finished before their ancestors.
     fn apply(&mut self, xot: &mut Xot) -> Result<()> {
         for node in std::mem::take(&mut self.strip) {
             self.strip_foreign_attributes(xot, node);
         }
         for entry in std::mem::take(&mut self.foreign).into_iter().rev() {
             if entry.keep_content {
-                // 逐一取 first_child：`insert_before` 可能合併並釋放剛移動的
-                // 文字節點，故不可預先收集清單。每輪必減少一個子節點，會終止。
+                // Take `first_child` one at a time: `insert_before` may
+                // merge and free a text node right after it moves, so
+                // the children cannot be collected into a list up front.
+                // Each iteration removes one child, so this loop is
+                // guaranteed to terminate.
                 while let Some(child) = xot.first_child(entry.node) {
                     xot.detach(child)
                         .map_err(|_| filter_error("XML_SERIALIZE_FAILED"))?;
@@ -247,18 +272,21 @@ fn filter_error(code: &str) -> PackageError {
     PackageError::new(Diagnostic::error(code))
 }
 
-/// 濾除的結果。
+/// The result of filtering.
 pub struct Filtered {
-    /// 濾除後的 XML。**`None` 代表什麼都沒濾**——此時呼叫端必須沿用原字串，
-    /// 不得使用序列化來回的結果（ADR-0038 §2.2.1 末段）。
+    /// The filtered XML. **`None` means nothing was filtered** — in
+    /// that case callers must keep using the original string, and must
+    /// not substitute the result of a serialize round-trip.
     pub xml: Option<String>,
     pub counts: FilteredForeign,
 }
 
-/// 依 ADR-0038 §2.2.1 濾除外來內容。
+/// Filters foreign content out of an XML document.
 ///
-/// **不含外來內容時回 `xml: None`**，使 `extended-odf` 對這類文件與
-/// `strict-odf` 逐項相同——序列化來回本身不會成為判定差異的來源。
+/// **Returns `xml: None` when there is no foreign content**, so that
+/// `extended-odf` and `strict-odf` verdicts agree exactly for such
+/// documents — a serialize round-trip can never itself become a source
+/// of verdict divergence.
 pub fn filter_foreign_content(xml: &str, control: &ExecutionControl) -> Result<Filtered> {
     let mut xot = Xot::new();
     let document = xot
@@ -274,8 +302,9 @@ pub fn filter_foreign_content(xml: &str, control: &ExecutionControl) -> Result<F
         strip: Vec::new(),
     };
 
-    // §2.2.1 第 5 點：文件元素本身永不移除。故自 root **之內**開始，
-    // 並單獨處理 root 的外來屬性。
+    // The document element itself is never removed. So decisions start
+    // **inside** the root, and the root's own foreign attributes are
+    // handled separately.
     let Some(root) = xot.document_element(document).ok() else {
         return Err(filter_error("XML_TREE_PARSE_FAILED"));
     };
@@ -319,7 +348,7 @@ mod tests {
     }
 
     fn filter(xml: &str) -> Filtered {
-        filter_foreign_content(xml, &control()).expect("濾除必須成功")
+        filter_foreign_content(xml, &control()).expect("filtering must succeed")
     }
 
     const HEADER: &str = concat!(
@@ -332,13 +361,16 @@ mod tests {
         r#">"#,
     );
 
-    /// 取 `<text:p>…</text:p>` 之間的內容。
+    /// Extracts the content between `<text:p>…</text:p>`.
     ///
-    /// 不對整份字串做子字串搜尋——`office:body` 本身就含 `b`，
-    /// 那種斷言會因為無關的地方而通過或失敗。
+    /// Does not do a whole-string substring search — `office:body`
+    /// itself contains a `b`, and that kind of assertion would pass or
+    /// fail for unrelated reasons.
     fn paragraph_text(xml: &str) -> String {
-        let start = xml.find("<text:p>").expect("有段落") + "<text:p>".len();
-        let end = xml[start..].find("</text:p>").expect("段落有結尾");
+        let start = xml.find("<text:p>").expect("must contain a paragraph") + "<text:p>".len();
+        let end = xml[start..]
+            .find("</text:p>")
+            .expect("paragraph must have a closing tag");
         xml[start..start + end].to_owned()
     }
 
@@ -348,26 +380,36 @@ mod tests {
         )
     }
 
-    /// ADR-0038 §2.2.1 末段：**未濾除任何東西時不重新序列化**。
+    /// **When nothing is filtered, the document is not re-serialized.**
     ///
-    /// 這條使「不含外來內容的文件，兩個 profile 判定逐項相同」成為構造性質，
-    /// 而不是需要另行驗證的巧合。
+    /// This makes "documents without foreign content get identical
+    /// verdicts under both profiles" a property guaranteed by
+    /// construction, rather than a coincidence that would need separate
+    /// verification.
     #[test]
-    fn adr0038_無外來內容時不重新序列化() {
+    fn does_not_reserialize_when_nothing_is_filtered() {
         let xml = document("<text:p>plain</text:p>");
         let filtered = filter(&xml);
-        assert!(filtered.xml.is_none(), "沒濾到東西就不該產生新字串");
+        assert!(
+            filtered.xml.is_none(),
+            "nothing was filtered, so no new string should be produced"
+        );
         assert!(filtered.counts.is_empty());
     }
 
-    /// 外來**屬性**被移除並計數；元素本身保留。
+    /// Foreign **attributes** are removed and counted; the element
+    /// itself is kept.
     #[test]
-    fn adr0038_外來屬性被移除並計數() {
+    fn foreign_attributes_are_removed_and_counted() {
         let xml = document(r#"<text:p loext:marker-style-name="M1">x</text:p>"#);
         let filtered = filter(&xml);
-        let output = filtered.xml.expect("有濾到東西");
+        let output = filtered.xml.expect("something must have been filtered");
         assert!(!output.contains("marker-style-name"), "{output}");
-        assert_eq!(paragraph_text(&output), "x", "元素與其內容都不受影響");
+        assert_eq!(
+            paragraph_text(&output),
+            "x",
+            "the element and its content must both be unaffected"
+        );
         assert_eq!(filtered.counts.attributes, 1);
         assert_eq!(filtered.counts.elements, 0);
         assert_eq!(
@@ -376,101 +418,130 @@ mod tests {
         );
     }
 
-    /// §2.2.1 第 2 點：**段落祖先下**的外來元素，其內容被提升保留。
+    /// A foreign element **under a paragraph ancestor** has its content
+    /// hoisted and kept.
     #[test]
-    fn adr0038_段落內的外來元素內容被提升() {
+    fn foreign_element_content_is_hoisted_under_paragraph_ancestor() {
         let xml = document("<text:p>a<loext:wrap>b</loext:wrap>c</text:p>");
-        let output = filter(&xml).xml.expect("有濾到東西");
+        let output = filter(&xml).xml.expect("something must have been filtered");
         assert!(!output.contains("loext:wrap"), "{output}");
-        assert_eq!(paragraph_text(&output), "abc", "內容必須被提升並保留");
+        assert_eq!(
+            paragraph_text(&output),
+            "abc",
+            "content must be hoisted and kept"
+        );
     }
 
-    /// §2.2.1 第 2 點：**無段落祖先**時，外來元素的內容整棵丟棄。
+    /// **Without a paragraph ancestor**, a foreign element's entire
+    /// content subtree is dropped.
     #[test]
-    fn adr0038_非段落脈絡的外來元素內容被丟棄() {
+    fn foreign_element_content_is_dropped_outside_paragraph_context() {
         let xml = document("<loext:block><text:p>gone</text:p></loext:block>");
-        let output = filter(&xml).xml.expect("有濾到東西");
+        let output = filter(&xml).xml.expect("something must have been filtered");
         assert!(!output.contains("loext:block"), "{output}");
-        assert!(!output.contains("gone"), "無段落祖先時內容應丟棄：{output}");
+        assert!(
+            !output.contains("gone"),
+            "content should be dropped without a paragraph ancestor: {output}"
+        );
     }
 
-    /// `office:process-content` 覆蓋段落祖先的預設，**兩個方向都要**。
+    /// `office:process-content` overrides the paragraph-ancestor
+    /// default, **in both directions**.
     #[test]
-    fn adr0038_process_content屬性覆蓋預設() {
-        // true：無段落祖先也保留內容
+    fn process_content_attribute_overrides_default() {
+        // true: content is kept even without a paragraph ancestor
         let keep = document(
             r#"<loext:block office:process-content="true"><text:p>kept</text:p></loext:block>"#,
         );
-        let output = filter(&keep).xml.expect("有濾到東西");
+        let output = filter(&keep).xml.expect("something must have been filtered");
         assert!(!output.contains("loext:block"), "{output}");
         assert_eq!(
             paragraph_text(&output),
             "kept",
-            "`true` 使無段落祖先也保留內容"
+            "\"true\" keeps content even without a paragraph ancestor"
         );
 
-        // false：有段落祖先也丟棄內容
+        // false: content is dropped even with a paragraph ancestor
         let drop =
             document(r#"<text:p>a<loext:w office:process-content="false">b</loext:w>c</text:p>"#);
-        let output = filter(&drop).xml.expect("有濾到東西");
-        assert_eq!(paragraph_text(&output), "ac", "`false` 必須壓過段落祖先");
+        let output = filter(&drop).xml.expect("something must have been filtered");
+        assert_eq!(
+            paragraph_text(&output),
+            "ac",
+            "\"false\" must override a paragraph ancestor"
+        );
     }
 
-    /// §2.2.1 第 3 點：`text:note` 等「不含字元資料」的元素**重設**段落祖先，
-    /// 故其下的外來元素回到「丟棄內容」。
+    /// Elements like `text:note`, which do not contain character data,
+    /// **reset** the paragraph-ancestor flag, so foreign elements
+    /// beneath them go back to "drop content".
     #[test]
-    fn adr0038_不含字元資料的元素重設段落祖先() {
+    fn elements_without_character_data_reset_paragraph_ancestor() {
         let xml = document("<text:p>a<text:note><loext:w>dropped</loext:w></text:note>b</text:p>");
-        let output = filter(&xml).xml.expect("有濾到東西");
+        let output = filter(&xml).xml.expect("something must have been filtered");
         assert!(!output.contains("dropped"), "{output}");
-        // note 本身保留（它不是外來的），只是其中的外來元素連同內容消失；
-        // note 前後的段落文字不受影響。
+        // The note itself is kept (it isn't foreign); only the foreign
+        // element inside it disappears along with its content. The
+        // paragraph text before and after the note is unaffected.
         assert_eq!(paragraph_text(&output), "a<text:note/>b");
     }
 
-    /// §2.2.1 第 4 點：被丟棄的子樹內**不計數**。
+    /// Nothing inside a dropped subtree is **counted**.
     #[test]
-    fn adr0038_丟棄的子樹內不計數() {
+    fn dropped_subtree_contents_are_not_counted() {
         let xml = document(
             r#"<loext:outer><loext:inner other:x="1" xmlns:other="urn:example:other"/></loext:outer>"#,
         );
         let filtered = filter(&xml);
-        assert_eq!(filtered.counts.elements, 1, "只計最外層那一個");
-        assert_eq!(filtered.counts.attributes, 0, "子樹內的外來屬性不計");
+        assert_eq!(filtered.counts.elements, 1, "only the outermost one is counted");
+        assert_eq!(
+            filtered.counts.attributes, 0,
+            "foreign attributes inside the subtree are not counted"
+        );
         assert_eq!(filtered.counts.namespaces.len(), 1);
     }
 
-    /// §2.3.1：`math:`／`anim:` 是 ODF schema 自己定義的，**不**視為外來。
-    /// 這正是與參考實作的已知分歧。
+    /// `math:` / `anim:` are defined by the ODF schema itself, and are
+    /// **not** treated as foreign. This is a deliberate, known
+    /// divergence from the reference implementation.
     #[test]
-    fn adr0038_schema定義的math與anim不算外來() {
+    fn schema_defined_math_and_anim_are_not_foreign() {
         assert!(is_odf_namespace("http://www.w3.org/1998/Math/MathML"));
         assert!(is_odf_namespace(
             "urn:oasis:names:tc:opendocument:xmlns:animation:1.0"
         ));
-        assert!(is_odf_namespace(XML_NAMESPACE), "xml:id／xml:lang 必須保留");
+        assert!(
+            is_odf_namespace(XML_NAMESPACE),
+            "xml:id / xml:lang must be preserved"
+        );
         assert!(!is_odf_namespace(
             "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
         ));
-        // RelaxNG 文法自身的命名空間（結構與 DTD 相容性註解）不是文件詞彙。
+        // The RelaxNG grammar's own namespaces (structure, and
+        // DTD-compatibility annotations) are not part of the document
+        // vocabulary.
         assert!(!is_odf_namespace("http://relaxng.org/ns/structure/1.0"));
         assert!(!is_odf_namespace("http://relaxng.org/ns/compatibility/annotations/1.0"));
     }
 
-    /// ADR-0038 §2.3：清單是**鎖定資產的函數**，不是人工維護的意見。
+    /// The namespace list is **a function of the locked schema assets**,
+    /// not a hand-maintained opinion.
     ///
-    /// 動態枚舉 lock 的 document schema，並與 runtime 清單做雙向比對。
+    /// Dynamically enumerates the locked document schemas and
+    /// cross-checks them against the runtime list in both directions.
     #[test]
-    fn adr0038_命名空間清單與schema_lock各版本雙向相等() {
-        // ADR-0090 §2.2：受理集合自 `OdfVersion::ALL` 導出，不再手寫。
+    fn namespace_list_matches_schema_lock_versions_bidirectionally() {
+        // The accepted set is derived from `OdfVersion::ALL`, not hand-written.
         fn parse_version(value: &str) -> Option<OdfVersion> {
             OdfVersion::ALL
                 .iter()
                 .copied()
                 .find(|version| version.as_str() == value)
         }
-        // RelaxNG 文法自身的命名空間（結構＋DTD 相容性註解）不是 ODF 文件詞彙，
-        // 以「類」排除 schema 端（ADR-0090 §2.2：ODF 1.1 的 schema 宣告了註解命名空間）。
+        // The RelaxNG grammar's own namespaces (structure +
+        // DTD-compatibility annotations) are not part of the ODF
+        // document vocabulary; excluded by class on the schema side,
+        // since the ODF 1.1 schema declares the annotations namespace.
         const RELAXNG_GRAMMAR_NAMESPACES: [&str; 2] = [
             "http://relaxng.org/ns/structure/1.0",
             "http://relaxng.org/ns/compatibility/annotations/1.0",
@@ -490,8 +561,8 @@ mod tests {
             }
             let version_text = asset["odfVersion"].as_str().unwrap();
             let version = parse_version(version_text)
-                .unwrap_or_else(|| panic!("schema lock 出現未支援版本：{version_text}"));
-            assert!(versions.insert(version), "document schema 版本重複");
+                .unwrap_or_else(|| panic!("schema lock lists an unsupported version: {version_text}"));
+            assert!(versions.insert(version), "duplicate document schema version");
             let identity = catalog.asset(version, SchemaRole::Document).unwrap();
             assert_eq!(
                 identity.local_path,
@@ -521,19 +592,22 @@ mod tests {
                 }
                 assert!(
                     ODF_NAMESPACES.contains(&namespace.as_str()),
-                    "ODF {version_text} 的 schema 宣告了 `{prefix}` = {namespace}，\
-                     但 ODF_NAMESPACES 沒有它——換 schema lock 時必須同步"
+                    "the ODF {version_text} schema declares `{prefix}` = {namespace}, but \
+                     ODF_NAMESPACES does not have it -- this must be kept in sync when the \
+                     schema lock changes"
                 );
                 declared_by_any_version.insert(namespace.to_owned());
             }
         }
         assert!(
             !versions.is_empty(),
-            "schema lock 必須至少有一份 document schema"
+            "schema lock must contain at least one document schema"
         );
 
-        // `xml` 依 XML 規範恆綁定，不以 `xmlns:` 宣告出現，故只排除常數端的它；
-        // 它仍須保留在 ODF_NAMESPACES，另由相鄰的行為測試明釘。
+        // `xml` is permanently bound by the XML specification and never
+        // appears as an `xmlns:` declaration, so it is only excluded on
+        // the constant side here; it must still remain in
+        // ODF_NAMESPACES, which is pinned by the adjacent behavior test.
         let expected_from_schema: BTreeSet<String> = ODF_NAMESPACES
             .iter()
             .copied()
@@ -542,8 +616,9 @@ mod tests {
             .collect();
         assert_eq!(
             declared_by_any_version, expected_from_schema,
-            "ODF_NAMESPACES（排除恆綁定的 xml）必須恰為所有鎖定 document schema \
-             宣告的文件詞彙命名空間聯集（排除 RelaxNG 文法自身）"
+            "ODF_NAMESPACES (excluding the permanently-bound xml) must equal exactly the \
+             union of document-vocabulary namespaces declared by all locked document \
+             schemas (excluding the RelaxNG grammar's own namespaces)"
         );
     }
 }

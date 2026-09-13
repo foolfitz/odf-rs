@@ -1,7 +1,8 @@
 use crate::diagnostic::{Diagnostic, PackageError, Result};
 use std::fmt::{Display, Formatter};
 
-/// 已通過POSIX lexical validation、可安全交給descriptor-relative API的請求路徑。
+/// A request path that has passed POSIX lexical validation and is safe to
+/// hand to descriptor-relative APIs.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RequestPath(String);
 
@@ -71,7 +72,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn 接受相對posix路徑() {
+    fn accepts_relative_posix_path() {
         let path = RequestPath::parse("input/sample.odt").unwrap();
         assert_eq!(path.parent_and_leaf(), ("input", "sample.odt"));
         assert_eq!(
@@ -81,7 +82,7 @@ mod tests {
     }
 
     #[test]
-    fn package_publish_拒絕逃逸與模稜兩可路徑() {
+    fn rejects_escaping_and_ambiguous_paths() {
         for value in [
             "",
             "/tmp/a.odt",
@@ -103,7 +104,7 @@ mod tests {
     }
 
     #[test]
-    fn 拒絕過深路徑() {
+    fn rejects_paths_that_are_too_deep() {
         let value = std::iter::repeat_n("a", 65).collect::<Vec<_>>().join("/");
         assert_eq!(
             RequestPath::parse(&value).unwrap_err().to_string(),
@@ -112,7 +113,7 @@ mod tests {
     }
 
     #[test]
-    fn package_security_固定seed一萬筆路徑不panic且成功值不逃逸() {
+    fn fixed_seed_fuzz_of_ten_thousand_paths_does_not_panic_and_accepted_values_stay_confined() {
         let alphabet = b"abcXYZ019./\\:_-";
         let mut state = 0x6f64_6670_6831_u64;
         for _ in 0..10_000 {

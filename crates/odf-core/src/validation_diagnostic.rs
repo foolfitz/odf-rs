@@ -9,14 +9,17 @@ pub const VALIDATION_PROTOCOL_VERSION: &str = "phase3-validation-v1";
 pub enum ValidationProfile {
     StrictOdf,
     PreservationLab,
-    /// ADR-0038：ODF 自 1.2 起定義的**第二個一致性類別**。
+    /// The **second conformance class** ODF has defined since 1.2.
     ///
-    /// 判定為「移除外來命名空間的元素與屬性後，其餘部分是否通過同一份鎖定
-    /// schema」。**opt-in**——`validationProfile` 本來就是必填欄位，
-    /// 呼叫端必須明說要問哪一個類別。
+    /// Determined by asking: "with elements and attributes in foreign
+    /// namespaces removed, does the rest validate against the same
+    /// locked schema?" It is **opt-in** — `validationProfile` is already
+    /// a required field, so callers must explicitly say which
+    /// conformance class they want checked.
     ///
-    /// **這是第一個會改變 `valid` 的 profile**（`preservation-lab` 只多算
-    /// `preservation_assertions_passed`），不可被類比為「又一個標記欄位」。
+    /// **This is the first profile that can change `valid`**
+    /// (`preservation-lab` only adds to `preservation_assertions_passed`),
+    /// so it should not be treated as just another flag field.
     ExtendedOdf,
 }
 
@@ -30,7 +33,8 @@ impl ValidationProfile {
         }
     }
 
-    /// 本 profile 是否啟用外來內容過濾（ADR-0038 §2.6：只有 `extended-odf`）。
+    /// Whether this profile enables foreign-content filtering (only
+    /// `extended-odf` does).
     #[must_use]
     pub const fn filters_foreign_content(self) -> bool {
         matches!(self, Self::ExtendedOdf)
@@ -226,17 +230,20 @@ pub struct PackageValidationReport {
     pub source_sha256: String,
     pub schema_lock_revision: String,
     pub validated_parts: Vec<ValidatedPart>,
-    /// ADR-0038 §2.4：驗證時被濾除的外來內容量。
+    /// The amount of foreign content filtered out during validation.
     ///
-    /// **一律存在**（非 extended profile 下為零值），不省略：省略會迫使每個
-    /// 消費端對「欄位不存在」分支，而「不存在」與「濾了零個」對一個不預先
-    /// 知道 profile 的消費端不可區分。不回報等於讓 `extended-odf` 的 `valid`
-    /// 隱藏它跳過了多少——ADR-0027／ADR-0031 已處理過兩次的資訊缺失。
+    /// **Always present** (a zero value under non-extended profiles),
+    /// never omitted: omitting it would force every consumer to branch
+    /// on "field absent", and "absent" versus "filtered zero" would be
+    /// indistinguishable to a consumer that doesn't already know the
+    /// profile. Failing to report it would let `extended-odf`'s `valid`
+    /// hide how much it skipped.
     pub filtered_foreign: FilteredForeign,
     pub diagnostics: Vec<ValidationDiagnostic>,
 }
 
-/// ADR-0038 §2.4：外來內容的濾除量。`namespaces` 依字典序、去重。
+/// The amount of foreign content filtered out. `namespaces` is sorted
+/// and deduplicated.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FilteredForeign {
@@ -332,7 +339,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn validation_diagnostic_位置零值正規化為null() {
+    fn location_zero_values_normalize_to_null() {
         let diagnostic = ValidationDiagnostic::new(
             ValidationCode::OdfSchemaInvalid,
             ValidationCategory::Schema,
@@ -343,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_diagnostic_固定排序包含tie_break() {
+    fn fixed_sort_order_includes_tie_break() {
         let mut diagnostics = vec![
             ValidationDiagnostic::new(
                 ValidationCode::OdfXmlMalformed,
@@ -368,7 +375,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_diagnostic_response明確包含null欄位() {
+    fn response_explicitly_includes_null_fields() {
         let response = ValidationResponse::tool_failure(vec![ValidationDiagnostic::new(
             ValidationCode::OdfValidatorFailure,
             ValidationCategory::ToolFailure,
@@ -382,7 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_profile只接受固定名稱() {
+    fn validation_profile_only_accepts_fixed_names() {
         assert_eq!("strict-odf".parse(), Ok(ValidationProfile::StrictOdf));
         assert!("relaxed".parse::<ValidationProfile>().is_err());
     }
@@ -408,7 +415,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_diagnostic_十三個固定response涵蓋必要code() {
+    fn thirteen_fixed_responses_cover_required_codes() {
         let document_cases = [
             (
                 "PACKAGE",

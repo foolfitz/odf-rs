@@ -231,7 +231,7 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
-    fn xml_resource_同process三輪決定性且不改來源() {
+    fn in_process_three_iterations_are_deterministic_and_leave_source_unchanged() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join("fixtures/phase2");
@@ -254,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_resource_迭代數界線fail_closed() {
+    fn iteration_count_boundary_fails_closed() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join("fixtures/phase2");

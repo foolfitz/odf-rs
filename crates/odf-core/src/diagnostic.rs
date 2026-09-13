@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter};
 
-/// 可供 CLI 與證據腳本穩定判讀、且不洩漏 host path 或文件內容的診斷。
+/// A diagnostic that CLI tools and evidence scripts can parse stably,
+/// without leaking host paths or document content.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Diagnostic {
@@ -15,10 +16,11 @@ pub struct Diagnostic {
     pub actual: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed: Option<u64>,
-    /// 定位資訊，附加於公開 `cause` 之後（ADR-0035 §2.5.1）。
+    /// Location information, appended after the public `cause`.
     ///
-    /// 只放**詞彙**（例如 `text:list@text:style-name`），**不得**放文件內容、
-    /// 樣式名或任何使用者資料——`cause` 會出現在協定輸出。
+    /// Holds only **vocabulary** (e.g. `text:list@text:style-name`); it
+    /// **must not** contain document content, style names, or any user
+    /// data — `cause` appears in the protocol output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
@@ -44,7 +46,8 @@ impl Diagnostic {
         }
     }
 
-    /// 附上定位資訊。見 [`Diagnostic::detail`] 的內容限制。
+    /// Attaches location information. See [`Diagnostic::detail`] for
+    /// content restrictions.
     #[must_use]
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
@@ -66,7 +69,8 @@ impl Diagnostic {
     }
 }
 
-/// 對外只顯示穩定診斷；底層錯誤不得把絕對路徑或內容串入訊息。
+/// Only stable diagnostics are exposed externally; underlying errors must
+/// not embed absolute paths or content into messages.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackageError {
     diagnostic: Diagnostic,
@@ -115,7 +119,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn diagnostic_json不含空欄位() {
+    fn diagnostic_json_omits_empty_fields() {
         let json = serde_json::to_value(Diagnostic::error("INVALID_PATH")).unwrap();
         assert_eq!(json["code"], "INVALID_PATH");
         assert_eq!(json["severity"], "ERROR");
@@ -123,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn display只輸出穩定代碼() {
+    fn display_outputs_only_stable_code() {
         let error = PackageError::new(Diagnostic::error("LIMIT_EXCEEDED").part("content.xml"));
         assert_eq!(error.to_string(), "LIMIT_EXCEEDED");
     }

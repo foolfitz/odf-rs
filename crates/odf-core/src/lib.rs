@@ -1,6 +1,8 @@
-//! ODF package 安全核心與 Phase 2 實驗性 namespace-aware XML 修改。
+//! Core safety checks for ODF packages, plus namespace-aware XML mutation.
 //!
-//! 可修改的 XML stream 只允許由 xot tree serializer 處理；quick-xml 僅作唯讀安全預掃與獨立比較。
+//! Any XML stream that gets mutated must be serialized by the xot tree
+//! serializer; quick-xml is used only for read-only safety pre-scans and
+//! independent comparison.
 
 pub mod diagnostic;
 pub mod foreign_content;

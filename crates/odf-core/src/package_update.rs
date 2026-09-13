@@ -269,7 +269,8 @@ pub fn update_content_xml(
     .map(|report| report.update)
 }
 
-/// 在同一個尚未發布的staging descriptor完成Phase 3 validation，通過後才no-replace publish。
+/// Completes structural validation on the same not-yet-published staging
+/// descriptor, and only publishes (no-replace) once it passes.
 #[allow(clippy::too_many_arguments)]
 pub fn update_content_xml_validated(
     workspace: &Workspace,
@@ -304,7 +305,9 @@ pub fn update_content_xml_validated(
     })
 }
 
-/// 完整解析實驗性文字操作並在記憶體產生候選XML，但不建立staging或寫入filesystem。
+/// Fully parses the experimental text operation and produces the
+/// candidate XML in memory, without creating staging or writing to the
+/// filesystem.
 pub fn plan_content_xml_update(
     workspace: &Workspace,
     source_path: &RequestPath,
@@ -327,7 +330,8 @@ pub fn plan_content_xml_update(
         return Err(PackageError::code("SOURCE_CHANGED_DURING_INSPECTION"));
     }
 
-    // parent與既有output只以descriptor讀取檢查；plan階段不建立任何檔案。
+    // The parent and any existing output are checked read-only via
+    // descriptors; the plan phase never creates any file.
     let parent = workspace.open_parent(output_path)?;
     ensure_output_absent(&parent)?;
     let original_content = read_part(&source.file, TARGET_PART, limits, control)?;
@@ -352,7 +356,8 @@ pub fn plan_content_xml_update(
     })
 }
 
-/// 在記憶體完整解析與套用正式operation；plan階段不建立staging或output。
+/// Fully parses and applies the production operation in memory; the
+/// plan phase never creates staging or output.
 pub fn plan_representative_operation_update(
     workspace: &Workspace,
     source_path: &RequestPath,
@@ -399,7 +404,9 @@ pub fn plan_representative_operation_update(
     })
 }
 
-/// 正式operation在同一staging artifact完成全部修改、preservation與validation後才發布。
+/// The production operation completes all mutation, preservation
+/// checks, and validation on the same staging artifact before
+/// publishing.
 #[allow(clippy::too_many_arguments)]
 pub fn update_representative_operations_validated(
     workspace: &Workspace,
@@ -429,7 +436,8 @@ pub fn update_representative_operations_validated(
     Ok(ValidatedRepresentativePackageUpdateReport { update, validation })
 }
 
-/// ADR-0020：樣式操作的 package 更新（單一操作；可重寫 content.xml 與 styles.xml）。
+/// Package update for a style operation (single operation; may rewrite
+/// both content.xml and styles.xml).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StylePackageUpdateReport {
@@ -452,11 +460,14 @@ pub struct ValidatedStylePackageUpdateReport {
     pub validation: PackageValidationReport,
 }
 
-/// ADR-0029：修復的驗證判定三態。`Undetermined` 表示驗證**未能完成**
-/// （例如逾時），不是「不合規」——把它折疊成 `Invalid` 會是謊報。
+/// The three-state verification verdict for a repair. `Undetermined`
+/// means verification **did not complete** (for example, it timed out)
+/// — it does not mean "non-compliant"; collapsing it into `Invalid`
+/// would misreport the outcome.
 ///
-/// ADR-0031 §2.2：`Undetermined` 必帶機器可讀的 cause，使「沒去驗」與
-/// 「驗不完」對呼叫端可區分。
+/// `Undetermined` always carries a machine-readable cause, so callers
+/// can distinguish "never attempted" from "attempted but did not
+/// finish".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "verdict")]
 pub enum ValidationVerdict {
@@ -465,19 +476,23 @@ pub enum ValidationVerdict {
     Undetermined { cause: VerdictUndeterminedCause },
 }
 
-/// ADR-0031 §2.2 的 cause 詞彙，窮盡 `Undetermined` 的全部來源。
+/// The vocabulary of causes, exhaustively covering every source of
+/// `Undetermined`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VerdictUndeterminedCause {
-    /// 未啟動引擎：受驗 XML bytes 總和超過 §2.1 門檻。
+    /// The engine was never started: the total bytes of XML under test
+    /// exceeded the size threshold.
     #[serde(rename = "VALIDATION_NOT_ATTEMPTED_SIZE_LIMIT")]
     NotAttemptedSizeLimit,
-    /// 已啟動引擎，於 `verdict_of` 預算內未完成。
+    /// The engine was started but did not finish within `verdict_of`'s
+    /// budget.
     #[serde(rename = "VALIDATION_DEADLINE_BUDGET_EXCEEDED")]
     DeadlineBudgetExceeded,
-    /// plan 階段依設計不取得判定（ADR-0031 §2.2 的明文化）。
+    /// The plan phase never obtains a verdict, by design.
     #[serde(rename = "VALIDATION_NOT_ATTEMPTED_PLAN_PHASE")]
     NotAttemptedPlanPhase,
-    /// 驗證器自身失敗，未取得可信判定。
+    /// The validator itself failed, so no trustworthy verdict was
+    /// obtained.
     #[serde(rename = "VALIDATION_TOOL_FAILURE")]
     ToolFailure,
 }
@@ -494,7 +509,7 @@ impl VerdictUndeterminedCause {
     }
 }
 
-/// ADR-0029 §2.3 的兩道 gate 結果與相關事實。
+/// The results of both preservation gates, plus related facts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepairPackageUpdateReport {
@@ -507,28 +522,37 @@ pub struct RepairPackageUpdateReport {
     pub name: String,
     pub operation_version: u64,
     pub metric: RepairMetric,
-    /// `G-1` 的宣告集合；未列於此者必須逐 byte 保留。
+    /// The declared set of parts the operation may rewrite; anything
+    /// not listed here must be preserved byte-for-byte.
     pub declared_parts: Vec<String>,
     pub rewritten_parts: Vec<String>,
     pub preservation: UpdatePreservationSummary,
-    /// ADR-0029 §2.4：如實回報，非通過條件。
+    /// Reported as observed; this is not itself a pass/fail gate.
     pub source_validation: ValidationVerdict,
     pub output_validation: ValidationVerdict,
-    /// 基準線可得時，輸出相對輸入新增的 error 碼；不可得時為 `None`（明示）。
+    /// The error codes newly present in the output relative to the
+    /// input, when a baseline is available; explicitly `None` when it
+    /// is not.
     pub new_error_codes: Option<Vec<String>>,
     pub warnings: Vec<Diagnostic>,
 }
 
-/// ADR-0031 §2.1 的度量：受 schema 驗證的 XML part（存在者）未壓縮 bytes 總和。
+/// The metric used for the size budget: the sum of uncompressed bytes
+/// across the XML parts subject to schema validation (whichever are
+/// present).
 ///
-/// 以串流實測值（`actual_uncompressed_bytes`）計，不信 ZIP 宣告值。
+/// Computed from the actual streamed byte count
+/// (`actual_uncompressed_bytes`), not the value the ZIP header declares.
 fn validated_xml_bytes(report: &InspectReport) -> u64 {
     report
         .entries
         .iter()
         .filter(|entry| {
-            // 域 7（ADR-0031 §2.1 的預算度量）。放寬任一驗證域都會放大它，
-            // 而 512 KiB 門檻是對**當時的**度量定義校準的——兩者必須同批評估。
+            // This is the budget metric used by the size threshold
+            // below. Widening the set of parts subject to validation
+            // would enlarge this metric, and the threshold was
+            // calibrated against **this** definition of the metric —
+            // the two must be re-evaluated together.
             crate::validation::PARTS_FOR_VERDICT_BUDGET
                 .iter()
                 .any(|(_, name)| *name == entry.name)
@@ -537,12 +561,17 @@ fn validated_xml_bytes(report: &InspectReport) -> u64 {
         .sum()
 }
 
-/// ADR-0029 §2.4：best-effort 取得判定。驗證有自己的預算，逾時記
-/// `Undetermined` 而**不使 repair 失敗**。
+/// Best-effort attempt to obtain a verdict. Validation has its own
+/// budget; timing out is recorded as `Undetermined` and **does not
+/// fail the repair**.
 ///
-/// ADR-0031 §2.1：預算在 `FullEngine` 路徑上無法事中強制（引擎呼叫不可中斷，
-/// 實測 60 秒 deadline 中止於 346 秒，wall-clock 洩漏會燒穿整個 request）——
-/// 故於啟動引擎**之前**以受驗 bytes 預判可行性，超過門檻即不嘗試。
+/// The budget cannot be enforced mid-flight on the `FullEngine` path
+/// (the engine call itself cannot be interrupted; a measured 60-second
+/// deadline was observed to abort only after 346 seconds, and that
+/// wall-clock leak would burn through an entire request's budget) — so
+/// feasibility is judged from the byte count **before** the engine is
+/// started, and the attempt is skipped entirely once that exceeds the
+/// threshold.
 fn verdict_of(
     source: &mut File,
     repository_root: &Path,
@@ -556,9 +585,11 @@ fn verdict_of(
             cause: VerdictUndeterminedCause::NotAttemptedSizeLimit,
         };
     }
-    // ADR-0029 §2.4：判定只供**回報**，不得吃掉整個 request 的 wall-clock 預算，
-    // 否則「取得判定的成本不得使 repair 對大文件不可用」這條就落空。
-    // 取整體 deadline 的四分之一；逾時即 Undetermined。
+    // The verdict is purely **informational**, and must not consume the
+    // whole request's wall-clock budget — otherwise the guarantee that
+    // "obtaining a verdict must not make repair unusable on large
+    // documents" would be broken. It gets a quarter of the overall
+    // deadline; timing out yields Undetermined.
     let budget = ExecutionControl::new(limits.deadline / 4);
     if source.seek(SeekFrom::Start(0)).is_err() {
         return ValidationVerdict::Undetermined {
@@ -574,7 +605,9 @@ fn verdict_of(
         &budget,
     );
     if response.tool_failure {
-        // 未取得可信判定——不得冒充 invalid。逾時與其他失敗分開回報（ADR-0031 §2.2）。
+        // No trustworthy verdict was obtained — this must not be
+        // reported as invalid. Timeouts are reported separately from
+        // other failures.
         let deadline = response
             .diagnostics
             .iter()
@@ -614,18 +647,22 @@ fn codes_of(verdict: &ValidationVerdict) -> Option<&Vec<String>> {
     }
 }
 
-/// ADR-0030 §2.5.2：後置條件的**專屬預算**。
+/// A **dedicated budget** for postconditions.
 ///
-/// 後置條件需投影輸入與輸出各一次，plan 與 commit 各一輪；與修復本身共用
-/// 同一個 deadline 會使大文件必然逾時。逾時即 fail closed——後置條件是把關，
-/// 不得有「無法判定」態（與 `verdict_of` 的三態刻意不同）。
+/// Postconditions need to project the input and the output once each,
+/// for both the plan and the commit round; sharing the same deadline as
+/// the repair itself would guarantee large documents time out. Timing
+/// out here fails closed — postconditions are a gate, and deliberately
+/// have no "undetermined" state (unlike the three-state `verdict_of`).
 fn postcondition_control(limits: &ResourceLimits) -> ExecutionControl {
     ExecutionControl::for_limits(limits)
 }
 
-/// `G-1` 的前半：實際重寫的 part 不得逸出操作宣告的集合。
+/// The first half of the preservation gate: the parts actually
+/// rewritten must not escape the set the operation declared.
 ///
-/// plan 與 commit 皆行使，使 plan 能預測 commit。
+/// Enforced by both plan and commit, so plan can predict what commit
+/// will do.
 fn check_declared_parts(execution: &RepairExecution) -> Result<()> {
     let declared: BTreeSet<&str> = execution
         .declared_parts
@@ -644,9 +681,12 @@ fn check_declared_parts(execution: &RepairExecution) -> Result<()> {
     }
 }
 
-/// ADR-0029：修復的 plan（dry-run，不建 staging、不發布）。
+/// Plans a repair (dry-run: no staging is created, nothing is
+/// published).
 ///
-/// 前置**不含 schema 合規**（§2.2）；`G-2` 於此即判定，使 plan 能預告 delta。
+/// The precondition **does not require schema compliance**; the
+/// improvement gate is decided right here, so the plan can preview the
+/// delta.
 pub fn plan_repair_operation(
     workspace: &Workspace,
     source_path: &RequestPath,
@@ -661,7 +701,8 @@ pub fn plan_repair_operation(
     }
     let content = read_part(&source.file, TARGET_PART, limits, control)?;
     let styles = read_part(&source.file, "styles.xml", limits, control)?;
-    // `D-5`：`before` 來自 `inspect_package`，其 manifest 已與 ZIP 雙向對帳過。
+    // `before` comes from `inspect_package`, whose manifest has already
+    // been cross-checked against the ZIP in both directions.
     let extras = if operation.needs_reference_corpus() {
         let declared: Vec<(String, String)> = before
             .manifest
@@ -674,8 +715,9 @@ pub fn plan_repair_operation(
         ExtraParts::default()
     };
     let execution = execute_repair_operation(&content, &styles, &extras, operation, control)?;
-    // plan 必須預測 commit：G-1 的宣告集合檢查與逐操作後置條件在此即行使，
-    // 否則會出現「plan 成功、commit 失敗」的不一致（ADR-0029 §10.1 的同型坑）。
+    // plan must predict commit: the declared-parts check and the
+    // per-operation postconditions are enforced right here, otherwise
+    // plan could succeed while commit fails.
     check_declared_parts(&execution)?;
     verify_repair_postconditions(
         operation,
@@ -695,16 +737,20 @@ pub fn plan_repair_operation(
     Ok(execution.metric)
 }
 
-/// ADR-0029：修復的 commit。
+/// Commits a repair.
 ///
-/// 與 [`update_style_operation_validated`] 的差異只有兩處：
-/// 前置不要求來源合規；後置以 `G-1`＋`G-2` 取代「輸出必須合規」，
-/// 驗證判定改為如實回報。
+/// Differs from [`update_style_operation_validated`] in exactly two
+/// ways: the precondition does not require the source to be compliant,
+/// and the postcondition replaces "the output must be compliant" with
+/// the preservation gates, with the validation verdict reported as
+/// observed instead.
 ///
-/// **本函式是丟棄改名對的薄 wrapper**（ADR-0084 §影響面）：呼叫端若需要
-/// 「產生 artifact 的那一次執行」之 [`RenamedStyle`] 序列，走
-/// [`update_repair_operation_validated_detailed`]。兩者共用同一份實作，
-/// 故不存在「兩條路各自演化」的同步債。
+/// **This function is a thin wrapper that discards the rename pairs**:
+/// callers that need the [`RenamedStyle`] sequence from the execution
+/// that produced the artifact should use
+/// [`update_repair_operation_validated_detailed`] instead. Both share
+/// the same underlying implementation, so there is no risk of the two
+/// paths drifting apart.
 #[allow(clippy::too_many_arguments)]
 pub fn update_repair_operation_validated(
     workspace: &Workspace,
@@ -731,14 +777,20 @@ pub fn update_repair_operation_validated(
     .map(|(report, _)| report)
 }
 
-/// ADR-0084 §2.1：修復的 commit，**外加**產生 artifact 的那一次執行之改名對。
+/// Commits a repair, **plus** the rename pairs from the execution that
+/// produced the artifact.
 ///
-/// 回傳的 [`RenamedStyle`] 序列即 `RepairExecution.renamed`，**順序照引擎產出**
-/// ——`ADR-0079` §2.5 後置條件 3 是 `Vec` 相等（順序與重數敏感），呼叫端可見站
-/// 補的那一塊不得比引擎站鬆，故此處**不得**改為集合或重新排序。
+/// The returned [`RenamedStyle`] sequence is `RepairExecution.renamed`,
+/// **in the order the engine produced them** — a postcondition on the
+/// engine side checks `Vec` equality (sensitive to both order and
+/// multiplicity), so what the caller sees must not be looser than what
+/// the engine enforces; this must **not** be turned into a set or
+/// reordered.
 ///
-/// **`RepairPackageUpdateReport` 與其序列化面零改動**：改名對走回傳值的第二格，
-/// 不進 report、不為 [`RenamedStyle`] 加任何 serde derive（ADR-0084 §2.4 第 7 項）。
+/// **Zero changes to `RepairPackageUpdateReport` or its serialized
+/// shape**: the rename pairs travel in the second slot of the return
+/// value, never entering the report, and [`RenamedStyle`] gets no serde
+/// derive.
 #[allow(clippy::too_many_arguments)]
 pub fn update_repair_operation_validated_detailed(
     workspace: &Workspace,
@@ -773,7 +825,8 @@ pub fn update_repair_operation_validated_detailed(
 
     let original_content = read_part(&source.file, TARGET_PART, limits, control)?;
     let original_styles = read_part(&source.file, "styles.xml", limits, control)?;
-    // `D-5`：`before` 來自 `inspect_package`，其 manifest 已與 ZIP 雙向對帳過。
+    // `before` comes from `inspect_package`, whose manifest has already
+    // been cross-checked against the ZIP in both directions.
     let extras = if operation.needs_reference_corpus() {
         let declared: Vec<(String, String)> = before
             .manifest
@@ -793,7 +846,7 @@ pub fn update_repair_operation_validated_detailed(
         control,
     )?;
 
-    // `G-2`：嚴格改善，否則零寫入。
+    // The improvement gate: strictly better, otherwise nothing is written.
     if !execution
         .metric
         .direction
@@ -802,10 +855,12 @@ pub fn update_repair_operation_validated_detailed(
         return Err(PackageError::code("REPAIR_METRIC_NOT_IMPROVED"));
     }
 
-    // `G-1` 的前半在此：實際重寫的 part 不得逸出宣告集合。
+    // The first half of the preservation gate, here: the parts actually
+    // rewritten must not escape the declared set.
     check_declared_parts(&execution)?;
 
-    // ADR-0030 §2.5：逐操作後置條件。專屬預算，逾時 fail closed（§2.5.2）。
+    // Per-operation postconditions. Given a dedicated budget; timing
+    // out fails closed.
     verify_repair_postconditions(
         operation,
         &original_content,
@@ -857,10 +912,12 @@ pub fn update_repair_operation_validated_detailed(
             .iter()
             .map(|(name, sha)| (*name, sha.as_str()))
             .collect();
-        // `G-1` 的後半：container 層對非宣告 part 逐 byte 比對。
+        // The second half of the preservation gate: a byte-for-byte
+        // comparison of non-declared parts at the container level.
         let preservation = compare_update(&before, &after, &expected_refs)?;
 
-        // ADR-0029 §2.4：如實回報，**不**因輸出不合規而失敗。
+        // Reported as observed — this does **not** fail just because
+        // the output is non-compliant.
         let output_validation = verdict_of(
             &mut staging_file,
             repository_root,
@@ -881,7 +938,9 @@ pub fn update_repair_operation_validated_detailed(
                 added.dedup();
                 Some(added)
             }
-            // 基準線不可得（任一端 Undetermined／Valid 對比不成立）即明示 None。
+            // Explicitly `None` when no baseline is available (either
+            // side being Undetermined or Valid makes the comparison
+            // meaningless).
             _ => None,
         };
 
@@ -926,9 +985,12 @@ pub fn update_repair_operation_validated_detailed(
         })
     })();
     match staged_result {
-        // ADR-0084 §2.1：`renamed` 取自**產生 artifact 的那一次**執行，即上方
-        // `execute_repair_operation()` 的 `execution`——不是 plan 那一次，
-        // 也不是任何重算。`plan` 側走 `plan_repair_operation()`，不經此處。
+        // `renamed` comes from **the execution that produced the
+        // artifact**, i.e. the `execution` from
+        // `execute_repair_operation()` above — not the plan's
+        // execution, and not any recomputation. The plan side goes
+        // through `plan_repair_operation()`, which never reaches this
+        // code.
         Ok(report) => Ok((report, execution.renamed)),
         Err(error) => match staging.cleanup() {
             Ok(()) => Err(error),
@@ -937,9 +999,10 @@ pub fn update_repair_operation_validated_detailed(
     }
 }
 
-/// ADR-0023：唯讀投影的 package 層入口。
+/// The package-layer entry point for read-only projection.
 ///
-/// 只讀 `content.xml` 與 `styles.xml`，不建 staging、不寫任何 part。
+/// Only reads `content.xml` and `styles.xml`; never creates staging or
+/// writes any part.
 pub fn project_source_document(
     workspace: &Workspace,
     source_path: &RequestPath,
@@ -956,7 +1019,8 @@ pub fn project_source_document(
     project_text_document(&content, &styles, control)
 }
 
-/// ADR-0020：樣式操作的 plan（dry-run，不建 staging、不發布）。
+/// Plans a style operation (dry-run: no staging is created, nothing is
+/// published).
 pub fn plan_style_operation_update(
     workspace: &Workspace,
     source_path: &RequestPath,
@@ -1427,24 +1491,31 @@ fn update_content_xml_inner(
     }
 }
 
-/// **裁決 `D-2`**：「XML media type」的封閉規則 `R`。
+/// The closed classification rule for "is this an XML media type".
 ///
-/// 對 manifest 宣告的 media type 字串：取第一個 `;` 之前的片段、去前後 ASCII 空白、
-/// ASCII 小寫化；該片段屬 XML media type **若且唯若**它等於 `text/xml`、
-/// 等於 `application/xml`、或以 `+xml` 結尾（RFC 7303 §9／RFC 6839 §4.1）。
+/// For a manifest-declared media type string: take the substring before
+/// the first `;`, trim leading and trailing ASCII whitespace, and
+/// lowercase it using ASCII case folding. The result counts as an XML
+/// media type **if and only if** it equals `text/xml`, equals
+/// `application/xml`, or ends in `+xml` (per RFC 7303 §9 / RFC 6839
+/// §4.1).
 ///
-/// **正規化只會放寬 XML 判定**（大小寫、參數），即只會把 entry 推向
-/// 「掃描或具名拒絕」的 fail-closed 側，不會推向殘餘側。
+/// **Normalization only ever widens what counts as XML** (case,
+/// parameters) — it only ever pushes an entry toward the fail-closed
+/// side (scanned, or rejected by name), never toward the residual side.
 ///
-/// 本規則取代了先前三個版本的 byte 啟發式與 ADR-0076 初版的附錄 F 簽章表。
-/// **裁決 `D-1` 廢表**：分類不再由 entry 的 bytes 回答，改由 package 自己的
-/// manifest 回答——四輪覆核打穿的正是「在無界 byte 空間上區分 XML 與非 XML」。
+/// This rule replaces earlier byte-content heuristics: classification
+/// is answered by the package's own manifest, not by an entry's raw
+/// bytes — distinguishing XML from non-XML over an unbounded byte space
+/// was not a tractable approach.
 pub(crate) fn is_xml_media_type(declared: &str) -> bool {
-    // **ASCII 空白，不是 Unicode 空白**（送審 `A1`）。`str::trim()` 另移除
-    // U+00A0、U+3000 等——實測 `"\u{00A0}text/xml"` 在舊式下回 true，而 `D-2`
-    // 本文寫的是「去除前後 **ASCII** 空白」。**本文與實作不相等即是本批反覆的病灶**，
-    // 故改實作以從文，不改文——`R` 的三行是覆核者要枚舉的有限對象，
-    // 放寬它等於把枚舉物件變成「Rust 認定的空白集合」這個外部定義。
+    // **ASCII whitespace, not Unicode whitespace.** `str::trim()` would
+    // also strip U+00A0, U+3000, and similar — meaning a value like
+    // `"\u{00A0}text/xml"` would end up trimmed and matched — but the
+    // rule this implements is specifically "trim leading and trailing
+    // **ASCII** whitespace", so the implementation must follow the rule
+    // literally rather than delegating to Rust's broader definition of
+    // whitespace.
     let head = declared
         .split(';')
         .next()
@@ -1454,21 +1525,28 @@ pub(crate) fn is_xml_media_type(declared: &str) -> bool {
     head == "text/xml" || head == "application/xml" || head.ends_with("+xml")
 }
 
-/// **裁決 `D-1`–`D-4`**：`content.xml`／`styles.xml` 之外的 entry，依 **manifest 宣告**
-/// 分成兩類回傳。
+/// Splits entries other than `content.xml` / `styles.xml` into two
+/// categories, based on the **manifest declaration**.
 ///
-/// 分類來源是 package 自己的 `META-INF/manifest.xml`，**不是 entry 的 bytes**。
-/// 四輪覆核打穿了三個 byte 啟發式，第四輪兩位覆核者獨立判定該路線不收斂；
-/// 裁決 `D-1` 因此廢除整張簽章表。
+/// The classification source is the package's own
+/// `META-INF/manifest.xml`, **not the entry's bytes**. Earlier attempts
+/// used byte-content heuristics; distinguishing XML from non-XML by
+/// content alone did not converge on a sound rule, so this reads the
+/// declared media type from the manifest instead.
 ///
-/// **`D-5`：manifest 缺席或不完整到不了這裡。** `plan`／`commit` 在呼叫本函式之前
-/// 都已過 `inspect_package` → `validate_manifest`，其中 manifest 缺席即
-/// `ODF_MANIFEST_ENTRY_COUNT_INVALID`、ZIP 有而 manifest 無即
-/// `ODF_MANIFEST_ARCHIVE_RESOURCE_UNLISTED`、manifest 有而 ZIP 無即
-/// `ODF_MANIFEST_RESOURCE_MISSING`。**本函式讀到的宣告永遠是已雙向對帳過的。**
-/// 故本契約**零 fallback 臂**——沒有「manifest 不可用時回去猜」這條路。
+/// **Manifest absence or incompleteness never reaches this function.**
+/// `plan` / `commit` have already gone through `inspect_package` ->
+/// `validate_manifest` before calling this: a missing manifest yields
+/// `ODF_MANIFEST_ENTRY_COUNT_INVALID`, an entry present in the ZIP but
+/// absent from the manifest yields `ODF_MANIFEST_ARCHIVE_RESOURCE_UNLISTED`,
+/// and an entry declared in the manifest but absent from the ZIP yields
+/// `ODF_MANIFEST_RESOURCE_MISSING`. **The declarations this function
+/// reads have therefore always already been cross-checked in both
+/// directions.** The contract has **zero fallback arms** — there is no
+/// path that falls back to guessing when the manifest is unavailable.
 ///
-/// **archive 只開一次**（既有教訓）：逐 entry 重建 `ZipArchive` 對 N 個 entry 是 O(N²)。
+/// **The archive is opened only once**: rebuilding a `ZipArchive` per
+/// entry would be O(N^2) for N entries.
 fn collect_extra_xml_parts(
     source: &File,
     manifest: &[(String, String)],
@@ -1501,52 +1579,77 @@ fn collect_extra_xml_parts(
             .unwrap_or_default();
         let is_declared_xml = declared.get(name.as_str()).is_some_and(|m| is_xml_media_type(m));
 
-        // ---- **確認輪 `A1`：前置 filter 曾是 `D-3` 的第三個去向。**
+        // ---- Every entry is classified the same way; `content.xml` and
+        // `styles.xml` are the only exception.
         //
-        // 舊版在進迴圈之前先以名字**無條件**剔除五類，**不看它是否被宣告為 XML**。
-        // 兩位覆核者獨立端到端構造證實：manifest 若把 `mimetype`、
-        // `META-INF/manifest.xml` 或目錄 entry 依規則 `R` 宣告為 XML，
-        // 它們既不入語料、也不發診斷、也不使操作失敗——正是 `D-3` 宣稱不存在的
-        // 那個去向，且方向是危險側（少算引用 ⇒ 誤刪）。覆核者 b 以「候選名只出現在
-        // 自宣告為 XML 的 manifest 的 `full-path` 屬性裡」構造出實際誤刪。
+        // An earlier version unconditionally excluded five well-known
+        // names from the corpus before this loop, regardless of whether
+        // the manifest declared them as XML. That was unsound: if a
+        // manifest legitimately declares `mimetype`,
+        // `META-INF/manifest.xml`, or a directory entry as an XML media
+        // type under the classification rule, it should be scanned like
+        // any other declared-XML entry. Silently excluding it instead
+        // means it never enters the corpus, never produces a diagnostic,
+        // and never fails the operation — undercounting references,
+        // which can let a still-referenced style get deleted as unused.
         //
-        // **`content.xml`／`styles.xml` 仍無條件剔除，而且那是對的**：呼叫端已
-        // 自行讀入它們並在 selector 內併入語料（`conservative_tokens` 各跑一次），
-        // 故它們的 token **本來就在**語料裡，二分對它們以另一條路成立。
-        // 母體實測 6,422 次（3,211 份各兩個）皆屬此類。
+        // `content.xml` and `styles.xml` remain unconditionally excluded
+        // here, and that exclusion is correct: callers already read them
+        // separately and fold their tokens into the corpus once each, so
+        // their tokens are already present regardless of how this
+        // function classifies them.
         //
-        // 其餘三類改為**只有在未被宣告為 XML 時才剔除**。母體實測：
-        // `META-INF/manifest.xml` 自宣告為 XML 者 **11 份**、`mimetype` 與目錄 **0**
-        // （`EXP-P7-034` 的 `H4`）。那 11 份改為入語料 ⇒ 語料只增 ⇒ 依 `D-4` 的
-        // 單調性只會**少刪**，方向安全。
-        // **剔除只剩一類，而且它有契約理由。** 初版的修法是「未被宣告為 XML 時才剔除
-        // 三類名字」；那**仍然不對**，因為 `D-4` 的條文寫的是「**一律嘗試**」，
-        // 而被剔除者連無宣稱臂都進不去 ⇒ 語料變小 ⇒ **多刪**，方向是危險側。
-        // 覆核者 b 用來構造誤刪的那條路（候選名只出現在 manifest 的 `full-path`
-        // 屬性裡）在「manifest **未**被宣告為 XML」時同樣成立，初版的修法接不住。
+        // The other three names are excluded only when they are *not*
+        // declared as XML. An empirical survey of a real-world corpus
+        // found `META-INF/manifest.xml` self-declared as XML in a small
+        // minority of documents and never for `mimetype` or directory
+        // entries; including those documents only ever grows the corpus,
+        // which — given the monotonicity of this scan (a bigger corpus
+        // can only delete less) — only makes deletion more conservative,
+        // never less safe.
         //
-        // 現在**每一個 entry 都走同一條分類**，只有 `content.xml`／`styles.xml`
-        // 例外——而那是有契約理由的：呼叫端已自行讀入它們，
-        // `unreferenced_converted_named_styles()` 開頭即對兩者各跑一次
-        // `conservative_tokens`，故它們的 token **本來就在**語料裡，二分對它們
-        // 以另一條路成立；後置條件也走同一條路（以原始 styles 樹與 content 重算）。
+        // A narrower fix that still special-cased all three names
+        // ("exclude them only when not declared as XML") is not enough
+        // either, because the contract for this scan is "always attempt
+        // every entry": an entry excluded up front never even reaches
+        // the undeclared-entry arm, which shrinks the corpus and pushes
+        // toward deleting *more* — the dangerous direction. The same
+        // construction that demonstrates the original bug (a candidate
+        // name that appears only inside a self-declared-XML manifest's
+        // `full-path` attribute) still applies when the manifest is
+        // *not* declared as XML, so that narrower fix does not close the
+        // gap.
+        //
+        // Hence every entry now goes through the same classification,
+        // with `content.xml` / `styles.xml` as the only exception, for
+        // the contractual reason above: callers already read them and
+        // run `conservative_tokens` on each once, so their tokens are
+        // already present in the corpus regardless; postconditions take
+        // the same path (recomputed from the original styles tree and
+        // content).
         if name == TARGET_PART || name == "styles.xml" {
             continue;
         }
 
         let Ok(mut entry) = archive.by_index(index) else {
-            // **`D-3` 的二分也涵蓋收集層。** 舊版對這一臂無條件 `continue`，
-            // 於是一個宣告為 XML 的 entry 若在此取不到，會**靜默**離開語料——
-            // 那正是 `D-3` 宣稱不存在的第三個去向，且方向是危險側（少算引用 ⇒ 誤刪）。
-            // 落地 `F-1` (b1) 時查獲；`inspect_package` 已先逐 entry 解壓核驗，
-            // 故實務上難達，但**難達不是沒有臂**。
+            // This failure arm is covered by the same classification
+            // discipline as above. An earlier version unconditionally
+            // `continue`d here, so an entry declared as XML that could
+            // not be retrieved would **silently** drop out of the
+            // corpus — again undercounting references, in the dangerous
+            // direction. In practice `inspect_package` has already
+            // decompressed and verified every entry beforehand, so this
+            // is hard to reach — but hard to reach is not the same as
+            // unreachable.
             if is_declared_xml {
                 out.declared_xml.push((name, Err(UnreadableReason::ReadFailed)));
             }
             continue;
         };
         if entry.size() > limits.max_entry_uncompressed_bytes {
-            // 宣告為 XML 卻超出單 entry 上限 ⇒ 讀不了 ⇒ `D-3` 的拒絕域。
+            // Declared as XML but exceeds the per-entry size limit, so
+            // it cannot be read; this falls into the rejection domain
+            // below.
             if is_declared_xml {
                 out.declared_xml.push((
                     name,
@@ -1574,29 +1677,39 @@ fn collect_extra_xml_parts(
     Ok(out)
 }
 
-/// `D-3` 的 payload 臂：**bytes 根本沒拿到**時的兩種去向。
+/// The two ways an entry's payload can fail to be retrieved at all.
 ///
-/// **本 enum 不是「`D-3` 的拒絕原因枚舉」**——裁決 `F-1` 撤回了那個宣稱。
-/// 舊 doc 這樣寫，而它同時漏列 parse 臂實際可達的十二個碼、又帶著一個
-/// **全 workspace 從未被建構**的 `ParseRejected` 變體（惰性註冊）。
-/// `F-1` 刪除該變體：parse 臂的錯誤由 `repair.rs` 逐字承載底層碼，不經本型別。
+/// **This enum does not enumerate every possible rejection reason**
+/// upstream of it. An earlier version of this doc comment claimed that,
+/// while also omitting the dozen codes actually reachable on the parse
+/// arm and carrying a `ParseRejected` variant that was never
+/// constructed anywhere in the workspace. That variant has been
+/// removed: errors on the parse arm are carried verbatim by their
+/// underlying codes in `repair.rs`, without going through this type.
 ///
-/// 兩個變體的**類別刻意不同**（裁決 `F-2`）：超出單 entry 上限是**資源條件**，
-/// 與 `content.xml` 走 `read_part()` 時得到的 `LIMIT_ENTRY_SIZE_EXCEEDED` 同性質；
-/// 壓縮流損壞是**文件性質**，`REPAIR_XML_PART_UNREADABLE` 對它為真。
+/// The two variants are **deliberately different categories**:
+/// exceeding the per-entry size limit is a **resource condition**, the
+/// same nature as the `LIMIT_ENTRY_SIZE_EXCEEDED` that `read_part()`
+/// returns for `content.xml`; a corrupted compression stream is a
+/// **document quality** issue, matching `REPAIR_XML_PART_UNREADABLE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnreadableReason {
-    /// 超出單 entry 資源上限。**資源條件**，帶邊界值。
+    /// Exceeded the per-entry resource limit. **A resource condition**,
+    /// carrying the boundary values.
     ResourceLimit { actual: u64, allowed: u64 },
-    /// ZIP 解壓失敗或該 entry 取不到。**文件性質。**
+    /// ZIP decompression failed, or the entry could not be retrieved.
+    /// **A document-quality issue.**
     ReadFailed,
 }
 
-/// `D-3`／`D-4` 的兩類 entry。
+/// The two categories of extra entries produced by classification.
 ///
-/// **兩者的地位刻意不同**：`declared_xml` 是完整性宣稱**所及**的域，
-/// 其中任何一個讀不了即整個操作具名拒絕；`undeclared` **不承載任何宣稱**，
-/// 讀得到就納入（只會少刪，`D-4` 的單調性），讀不到就略過。
+/// **The two are deliberately not equal in status**: `declared_xml` is
+/// the domain a completeness guarantee **covers** — if any single entry
+/// in it cannot be read, the whole operation is rejected by name;
+/// `undeclared` **carries no such guarantee** — it is included when
+/// readable (only ever shrinking the corpus otherwise, which is the
+/// safe direction) and simply skipped when it is not.
 #[derive(Debug, Default)]
 pub struct ExtraParts {
     pub declared_xml: Vec<(String, std::result::Result<Vec<u8>, UnreadableReason>)>,
@@ -2012,10 +2125,11 @@ mod tests {
 
     static NEXT_TEST: AtomicU64 = AtomicU64::new(0);
 
-    /// ADR-0031 §2.2：cause 詞彙的 serde 表徵與公開字串一致，
-    /// 且 `Undetermined` 依構造不可能無 cause。
+    /// The serde representation of the cause vocabulary matches its
+    /// public string, and `Undetermined` can never be constructed
+    /// without a cause.
     #[test]
-    fn verdict_cause詞彙與公開字串對齊() {
+    fn verdict_cause_vocabulary_matches_public_strings() {
         let causes = [
             VerdictUndeterminedCause::NotAttemptedSizeLimit,
             VerdictUndeterminedCause::DeadlineBudgetExceeded,
@@ -2036,17 +2150,21 @@ mod tests {
         );
     }
 
-    // ================= 確認輪 `A1`／`A2`：**收集層**的紅路徑 =================
+    // ================= Collection-layer coverage =================
     //
-    // 兩位覆核者獨立指出：`(b1)`／`(b2)`／`(b3)` 三條紅路徑**全部**以手工建構的
-    // `ExtraParts` 直呼 `execute_repair_operation`，**完全繞過** `collect_extra_xml_parts`。
-    // 覆核者 b 的變異證據：把該函式短路成「永遠回空語料」，
-    // **477 個 repo 測試全綠**。二分跨兩個檔案，而只有一半有東西守著。
+    // A mutation test showed that short-circuiting
+    // `collect_extra_xml_parts` to always return an empty corpus left
+    // the entire test suite green: every other test exercising this
+    // classification logic constructed `ExtraParts` by hand and called
+    // `execute_repair_operation` directly, completely bypassing
+    // `collect_extra_xml_parts` itself.
     //
-    // 以下測試直接餵一個真的 ZIP 給收集層。
+    // The tests below feed a real ZIP through the collection layer
+    // directly, to close that gap.
 
-    /// 建一個最小 package：`mimetype`、`content.xml`、`styles.xml`、
-    /// `META-INF/manifest.xml`，加上呼叫端指定的額外 entry。
+    /// Builds a minimal package: `mimetype`, `content.xml`,
+    /// `styles.xml`, `META-INF/manifest.xml`, plus any extra entries
+    /// the caller specifies.
     use std::io::Cursor;
     use zip::CompressionMethod;
     const OFFICE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
@@ -2119,12 +2237,15 @@ mod tests {
         parts.declared_xml.iter().map(|(n, _)| n.clone()).collect()
     }
 
-    /// **`A1` 的紅路徑**：三類名字若被宣告為 XML，**不得**被靜默剔除。
+    /// If any of the three special names is declared as XML, it must
+    /// **not** be silently dropped.
     ///
-    /// 舊版的前置 filter 無條件剔除它們。母體實測 `META-INF/manifest.xml`
-    /// 自宣告為 XML 者 **11 份**（`EXP-P7-034` 的 `H4`），故這不是理論構造。
+    /// An earlier version's up-front filter excluded them
+    /// unconditionally. A real-world corpus survey found
+    /// `META-INF/manifest.xml` self-declared as XML in a handful of
+    /// documents, so this is not a purely theoretical case.
     #[test]
-    fn adr0076_a1_收集層對宣告為xml的三類名字不得靜默剔除() {
+    fn collection_layer_must_not_silently_drop_xml_declared_special_names() {
         let path = package_for_collector(&[("Junk/", b"")]);
         let parts = collect(
             &path,
@@ -2140,18 +2261,22 @@ mod tests {
         for expected in ["mimetype", "META-INF/manifest.xml", "Junk/"] {
             assert!(
                 names.iter().any(|n| n == expected),
-                "{expected} 被宣告為 XML 就必須進 `D-3` 的域，實得 {names:?}"
+                "{expected} is declared as XML, so it must be in the declared-XML set; got {names:?}"
             );
         }
     }
 
-    /// 反向控制：**未**被宣告為 XML 時，同樣三類名字進**無宣稱臂**——不是被丟掉。
+    /// Control case: when the same three special names are **not**
+    /// declared as XML, they go into the **undeclared arm** — they are
+    /// not simply dropped.
     ///
-    /// `D-4` 的條文是「**一律嘗試**」。初版修法只把它們從宣告域救回來，
-    /// 未宣告時照樣剔除，於是語料變小 ⇒ **多刪**，方向是危險側。
-    /// 覆核者 b 的誤刪構造在「manifest 未被宣告為 XML」時同樣成立。
+    /// The contract for this scan is "always attempt every entry". A
+    /// narrower fix that only rescued these names into the
+    /// declared-XML set while still excluding them from the undeclared
+    /// arm would still shrink the corpus, pushing toward deleting more
+    /// — the dangerous direction.
     #[test]
-    fn adr0076_a1_未宣告為xml時三類名字進無宣稱臂() {
+    fn special_names_not_declared_as_xml_go_to_the_undeclared_arm() {
         let path = package_for_collector(&[("Junk/", b"")]);
         let parts = collect(
             &path,
@@ -2163,26 +2288,28 @@ mod tests {
             &ResourceLimits::default(),
         )
         .unwrap();
-        assert!(declared_names(&parts).is_empty(), "未宣告為 XML ⇒ 不進宣告域");
+        assert!(declared_names(&parts).is_empty(), "not declared as XML, so it must not be in the declared-XML set");
         assert_eq!(
             parts.undeclared.len(),
             3,
-            "但必須進無宣稱臂——`D-4` 寫的是「一律嘗試」，丟掉它們會使語料變小 ⇒ 多刪"
+            "but they must be in the undeclared arm -- the contract requires attempting every entry; dropping them would shrink the corpus and lead to over-deletion"
         );
         assert!(
             parts
                 .undeclared
                 .iter()
                 .any(|b| b.windows(8).any(|w| w == b"WW8Num1\"")),
-            "manifest 的 `full-path` 屬性值必須真的進得了語料"
+            "the manifest's `full-path` attribute value must actually make it into the corpus"
         );
     }
 
-    /// `content.xml`／`styles.xml` **仍無條件剔除，而且那是對的**：
-    /// 呼叫端另行讀入它們並在 selector 內併入語料，二分對它們以另一條路成立。
-    /// 母體實測 6,422 次（3,211 份各兩個）都宣告為 `text/xml`。
+    /// `content.xml` / `styles.xml` **remain unconditionally excluded
+    /// here, and that is correct**: callers read them separately and
+    /// fold their tokens into the corpus through a different path. A
+    /// real-world corpus survey found both declared as `text/xml`
+    /// across every document checked.
     #[test]
-    fn adr0076_a1_content與styles即使宣告為xml也不重複收() {
+    fn content_and_styles_are_not_double_collected_even_when_declared_as_xml() {
         let path = package_for_collector(&[]);
         let parts = collect(
             &path,
@@ -2190,20 +2317,23 @@ mod tests {
             &ResourceLimits::default(),
         )
         .unwrap();
-        assert!(declared_names(&parts).is_empty(), "`content.xml`／`styles.xml` 不重複收");
-        // 但 package 內的其餘 entry（`mimetype`、manifest）仍照 `D-4` 一律嘗試。
+        assert!(declared_names(&parts).is_empty(), "`content.xml` / `styles.xml` must not be collected twice");
+        // But the rest of the package's entries (`mimetype`, the
+        // manifest) are still attempted, per the always-attempt
+        // contract.
         assert_eq!(parts.undeclared.len(), 2);
         assert!(
             parts.undeclared.iter().all(|b| b != b"<c/>" && b != b"<s/>"),
-            "被剔除的必須恰為那兩個，不是別的"
+            "the excluded entries must be exactly those two, and nothing else"
         );
     }
 
-    /// **`A2` 的紅路徑**：收集層的三個 push 決策。
+    /// The collection layer's three push decisions.
     ///
-    /// 這一條殺得掉覆核者 b 的 M2 變異（把 `collect_extra_xml_parts` 短路成回空語料）。
+    /// This test catches a mutation that short-circuits
+    /// `collect_extra_xml_parts` into always returning an empty corpus.
     #[test]
-    fn adr0076_a2_收集層的分類與payload臂() {
+    fn collection_layer_classification_and_payload_arms() {
         let path = package_for_collector(&[
             ("extra.xml", br#"<?xml version="1.0"?><r n="WW8Num1"/>"#),
             ("extra.rdf", br#"<?xml version="1.0"?><r/>"#),
@@ -2220,41 +2350,52 @@ mod tests {
         )
         .unwrap();
         let names = declared_names(&parts);
-        // **順序也釘住**（delta 輪覆核者 a 的 `B5`：把收集順序反轉，零轉紅）。
-        // `declared_xml` 是 `Vec`，其順序決定「多個宣告 XML part 同時不可讀時，
-        // `detail` 指名哪一個」；§2.1 表對 `D-4` 寫「讀通即納入（**決定性**）」。
+        // **Order is pinned down too**: reversing the collection order
+        // would pass this test unless the order is checked explicitly.
+        // `declared_xml` is a `Vec`, and its order determines which
+        // entry gets named in `detail` when multiple declared-XML parts
+        // are simultaneously unreadable; the contract requires this to
+        // be **deterministic**.
         assert_eq!(
             names,
             vec!["extra.xml".to_owned(), "extra.rdf".to_owned()],
-            "`R` 判為 XML 的恰兩個，且順序為 archive 順序（`+xml` 後綴也算）"
+            "exactly the two entries the classification rule counts as XML, in archive order (the `+xml` suffix counts too)"
         );
         assert!(
             parts.declared_xml.iter().all(|(_, payload)| payload.is_ok()),
-            "三個都讀得到 bytes"
+            "all three must have their bytes read successfully"
         );
-        // `extra.bin` ＋ `mimetype` ＋ manifest（後兩者本測試未宣告為 XML）。
-        assert_eq!(parts.undeclared.len(), 3, "未宣告為 XML 者一律進無宣稱臂");
+        // `extra.bin` plus `mimetype` plus the manifest (the latter two
+        // are not declared as XML in this test).
+        assert_eq!(parts.undeclared.len(), 3, "everything not declared as XML goes into the undeclared arm");
         assert!(parts.undeclared.iter().any(|b| *b == vec![0x00, 0x01, 0x02]));
     }
 
-    /// **delta 輪覆核者 a 的 `A2` 的紅路徑**：生產路徑上「收集層有沒有被呼叫」。
+    /// Whether the collection layer is actually invoked on the
+    /// production path.
     ///
-    /// 覆核者把 `needs_reference_corpus()` 改成恆 `false`——那是 `plan`／`commit` 裡
-    /// **唯一**決定要不要建全封裝引用語料的開關——**484 個測試零轉紅**。
-    /// 改成 `false` 之後 `collect_extra_xml_parts` 在生產路徑上一次都不會被呼叫，
-    /// `ADR-0074` §2.3 課的全封裝掃描域整個消失，方向是**危險側**（語料為空 ⇒ 刪最多），
-    /// 而且這條是端到端的真路徑。
+    /// `needs_reference_corpus()` is the **only** switch in `plan` /
+    /// `commit` that decides whether to build the whole-package
+    /// reference corpus. If it always returned `false`,
+    /// `collect_extra_xml_parts` would never be called on the
+    /// production path at all, silently emptying the whole-package
+    /// reference-scan domain — the dangerous direction, since an empty
+    /// corpus deletes the most. This is the only test that exercises
+    /// the real end-to-end path.
     ///
-    /// 根因可查：全工作區**沒有任何測試**以 `DeleteUnusedConvertedNamedStyles`
-    /// 呼叫 `plan_repair_operation`／`update_repair_operation_validated`——
-    /// 所有測試都直餵 `execute_repair_operation`。§4 1(b1) 說「驗收的閱讀範圍是
-    /// **兩個檔案**」；本測試顯示它其實是**三個站點**，第三個是那一行 gate。
-    /// 兩個入口共用的最小 package：候選 `WW8Num1` 的**唯一**引用在一個 extra part 裡。
-    /// 語料有建 ⇒ 它存活（before 2、after 1）；語料沒建 ⇒ 它被刪（after 0）。
+    /// No other test in the workspace calls `plan_repair_operation` /
+    /// `update_repair_operation_validated` with
+    /// `DeleteUnusedConvertedNamedStyles`; every other test feeds
+    /// `execute_repair_operation` directly, bypassing this gate
+    /// entirely. A minimal package shared by both entry points: the
+    /// candidate `WW8Num1`'s **only** reference lives in an extra part.
+    /// If the corpus is built, it survives (2 before, 1 after); if not,
+    /// it gets deleted (0 after).
     fn package_for_corpus_gate() -> PathBuf {
         use zip::write::SimpleFileOptions;
-        // 候選 `WW8Num1` 的**唯一**引用在一個 extra part 裡。
-        // 語料有建 ⇒ 它存活（before 2、after 1）；語料沒建 ⇒ 它被刪（after 0）。
+        // The candidate `WW8Num1`'s **only** reference lives in an
+        // extra part. If the corpus is built, it survives (2 before, 1
+        // after); if not, it gets deleted (0 after).
         let styles = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}"><office:styles><style:style style:name="WW8Num1" style:family="paragraph"/><style:style style:name="WW_TextBody" style:family="paragraph"/></office:styles></office:document-styles>"#
         );
@@ -2291,7 +2432,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0076_a2_生產路徑必須真的建語料() {
+    fn production_path_must_actually_build_the_corpus() {
         let root = package_for_corpus_gate();
         let workspace = Workspace::open(&root).unwrap();
         let metric = plan_repair_operation(
@@ -2301,27 +2442,30 @@ mod tests {
             &ResourceLimits::default(),
             &ExecutionControl::default(),
         )
-        .expect("合法來源的 plan 不得失敗");
-        assert_eq!(metric.before, 2, "兩個指紋候選");
+        .expect("planning a legal source must not fail");
+        assert_eq!(metric.before, 2, "two fingerprint candidates");
         assert_eq!(
             metric.after, 1,
-            "`WW8Num1` 的唯一引用在 extra part 裡——生產路徑若沒真的建語料，\
-             它會被算成零引用而遭刪（after 變 0）。這一條釘住的是 \
-             `needs_reference_corpus()` 那一行 gate 有沒有在生產路徑上生效"
+            "`WW8Num1`'s only reference lives in an extra part -- if the production path does not \
+             actually build the corpus, it gets counted as unreferenced and deleted (after becomes \
+             0). This pins down whether the `needs_reference_corpus()` gate actually takes effect \
+             on the production path"
         );
     }
 
-    /// **裁決 `G-4.3`：`X2` —— commit 側的同一道 gate。**
+    /// The same gate, on the commit side.
     ///
-    /// `adr0076_a2_生產路徑必須真的建語料` 的 doc 自己點名**兩個**入口
-    /// （`plan_repair_operation` 與 `update_repair_operation_validated`），
-    /// 而它只測了一個。第九輪覆核者 a 實測：把 commit 側那一行 gate 斷開，
-    /// 全部測試零轉紅——**孿生站點只有一半被守著，不對稱無可辯護**。
+    /// [`production_path_must_actually_build_the_corpus`] only exercises
+    /// one of the two production entry points (`plan_repair_operation`
+    /// and `update_repair_operation_validated`). Disabling the
+    /// equivalent gate on the commit side left every test green, so
+    /// this test covers it explicitly.
     ///
-    /// `repair` 的前置**不要求 schema 合規**（ADR-0029 §2.2），
-    /// 故此處可用與 plan 側同一份最小 package，不必造合規文件。
+    /// A repair's precondition does **not** require schema compliance,
+    /// so the same minimal package used on the plan side can be reused
+    /// here without constructing a compliant document.
     #[test]
-    fn adr0076_g4_commit側也必須真的建語料() {
+    fn commit_side_must_also_actually_build_the_corpus() {
         let root = package_for_corpus_gate();
         let workspace = Workspace::open(&root).unwrap();
         let report = update_repair_operation_validated(
@@ -2335,29 +2479,32 @@ mod tests {
             &ResourceLimits::default(),
             &ExecutionControl::default(),
         )
-        .expect("合法來源的 commit 不得失敗");
-        assert_eq!(report.metric.before, 2, "兩個指紋候選");
+        .expect("committing a legal source must not fail");
+        assert_eq!(report.metric.before, 2, "two fingerprint candidates");
         assert_eq!(
             report.metric.after, 1,
-            "`WW8Num1` 的唯一引用在 extra part 裡——commit 側若沒真的建語料，\
-             它會被算成零引用而遭刪（after 變 0）。plan 與 commit 對同一份文件\
-             不得給出不同答案"
+            "`WW8Num1`'s only reference lives in an extra part -- if the commit side does not \
+             actually build the corpus, it gets counted as unreferenced and deleted (after \
+             becomes 0). plan and commit must not give different answers for the same document"
         );
     }
 
-    /// **delta 輪覆核者 b 的 `B1` 的紅路徑**：兩個 `ReadFailed` 建構點。
+    /// Both construction points for `UnreadableReason::ReadFailed`.
     ///
-    /// 覆核者以變異證實兩者都零覆蓋——`by_index` 失敗臂改回靜默 `continue`、
-    /// `read_to_end` 失敗臂同樣處理，**各自零轉紅**。而其中一條正是本 ADR
-    /// 表頭明列的三項行為變更之一（`by_index` 由靜默改為具名失敗）：
-    /// 一項自稱承重的行為變更，卻沒有任何機械守著。
+    /// Reverting either failure arm (`by_index`, or `read_to_end`) back
+    /// to a silent `continue` left every test green — neither arm had
+    /// test coverage. One of the two is a documented behavior change
+    /// (turning a silent skip into a named failure for the `by_index`
+    /// arm) that had no test enforcing it.
     ///
-    /// 兩個構造都在 ZIP bytes 上動手，因為 `zip` 的 writer 產不出壞掉的 entry：
-    /// 一個把 local file header 的簽章打壞（`by_index` 讀不到），
-    /// 一個把 STORED entry 的 payload 改掉而不動 CRC（`read_to_end` 在 EOF 對不上）。
+    /// Both cases corrupt the raw ZIP bytes directly, since the `zip`
+    /// writer's own API cannot produce a broken entry: one corrupts the
+    /// local file header signature (`by_index` fails to retrieve it),
+    /// the other alters a STORED entry's payload without updating its
+    /// CRC (`read_to_end` fails on an EOF mismatch).
     #[test]
-    fn adr0076_b1_收集層兩個read_failed建構點() {
-        // ---- (1) `read_to_end` 失敗：STORED payload 與 CRC 不符
+    fn collection_layer_has_two_read_failed_construction_points() {
+        // ---- (1) `read_to_end` failure: STORED payload does not match its CRC
         let payload = b"AAAAAAAAAAAAAAAA";
         let mut bytes = package_bytes_for_collector(
             &[("broken.xml", payload.as_slice())],
@@ -2366,7 +2513,7 @@ mod tests {
         let at = bytes
             .windows(payload.len())
             .position(|w| w == payload.as_slice())
-            .expect("STORED payload 必須以原樣出現在 bytes 裡");
+            .expect("the STORED payload must appear verbatim in the bytes");
         bytes[at] = b'B';
         let parts = collect(
             &write_package(bytes),
@@ -2377,13 +2524,14 @@ mod tests {
         assert_eq!(
             parts.declared_xml,
             vec![("broken.xml".to_owned(), Err(UnreadableReason::ReadFailed))],
-            "宣告為 XML 而解壓／CRC 失敗 ⇒ 具名，不得靜默略過"
+            "declared as XML but decompression/CRC fails, so it must be named -- not silently skipped"
         );
 
-        // ---- (2) `by_index` 失敗：local file header 簽章被打壞
+        // ---- (2) `by_index` failure: the local file header signature is corrupted
         let mut bytes =
             package_bytes_for_collector(&[("ghost.xml", b"<r/>".as_slice())], CompressionMethod::Stored);
-        // 找到 `ghost.xml` 的 local header（簽章後第 26 bytes 起是檔名長度與檔名）。
+        // Find `ghost.xml`'s local header (the name length and name
+        // start 26 bytes after the signature).
         let at = bytes
             .windows(4)
             .position(|w| w == b"PK\x03\x04")
@@ -2399,10 +2547,10 @@ mod tests {
                         + bytes[cursor + 1..]
                             .windows(4)
                             .position(|w| w == b"PK\x03\x04")
-                            .expect("必須找得到下一個 local header");
+                            .expect("the next local header must be found");
                 }
             })
-            .expect("必須找得到 local header");
+            .expect("the local header must be found");
         bytes[at + 3] = 0x05; // `PK\x03\x04` -> `PK\x03\x05`
         let parts = collect(
             &write_package(bytes),
@@ -2413,15 +2561,20 @@ mod tests {
         assert_eq!(
             parts.declared_xml,
             vec![("ghost.xml".to_owned(), Err(UnreadableReason::ReadFailed))],
-            "宣告為 XML 而 `by_index` 取不到 ⇒ 具名，不得靜默略過"
+            "declared as XML but `by_index` cannot retrieve it, so it must be named -- not silently skipped"
         );
 
-        // ---- (3) **反向控制**：同一個壞掉的 entry，**未**宣告為 XML 時必須靜默略過。
+        // ---- (3) **Control case**: the same broken entry must be
+        // silently skipped when it is **not** declared as XML.
         //
-        // 變異普查的存活者 `C10`：把這兩條臂改成「不看 `is_declared_xml`，一律具名」，
-        // 40 項裡它是唯一一個真正的測試缺口——`D-3`／`D-4` 的分界在這兩條臂上
-        // **只有宣告側被測過**。一律具名會使一份合法文件（帶一個壞掉的非 XML entry）
-        // 整份被拒，方向雖是 fail-closed，但與 `D-4`「不承載宣稱、讀不通即略過」相反。
+        // A mutation that makes both arms always name the failure
+        // (ignoring `is_declared_xml`) survived every other test — only
+        // the declared-XML side of this branch had coverage. Always
+        // naming the failure would reject an otherwise legal document
+        // (one with a single broken non-XML entry) outright; that is
+        // fail-closed in direction, but contradicts the contract for
+        // undeclared entries, which is "carries no guarantee, skip on
+        // failure".
         let mut bytes =
             package_bytes_for_collector(&[("ghost.xml", b"<r/>".as_slice())], CompressionMethod::Stored);
         let at = bytes
@@ -2439,35 +2592,40 @@ mod tests {
                         + bytes[cursor + 1..]
                             .windows(4)
                             .position(|w| w == b"PK\x03\x04")
-                            .expect("必須找得到下一個 local header");
+                            .expect("the next local header must be found");
                 }
             })
-            .expect("必須找得到 local header");
+            .expect("the local header must be found");
         bytes[at + 3] = 0x05;
         let parts = collect(
             &write_package(bytes),
             &[("ghost.xml", "application/octet-stream")],
             &ResourceLimits::default(),
         )
-        .expect("未宣告為 XML 者取不到 ⇒ 不得使整份失敗");
+        .expect("an entry not declared as XML that cannot be retrieved must not fail the whole operation");
         assert!(
             parts.declared_xml.is_empty(),
-            "未宣告為 XML ⇒ 不得進宣告域（`D-4` 不承載宣稱）"
+            "not declared as XML, so it must not be in the declared-XML set (the undeclared arm carries no guarantee)"
         );
-        // `mimetype` 與 manifest 依 `D-4` 的「一律嘗試」本來就會進無宣稱臂；
-        // 壞掉的 `ghost.xml` 取不到 bytes，故**不在**其中。
-        assert_eq!(parts.undeclared.len(), 2, "只有 mimetype 與 manifest");
+        // `mimetype` and the manifest already go into the undeclared
+        // arm under the always-attempt contract; the broken
+        // `ghost.xml` cannot have its bytes retrieved, so it is **not**
+        // among them.
+        assert_eq!(parts.undeclared.len(), 2, "only mimetype and the manifest");
         assert!(
             !parts.undeclared.iter().any(|b| b == b"<r/>"),
-            "取不到 bytes 的 entry 不得出現在無宣稱臂"
+            "an entry whose bytes cannot be retrieved must not appear in the undeclared arm"
         );
 
-        // ---- (4) **裁決 `G-4.3` 的 `C10c`**：`read_to_end` 那一臂的**同一個圍欄**。
+        // ---- (4) The same guard, on the `read_to_end` arm.
         //
-        // 第九輪覆核者 a 指出：(3) 只走了 `by_index` 那一臂，而
-        // `read_to_end` 臂的 `is_declared_xml` 圍欄零測試——同函式、同變異、相鄰十行。
-        // 構造：STORED payload 與 CRC 不符（`read_to_end` 在 EOF 對不上），
-        // 且**未**宣告為 XML ⇒ 必須靜默略過，不得使整份被拒。
+        // Case (3) above only exercises the `by_index` arm; the
+        // `is_declared_xml` guard on the `read_to_end` arm — the same
+        // function, the same kind of mutation, ten lines away — had no
+        // coverage of its own. Constructed here: a STORED payload that
+        // does not match its CRC (`read_to_end` fails on an EOF
+        // mismatch), and **not** declared as XML, so it must be
+        // silently skipped rather than rejecting the whole document.
         let payload = b"AAAAAAAAAAAAAAAA";
         let mut bytes = package_bytes_for_collector(
             &[("broken2.xml", payload.as_slice())],
@@ -2476,27 +2634,32 @@ mod tests {
         let at = bytes
             .windows(payload.len())
             .position(|w| w == payload.as_slice())
-            .expect("STORED payload 必須以原樣出現在 bytes 裡");
+            .expect("the STORED payload must appear verbatim in the bytes");
         bytes[at] = b'B';
         let parts = collect(
             &write_package(bytes),
             &[("broken2.xml", "application/octet-stream")],
             &ResourceLimits::default(),
         )
-        .expect("未宣告為 XML 者解壓失敗 ⇒ 不得使整份失敗");
+        .expect("an entry not declared as XML that fails to decompress must not fail the whole operation");
         assert!(
             parts.declared_xml.is_empty(),
-            "未宣告為 XML ⇒ 不得進宣告域（`D-4` 不承載宣稱）"
+            "not declared as XML, so it must not be in the declared-XML set (the undeclared arm carries no guarantee)"
         );
     }
 
-    /// **delta 輪覆核者 b 的 `B2` 的紅路徑**：單 entry 上限的**比較嚴格性**。
+    /// The **strictness of the comparison** used for the per-entry
+    /// size limit.
     ///
-    /// 覆核者以 `>` → `>=` 的變異證實零轉紅：既有測試釘的是邊界**值**
-    /// （`actual`／`allowed` 填對），不是比較本身，故恰好等於上限的 entry
-    /// 會被誤判為超限而整份被拒。方向是 fail-closed（誤拒非誤刪），但仍是缺陷。
+    /// A mutation changing `>` to `>=` left every test green: existing
+    /// tests pinned down the boundary **values** (that `actual` /
+    /// `allowed` are filled in correctly) but not the comparison
+    /// itself, so an entry exactly at the limit would be misjudged as
+    /// over the limit and the whole document rejected. The direction is
+    /// fail-closed (a false rejection, not a false deletion), but it is
+    /// still a defect.
     #[test]
-    fn adr0076_b2_恰好等於單entry上限者不得被拒() {
+    fn entry_exactly_at_the_per_entry_limit_must_not_be_rejected() {
         let payload = vec![b'x'; 32];
         let limits = ResourceLimits {
             max_entry_uncompressed_bytes: 32,
@@ -2507,9 +2670,9 @@ mod tests {
         assert_eq!(parts.declared_xml.len(), 1);
         assert!(
             parts.declared_xml[0].1.is_ok(),
-            "**恰好等於**上限不是超限——判準是 `>` 不是 `>=`"
+            "**exactly at** the limit is not over the limit -- the comparison is `>`, not `>="
         );
-        // 反向控制：多一個 byte 就必須拒。
+        // Control case: one byte more must be rejected.
         let path = package_for_collector(&[("edge.xml", &vec![b'x'; 33])]);
         let parts = collect(&path, &[("edge.xml", "text/xml")], &limits).unwrap();
         assert_eq!(
@@ -2521,12 +2684,13 @@ mod tests {
         );
     }
 
-    /// **delta 輪覆核者 b 的 `B6` 的紅路徑**：收集迴圈頂端的 `control.check()?`。
+    /// The `control.check()?` at the top of the collection loop.
     ///
-    /// 覆核者以「移除它」的變異證實零轉紅——取消／逾時在收集層的唯一即時檢查點
-    /// 沒有任何紅路徑。
+    /// Removing it left every test green — the collection layer's only
+    /// point that checks for cancellation or timeout had no test
+    /// coverage at all.
     #[test]
-    fn adr0076_b6_收集迴圈必須檢查取消() {
+    fn collection_loop_must_check_cancellation() {
         let path = package_for_collector(&[("extra.xml", br#"<?xml version="1.0"?><r/>"#)]);
         let manifest: Vec<(String, String)> =
             vec![("extra.xml".to_owned(), "text/xml".to_owned())];
@@ -2536,15 +2700,18 @@ mod tests {
             .store(true, std::sync::atomic::Ordering::Release);
         let file = File::open(&path).unwrap();
         let error = collect_extra_xml_parts(&file, &manifest, &ResourceLimits::default(), &control)
-            .expect_err("已取消時收集層必須立刻停下");
+            .expect_err("the collection layer must stop immediately once cancelled");
         assert_eq!(error.diagnostic().code.as_str(), "CANCELLED");
     }
 
-    /// **`A2` 的紅路徑**：`ResourceLimit` 變體的**建構**——
-    /// `(b3)` 的紅路徑是直餵 `ResourceLimit { actual: 9, allowed: 8 }`，
-    /// 跳過了產生它的那一行。本測試釘住那一行填的是哪兩個數。
+    /// The **construction** of the `ResourceLimit` variant.
+    ///
+    /// It is possible to exercise the reporting logic by directly
+    /// constructing `ResourceLimit { actual: 9, allowed: 8 }`, which
+    /// bypasses the line that actually produces it. This test pins
+    /// down what values that line fills in.
     #[test]
-    fn adr0076_a2_超出單entry上限時帶出正確邊界值() {
+    fn exceeding_the_per_entry_limit_carries_correct_boundary_values() {
         let payload = vec![b'x'; 64];
         let path = package_for_collector(&[("big.xml", &payload)]);
         let limits = ResourceLimits {
@@ -2559,7 +2726,7 @@ mod tests {
                 actual: 64,
                 allowed: 32
             }),
-            "邊界值必須是**這個 entry 的實際大小**與**當下的上限**"
+            "the boundary values must be **this entry's actual size** and **the current limit**"
         );
     }
 
@@ -2664,7 +2831,7 @@ mod tests {
     }
 
     #[test]
-    fn package_update_固定七份fixture全數只改content_xml() {
+    fn fixed_seven_fixtures_all_change_only_content_xml() {
         for name in [
             "P2-ODT",
             "P2-ODS",
@@ -2697,7 +2864,7 @@ mod tests {
     }
 
     #[test]
-    fn package_update_plan只讀且完整驗證目標與precondition() {
+    fn plan_is_read_only_and_fully_validates_target_and_precondition() {
         let (root, case, source_bytes) = setup("P2-ODT");
         let workspace = Workspace::open(&root).unwrap();
         let plan = plan_content_xml_update(
@@ -2724,7 +2891,7 @@ mod tests {
     }
 
     #[test]
-    fn package_update_commit在發布前完成schema與postcondition驗證() {
+    fn commit_completes_schema_and_postcondition_validation_before_publishing() {
         let (root, case, source_bytes) = setup("P2-ODT");
         let workspace = Workspace::open(&root).unwrap();
         let report = update_content_xml_validated(
@@ -2751,7 +2918,7 @@ mod tests {
     }
 
     #[test]
-    fn package_update_舊版全raw_copy策略會被獨立inspector拒絕() {
+    fn old_all_raw_copy_strategy_is_rejected_by_an_independent_inspector() {
         let (root, case, _) = setup("P2-ODT");
         let source = root.join(&case.source);
         let output = root.join("output/legacy-control.odt");
@@ -2770,7 +2937,7 @@ mod tests {
     }
 
     #[test]
-    fn package_update_ascii_entry只允許utf8與descriptor窄分類() {
+    fn ascii_entry_only_allows_narrow_utf8_and_descriptor_classification() {
         let correction_root = fixture_root().parent().unwrap().join("phase2-corrections");
         let (root, case, source_bytes) = setup_from(&correction_root, "P2-ODP-v2");
         let workspace = Workspace::open(&root).unwrap();
@@ -2811,7 +2978,7 @@ mod tests {
     }
 
     #[test]
-    fn package_update_descriptor窄分類拒絕反向缺證據與其他flag() {
+    fn descriptor_narrow_classification_rejects_reverse_missing_evidence_and_other_flags() {
         let classify = |before_flags,
                         after_flags,
                         before_bytes,
@@ -2849,14 +3016,13 @@ mod tests {
         );
     }
 
-    /// ADR-0089 §3 判準 2：§2.1 的適用前提與第 1、2、3 款各有一個**單缺陷**紅構造
-    /// （第 3 款拆 before／after 兩側），另加一個綠對照。六組引數逐字沿用
-    /// `probes/2026-08-30d-adr-0080-acceptance-instruments/instruments.rs` 之
-    /// `instrument_iv_red_constructions()`（含其修正後的條件 1 紅案 `after=0x0000`）；
-    /// 但受檢者是**落地的** `classify_header_normalizations()`，不是量具內的轉寫複本
-    /// （ADR-0089 `Y20`(ii) 所登錄的落差，本測試把判準 2 這一段補到落地函式上）。
+    /// Five single-defect red constructions covering the applicability
+    /// precondition and clauses 1, 2, and 3 (clause 3 split into its
+    /// before/after sides), plus one green control case. These exercise
+    /// the **deployed** `classify_header_normalizations()` function
+    /// directly, not a transcribed copy used elsewhere.
     #[test]
-    fn adr0089_deflate_level_hint五紅一綠於落地分類器() {
+    fn deflate_level_hint_five_red_cases_and_one_green_on_the_deployed_classifier() {
         let emitted = |before: u16, after: u16, before_method: u16, after_method: u16| {
             matches!(
                 classify_header_normalizations(
@@ -2875,7 +3041,7 @@ mod tests {
         };
         // red: premise (delta & L == 0)
         assert!(!emitted(0x0000, 0x0000, 8, 8));
-        // red: condition 1 (a foreign bit in delta) —— 差集 0x0003 帶 bit 0
+        // red: condition 1 (a foreign bit in delta) -- the XOR delta 0x0003 carries bit 0
         assert!(!emitted(0x0003, 0x0000, 8, 8));
         // red: condition 2 (a level bit is gained)
         assert!(!emitted(0x0000, 0x0002, 8, 8));
@@ -2885,7 +3051,7 @@ mod tests {
         assert!(!emitted(0x0002, 0x0000, 8, 0));
         // green control: all four hold
         assert!(emitted(0x0002, 0x0000, 8, 8));
-        // 綠對照不觸動 ADR-0008／0009 的兩欄
+        // The green control case does not trigger the other two normalization fields.
         assert_eq!(
             classify_header_normalizations("styles.xml", 0x0002, 0, 0, false, 0, false, 8, 8),
             Some(HeaderNormalizations {
@@ -2894,9 +3060,13 @@ mod tests {
                 deflate_level_hint: true,
             })
         );
-        // §2.1 第 2 款：只准由有變無——after 帶 delta 未觸及的另一個 level bit 亦拒
+        // Only a transition from present to absent is allowed -- an
+        // `after` value that still carries a level bit untouched by
+        // the delta is also rejected.
         assert!(classify_header_normalizations("styles.xml", 0x0006, 0x0004, 0, false, 0, false, 8, 8).is_none());
-        // 前提為假的路徑逐位元不變（§2.2 收窄後的主張）：純 ADR-0008 差集仍照舊分類
+        // When the precondition is false, other bits are classified
+        // exactly as before: a pure UTF-8-flag delta is still
+        // classified the same way.
         assert_eq!(
             classify_header_normalizations("styles.xml", 0x0800, 0, 0, false, 0, false, 0, 0),
             Some(HeaderNormalizations {
@@ -2907,11 +3077,12 @@ mod tests {
         );
     }
 
-    /// 對 ZIP bytes 就地設起 general purpose flag bits 1–2：local file header
-    /// （flag 於 +6、method 於 +8、名稱長度於 +26、名稱於 +30）與 central directory
-    /// header（flag 於 +8、method 於 +10、名稱長度於 +28、名稱於 +46）兩處，只動
-    /// `select(name, method)` 為真的 entry；成員 payload 一個 byte 不動。
-    /// 同 `probes/2026-08-30b-fa-level-bits-corpus-reach/fa_reach.py` 之 `flip(..., "set")`。
+    /// Sets general-purpose flag bits 1-2 in place on raw ZIP bytes: at
+    /// both the local file header (flag at +6, method at +8, name
+    /// length at +26, name at +30) and the central directory header
+    /// (flag at +8, method at +10, name length at +28, name at +46),
+    /// touching only entries for which `select(name, method)` is true;
+    /// the member payload is left untouched, byte for byte.
     fn set_level_bits(bytes: &[u8], select: impl Fn(&str, u16) -> bool) -> (Vec<u8>, usize) {
         let mut out = bytes.to_vec();
         let mut touched = 0;
@@ -2946,18 +3117,21 @@ mod tests {
         (out, touched)
     }
 
-    /// ADR-0089 §2.1 的端到端：一份**除了 Deflate 成員的 flag bits 1–2 之外**與 `P2-ODT`
-    /// 逐 byte 相同的來源，`update_content_xml` 落地後必須成功，且
-    /// `DEFLATE_LEVEL_HINT_NORMALIZATION` 確實進入 `classified_differences`——
-    /// 這是工單 `T-0089-4`／`T-0089-5` 具名的洞（分類器欄位正確而 `compare_update()`
-    /// 不發射、或只有單一 `apply` fixture 被觀察）在單元層的機器訊號。
-    /// 同一位元設在 **stored**（method 0）成員上，仍回 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF`
-    /// （§2.1 第 3 款、§2.4 第 5 項：不擴大至 method 8 以外）。
+    /// End-to-end: a source that is byte-for-byte identical to
+    /// `P2-ODT` **except for flag bits 1-2 on its Deflate members**
+    /// must succeed through `update_content_xml`, with
+    /// `DEFLATE_LEVEL_HINT_NORMALIZATION` actually appearing in
+    /// `classified_differences` — closing a gap where the classifier
+    /// field could be correct while `compare_update()` fails to emit
+    /// it, or only a single fixture ever exercises this path.
+    /// The same bit set on a **stored** (method 0) member must still
+    /// yield `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` (this
+    /// classification is not extended beyond method 8).
     #[test]
-    fn adr0089_deflate_level_hint端到端發射且stored成員仍拒() {
+    fn deflate_level_hint_end_to_end_emission_with_stored_member_still_rejected() {
         let (root, case, source_bytes) = setup("P2-ODT");
         let (patched, touched) = set_level_bits(&source_bytes, |_, method| method == 8);
-        assert!(touched >= 2, "P2-ODT 至少有一個 Deflate 成員，local＋central 各一處");
+        assert!(touched >= 2, "P2-ODT has at least one Deflate member, one at the local header and one at the central directory");
         assert_ne!(patched, source_bytes);
         fs::write(root.join(&case.source), &patched).unwrap();
         let workspace = Workspace::open(&root).unwrap();
@@ -2985,11 +3159,12 @@ mod tests {
         drop(workspace);
         fs::remove_dir_all(root).unwrap();
 
-        // 紅案：同一位元設在 stored 成員（縮圖）上，分類器不得放行。
+        // Red case: the same bit set on a stored member (the
+        // thumbnail) must not be permitted by the classifier.
         let (root, case, source_bytes) = setup("P2-ODT");
         let (patched, touched) =
             set_level_bits(&source_bytes, |name, method| method == 0 && name == "Thumbnails/thumbnail.png");
-        assert_eq!(touched, 2, "縮圖成員 local＋central 各一處");
+        assert_eq!(touched, 2, "the thumbnail member, one at local and one at central");
         fs::write(root.join(&case.source), &patched).unwrap();
         let workspace = Workspace::open(&root).unwrap();
         let error = update_content_xml(
@@ -3009,15 +3184,20 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    /// 工單 `T-0089-7`：ADR-0089 判準 5 只以 `create_paragraph_style` 經
-    /// `update_style_operation_validated` 見證過 level bits 設起的來源；
-    /// `replace_text_block`／`set_cell_range_values`／`replace_text_frame_text` 走的是
-    /// `update_representative_operations_validated` → `update_representative_operations_inner`
-    /// 這條路，從未在 level bits 設起的來源上被觀察。下列三個測試各取該 operation
-    /// 既有通過測試的 literal，對 phase 5 三族 MIN fixture 的**每個 Deflate 成員**設起
-    /// flag bits 1–2，要求 commit 成功、驗證通過，且 `DEFLATE_LEVEL_HINT_NORMALIZATION`
-    /// 出現在 `classified_differences`。紅案：把 `classify_header_normalizations` 的遮罩
-    /// 退回 `!(0x0800 | 0x0008)`，三者皆以 `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF` 失敗。
+    /// The `replace_text_block` / `set_cell_range_values` /
+    /// `replace_text_frame_text` operations go through
+    /// `update_representative_operations_validated` ->
+    /// `update_representative_operations_inner`, a path that had never
+    /// been exercised against a source with level bits set; only
+    /// `create_paragraph_style` via `update_style_operation_validated`
+    /// had been. The three tests below each take that operation's
+    /// existing passing-test literal, set flag bits 1-2 on **every
+    /// Deflate member** of the phase 5 family's minimal fixtures, and
+    /// require commit to succeed, validation to pass, and
+    /// `DEFLATE_LEVEL_HINT_NORMALIZATION` to appear in
+    /// `classified_differences`. Red case: reverting the mask in
+    /// `classify_header_normalizations` to `!(0x0800 | 0x0008)` makes
+    /// all three fail with `PRESERVE_CONTAINER_UNCLASSIFIED_DIFF`.
     fn representative_commit_with_level_bits(
         fixture: &str,
         source_name: &str,
@@ -3025,7 +3205,7 @@ mod tests {
     ) {
         let (root, source_bytes) = setup_phase5_family(fixture, source_name);
         let (patched, touched) = set_level_bits(&source_bytes, |_, method| method == 8);
-        assert!(touched >= 2, "{fixture} 至少有一個 Deflate 成員，local＋central 各一處");
+        assert!(touched >= 2, "{fixture} has at least one Deflate member, one at the local header and one at the central directory");
         assert_ne!(patched, source_bytes);
         fs::write(root.join(source_name), &patched).unwrap();
         let output_name = format!("output/result.{}", source_name.rsplit_once('.').unwrap().1);
@@ -3070,7 +3250,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0089_level_bits經representative路徑_replace_text_block_odt() {
+    fn level_bits_via_representative_path_replace_text_block_odt() {
         representative_commit_with_level_bits(
             "P5-ODT-MIN.odt",
             "input.odt",
@@ -3079,7 +3259,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0089_level_bits經representative路徑_set_cell_range_values_ods() {
+    fn level_bits_via_representative_path_set_cell_range_values_ods() {
         representative_commit_with_level_bits(
             "P5-ODS-MIN.ods",
             "input.ods",
@@ -3107,7 +3287,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0089_level_bits經representative路徑_replace_text_frame_text_odp() {
+    fn level_bits_via_representative_path_replace_text_frame_text_odp() {
         representative_commit_with_level_bits(
             "P5-ODP-MIN.odp",
             "input.odp",
@@ -3125,16 +3305,22 @@ mod tests {
         );
     }
 
-    /// ADR-0089 §3 判準 1 (a)、1 (b)、3 (a) 的**同一域、同一述詞、同一期望數**，
-    /// 但受檢者是**落地的** `classify_header_normalizations()`——量具
-    /// `probes/2026-08-30d-adr-0080-acceptance-instruments/instruments.rs` 跑的是轉寫複本
-    /// （ADR-0089 `Y20`(ii)）。域常數、名稱、descriptor 組態與期望數逐字沿用該量具；
-    /// pin 側分類器（`classify_pin`）自該量具逐字轉錄，只作判準 3 (a) 的比較基準。
-    /// 34,359,738,368 個普查點，release 約一分多鐘，故 `#[ignore]`，落地批以
-    /// `cargo test -p odf-core --release --lib adr0089_量具 -- --ignored --nocapture` 執行並封存輸出。
+    /// The same domain, predicate, and expected counts used to validate
+    /// the acceptance criteria for the header-normalization rules, but
+    /// exercised directly against the **deployed**
+    /// `classify_header_normalizations()` rather than a transcribed
+    /// copy. The domain constants, names, descriptor configurations,
+    /// and expected counts are taken verbatim from that original
+    /// measurement; the `pin` classifier (`classify_pin`) is
+    /// transcribed verbatim from it too, and serves only as a fixed
+    /// comparison baseline for one sub-case.
+    /// 34,359,738,368 census points, taking roughly a minute in release
+    /// mode, hence `#[ignore]` — run it explicitly and archive the
+    /// output when landing changes:
+    /// `cargo test -p odf-core --release --lib instruments_one_two_three_domains_rerun_on_the_deployed_classifier -- --ignored --nocapture`
     #[test]
     #[ignore]
-    fn adr0089_量具一二三之域對落地分類器重跑() {
+    fn instruments_one_two_three_domains_rerun_on_the_deployed_classifier() {
         const ASCII_NAME: &str = "styles.xml";
         const NON_ASCII_NAME: &str = "非ASCII.xml";
         const DESC4: [(u64, bool, u64, bool); 4] = [
@@ -3151,7 +3337,8 @@ mod tests {
             (13, true, 0, false),
             (16, false, 0, false),
         ];
-        /// pin 側（commit `9d7cef6` 之 `package_update.rs:38-73`）的轉錄，逐字自量具。
+        /// The pin-side classifier, transcribed verbatim from the
+        /// original measurement.
         fn classify_pin(
             name: &str,
             before_flags: u16,
@@ -3224,7 +3411,9 @@ mod tests {
             true
         }
 
-        // (i) 判準 1 (a)：charitable 普查，methods 固定 (8,8)。
+        // (i) Exhaustive census with methods fixed at (8, 8): does
+        // emission match both the literal predicate and the more
+        // charitable one?
         let names = [ASCII_NAME, NON_ASCII_NAME];
         let (mut points, mut lit_mismatch, mut cha_mismatch) = (0u64, 0u64, 0u64);
         for delta in 0u32..=0xFFFF {
@@ -3255,7 +3444,9 @@ mod tests {
         assert_eq!(lit_mismatch, 835_584);
         assert_eq!(cha_mismatch, 0);
 
-        // (ii-a) 判準 3 (a)：前提假路徑，落地分類器 vs pin，逐點相同且 hint 從未設起。
+        // (ii-a) The precondition-false path: the deployed classifier
+        // vs the pin classifier must agree at every point, and the
+        // level hint must never fire.
         let names3 = [ASCII_NAME, NON_ASCII_NAME, "mimetype"];
         let methods = [0u16, 8, 1, 9, 0xFFFF];
         let (mut points, mut diffs, mut hint_ever) = (0u64, 0u64, false);
@@ -3297,7 +3488,8 @@ mod tests {
         assert_eq!(diffs, 0);
         assert!(!hint_ever);
 
-        // (iii) 判準 1 (b)：method 軸型別遍歷，函數等值讀法。
+        // (iii) The method axis: an exhaustive sweep checking that the
+        // function's behavior depends only on whether method equals 8.
         let deltas: [u16; 10] = [
             0x0000, 0x0002, 0x0004, 0x0006, 0x0008, 0x000A, 0x0800, 0x0802, 0x080E, 0x0001,
         ];
@@ -3339,7 +3531,7 @@ mod tests {
     }
 
     #[test]
-    fn package_update_既有output與fault全部fail_closed() {
+    fn existing_output_and_all_faults_fail_closed() {
         let (root, case, source_bytes) = setup("P2-ODT");
         fs::write(root.join(&case.output), b"existing").unwrap();
         let workspace = Workspace::open(&root).unwrap();
@@ -3361,7 +3553,7 @@ mod tests {
     }
 
     #[test]
-    fn package_update_fault_matrix清除staging且不改來源() {
+    fn fault_matrix_cleans_up_staging_and_leaves_source_unchanged() {
         let cases = [
             (Fault::StagingCreate, "STAGING_CREATE_FAILED"),
             (Fault::Write, "WRITE_FAILED"),
@@ -3399,7 +3591,7 @@ mod tests {
     }
 
     #[test]
-    fn package_update_獨立process_publish_race不覆寫競爭者() {
+    fn independent_process_publish_race_does_not_overwrite_competitor() {
         let (root, case, source_bytes) = setup("P2-ODT");
         let workspace = Workspace::open(&root).unwrap();
         let error = update_content_xml_inner(
@@ -3422,7 +3614,7 @@ mod tests {
     }
 
     #[test]
-    fn representative_plan只讀且回報目標與postcondition() {
+    fn representative_plan_is_read_only_and_reports_target_and_postcondition() {
         let (root, source_bytes) = setup_phase5_odt();
         let workspace = Workspace::open(&root).unwrap();
         let operation = text_operation("section-summary", "原始執行摘要", "核准後摘要");
@@ -3453,7 +3645,7 @@ mod tests {
     }
 
     #[test]
-    fn representative_commit在驗證後只發布一個完整artifact() {
+    fn representative_commit_publishes_exactly_one_complete_artifact_after_validation() {
         let (root, source_bytes) = setup_phase5_odt();
         let workspace = Workspace::open(&root).unwrap();
         let operation = text_operation("section-summary", "原始執行摘要", "核准後摘要");
@@ -3486,7 +3678,7 @@ mod tests {
     }
 
     #[test]
-    fn representative_batch任一stale時整批零發布() {
+    fn representative_batch_publishes_nothing_if_any_entry_is_stale() {
         let (root, source_bytes) = setup_phase5_odt();
         let workspace = Workspace::open(&root).unwrap();
         let operations = [
@@ -3518,7 +3710,7 @@ mod tests {
     }
 
     #[test]
-    fn representative_fault_matrix清除staging且不改來源() {
+    fn representative_fault_matrix_cleans_up_staging_and_leaves_source_unchanged() {
         let cases = [
             (Fault::StagingCreate, "STAGING_CREATE_FAILED"),
             (Fault::Write, "WRITE_FAILED"),
@@ -3561,7 +3753,7 @@ mod tests {
     }
 
     #[test]
-    fn representative_phase5三族共同fault皆零發布() {
+    fn representative_shared_faults_across_three_families_all_publish_nothing() {
         let families = [
             (
                 "ODT",
@@ -3663,7 +3855,7 @@ mod tests {
     }
 
     #[test]
-    fn representative_publish_race不覆寫競爭者() {
+    fn representative_publish_race_does_not_overwrite_competitor() {
         let (root, source_bytes) = setup_phase5_odt();
         let workspace = Workspace::open(&root).unwrap();
         let operation = text_operation("section-summary", "原始執行摘要", "核准後摘要");
@@ -3698,38 +3890,45 @@ mod tests {
 mod verdict_d2_tests {
     use super::is_xml_media_type;
 
-    /// **裁決 `D-10`**：規則 `R` 是三行，**逐行測試**（等值二、後綴一、正規化二）。
+    /// The classification rule is three lines, **tested line by
+    /// line**: two exact-match cases, one suffix case, and two
+    /// normalization cases.
     ///
-    /// 這是覆核者要枚舉的有限對象之一。它取代了 ADR-0076 初版的附錄 F 簽章表
-    /// ——那張表宣稱十一列、實為十六情形，且有 row-order 敏感性與前綴碰撞面。
-    /// **`D-1` 廢表**：分類不再由 bytes 回答。
+    /// This finite rule replaces an older byte-signature table that
+    /// claimed eleven rows but actually covered sixteen cases, with
+    /// row-order sensitivity and prefix-collision hazards.
+    /// Classification is no longer answered by an entry's bytes.
     #[test]
-    fn d2_規則r逐行() {
-        // 等值兩行
+    fn xml_media_type_rule_tested_line_by_line() {
+        // The two exact-match lines
         assert!(is_xml_media_type("text/xml"));
         assert!(is_xml_media_type("application/xml"));
-        // 後綴一行（RFC 6839 §4.1 結構化語法後綴）
+        // The suffix line (RFC 6839 §4.1 structured syntax suffix)
         assert!(is_xml_media_type("application/rdf+xml"));
         assert!(is_xml_media_type("image/svg+xml"));
-        // 正規化：參數與大小寫。**只會放寬**，即只推向 fail-closed 側。
+        // Normalization: parameters and case. This can only **widen**
+        // what counts as XML, pushing toward the fail-closed side.
         assert!(is_xml_media_type("TEXT/XML"));
         assert!(is_xml_media_type("text/xml; charset=utf-8"));
-        assert!(is_xml_media_type("  text/xml  "), "ASCII 空白要去");
-        // **送審 `A1` 的紅路徑**：`D-2` 說 ASCII 空白；`str::trim()` 會多吃 Unicode 空白。
-        assert!(!is_xml_media_type("\u{00A0}text/xml"), "U+00A0 不是 ASCII 空白");
-        assert!(!is_xml_media_type("text/xml\u{3000}"), "U+3000 不是 ASCII 空白");
-        // 非 XML
+        assert!(is_xml_media_type("  text/xml  "), "ASCII whitespace must be trimmed");
+        // The rule specifies ASCII whitespace; `str::trim()` would
+        // also strip Unicode whitespace, which is not the same thing.
+        assert!(!is_xml_media_type("\u{00A0}text/xml"), "U+00A0 is not ASCII whitespace");
+        assert!(!is_xml_media_type("text/xml\u{3000}"), "U+3000 is not ASCII whitespace");
+        // Not XML
         for m in ["image/png", "application/binary", "", "application/octet-stream",
                   "text/xmlish", "xml", "application/vnd.sun.star.oleobject"] {
-            assert!(!is_xml_media_type(m), "{m} 不是 XML media type");
+            assert!(!is_xml_media_type(m), "{m} is not an XML media type");
         }
     }
 
-    /// `+xml` 的判定必須是**後綴**，不是包含——`re.match` 式的錯誤在入帳方
-    /// 自己的量測腳本上發生過一次（`application/rdf+xml` 被誤算成非 XML）。
+    /// The `+xml` check must be a **suffix** match, not a substring
+    /// containment check — a `re.match`-style bug like this has
+    /// previously caused `application/rdf+xml` to be miscounted as
+    /// non-XML.
     #[test]
-    fn d2_後綴不是包含() {
-        assert!(!is_xml_media_type("application/xml+zip"), "`+xml` 在中間不算");
+    fn suffix_match_is_not_substring_containment() {
+        assert!(!is_xml_media_type("application/xml+zip"), "`+xml` in the middle does not count");
         assert!(is_xml_media_type("application/atom+xml"));
     }
 }

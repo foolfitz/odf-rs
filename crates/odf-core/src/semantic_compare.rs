@@ -701,7 +701,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_preservation_只有預期target_delta通過() {
+    fn only_expected_target_delta_passes() {
         let mutation =
             replace_bookmark_text(ALIEN.as_bytes(), &case(), &ExecutionControl::default()).unwrap();
         let report = compare_xml_semantics(
@@ -726,7 +726,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_preservation_named_frame只允許目標文字delta() {
+    fn named_frame_only_allows_target_text_delta() {
         let before = format!(
             r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="{DRAW_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}"><office:body><office:presentation><draw:frame draw:name="P0SecondFrame"><draw:text-box><text:p>第二張投影片</text:p></draw:text-box></draw:frame></office:presentation></office:body></office:document-content>"#
         );
@@ -756,7 +756,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_preservation_prefix改名但qname綁定相同可分類() {
+    fn prefix_renamed_but_same_qname_binding_is_classifiable() {
         let before = r#"<r xmlns:a="urn:x"><a:n a:v="a:item">a:text</a:n></r>"#;
         let after = r#"<r xmlns:b="urn:x"><b:n b:v="b:item">b:text</b:n></r>"#;
         let report = compare_xml_semantics(
@@ -775,7 +775,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_preservation_qname字串相同但綁定改變必須拒絕() {
+    fn qname_string_same_but_binding_changed_must_be_rejected() {
         let before = r#"<r xmlns:a="urn:x"><n v="a:item"/></r>"#;
         let after = r#"<r xmlns:a="urn:y"><n v="a:item"/></r>"#;
         assert_eq!(
@@ -792,7 +792,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_preservation_loss_mutations全部被抓到() {
+    fn all_loss_mutations_are_caught() {
         let mutations = [
             ALIEN.replace("<a:foreign a:qname=\"a:item\">", ""),
             ALIEN.replace("</a:foreign>", ""),
@@ -814,7 +814,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_preservation_固定phase2_fixtures全數只有預期差異() {
+    fn fixed_phase2_fixtures_all_have_only_expected_differences() {
         let fixture_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join("fixtures/phase2");
@@ -846,7 +846,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_preservation_固定phase2_fixtures未修改serialize語意等價() {
+    fn fixed_phase2_fixtures_unmodified_serialize_is_semantically_equivalent() {
         let fixture_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join("fixtures/phase2");

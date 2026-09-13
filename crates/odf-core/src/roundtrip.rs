@@ -184,7 +184,8 @@ fn round_trip_inner(
         let after = inspect_package(&mut staging_file, limits, control)?;
         let preservation = compare_preservation(&before, &after)?;
 
-        // 原descriptor與request path都重驗；兩者任一不一致都不得發布。
+        // Both the original descriptor and the request path are
+        // re-verified; publishing is refused if either has changed.
         let original_again = inspect_package(&mut source.file, limits, control)?;
         if original_again.source_sha256 != before.source_sha256 {
             return Err(PackageError::code("SOURCE_CHANGED_BEFORE_PUBLISH"));
@@ -358,8 +359,10 @@ fn create_competing_output(parent: &OpenedParent) -> Result<()> {
     use std::os::fd::AsRawFd;
     use std::process::Command;
 
-    // 由獨立process經parent process仍開啟的directory descriptor建立競爭檔；
-    // 測的仍是最後renameat2(RENAME_NOREPLACE)的kernel語意，不把thread模擬冒充process race。
+    // Creates the competing file from an independent process, via the
+    // directory descriptor the parent process still has open; this
+    // still exercises the real renameat2(RENAME_NOREPLACE) kernel
+    // semantics, rather than faking a process race with a thread.
     let target = format!(
         "/proc/{}/fd/{}/{}",
         std::process::id(),
@@ -447,7 +450,7 @@ mod tests {
     }
 
     #[test]
-    fn package_publish_raw_roundtrip安全發布且來源不變() {
+    fn raw_roundtrip_publishes_safely_and_leaves_source_unchanged() {
         let (root, source_bytes) = setup();
         let workspace = Workspace::open(&root).unwrap();
         let report = round_trip_package(
@@ -469,7 +472,7 @@ mod tests {
     }
 
     #[test]
-    fn package_publish_既有output絕不覆寫() {
+    fn never_overwrites_existing_output() {
         let (root, source_bytes) = setup();
         fs::write(root.join("output.odt"), b"existing").unwrap();
         let workspace = Workspace::open(&root).unwrap();
@@ -489,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn package_publish_source等於output在任何寫入前拒絕() {
+    fn rejects_source_equal_to_output_before_any_write() {
         let (root, source_bytes) = setup();
         let workspace = Workspace::open(&root).unwrap();
         let path = RequestPath::parse("source.odt").unwrap();
@@ -509,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn package_publish_output_parent_symlink被openat2拒絕() {
+    fn output_parent_symlink_is_rejected_by_openat2() {
         use std::os::unix::fs::symlink;
 
         let (root, source_bytes) = setup();
@@ -532,7 +535,7 @@ mod tests {
     }
 
     #[test]
-    fn package_publish_fault_matrix清除staging且不改來源() {
+    fn fault_matrix_cleans_up_staging_and_leaves_source_unchanged() {
         for (fault, expected) in [
             (Fault::StagingCreate, "STAGING_CREATE_FAILED"),
             (Fault::Write, "WRITE_FAILED"),
@@ -566,7 +569,7 @@ mod tests {
     }
 
     #[test]
-    fn package_publish_獨立process_race保留競爭者且不覆寫() {
+    fn independent_process_race_keeps_competitor_without_overwriting() {
         let (root, source_bytes) = setup();
         let workspace = Workspace::open(&root).unwrap();
         let error = round_trip_inner(
@@ -587,7 +590,7 @@ mod tests {
     }
 
     #[test]
-    fn package_publish_os權限拒絕staging_create() {
+    fn os_permission_denial_fails_staging_create() {
         use std::os::unix::fs::PermissionsExt;
 
         let (root, source_bytes) = setup();
