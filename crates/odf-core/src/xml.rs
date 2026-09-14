@@ -928,8 +928,8 @@ mod tests {
     ///
     /// A single unguarded call site tends to get copy-pasted; without pinning this
     /// down, the next new serialization point would repeat the same mistake.
-    /// **Scoped to production source** — archived probes elsewhere may call it
-    /// directly and are outside this assertion.
+    /// **Scoped to production source** — test code may call it directly and is
+    /// outside this assertion.
     #[test]
     fn production_code_has_a_single_call_site_for_to_string() {
         let source_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");

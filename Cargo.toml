@@ -6,9 +6,6 @@ members = [
     "crates/odf-tool",
 ]
 
-# Probe crates under the experiments directory are throwaway probes; each keeps
-# its own Cargo.lock as evidence and must not be auto-included as a workspace member.
-
 [workspace.package]
 edition = "2024"
 rust-version = "1.88"

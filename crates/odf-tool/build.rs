@@ -138,10 +138,10 @@ fn main() {
 /// **Watching only `.git/HEAD` is not enough**: on the same branch, a commit
 /// **does not change that file's contents** (it stays `ref: refs/heads/<branch>`),
 /// so an incremental build's `ODF_RS_SOURCE_REVISION` would be left stale.
-/// This gap has previously forced evidence-generation runs to work around it
+/// This gap used to force builds that record the revision to work around it
 /// with `cargo clean -p odf-tool --release`, an asymmetric cost to pay for a
-/// failure mode that silently lets recorded evidence go stale and can only
-/// be caught by remembering to clean manually.
+/// failure mode that silently records a stale revision and can only be
+/// caught by remembering to clean manually.
 ///
 /// So this also watches the ref file `HEAD` points to, and `packed-refs`.
 ///
@@ -150,9 +150,9 @@ fn main() {
 /// or `HEAD`, and that move still goes undetected. This does not emit
 /// `rerun-if-changed` for a path that does not exist, because cargo would
 /// then rerun the build script (and so relink the binary) on every build.
-/// **Evidence generation should still use a clean rebuild** — this function
-/// narrows the failure surface for everyday development; it does not lift
-/// that discipline.
+/// **Builds whose recorded revision must be exact should still use a clean
+/// rebuild** — this function narrows the failure surface for everyday
+/// development; it does not remove that need.
 fn watch_revision_inputs(root: &Path) {
     let git_path = |name: &str| -> Option<PathBuf> {
         Command::new("git")

@@ -1,13 +1,11 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Host tests for `project`.
 
-The focus is the third gate — **producer to consumer, end to end**: the
-addresses and style names a projection produces must be usable directly as
-input to `set_style_properties` and commit successfully, while tampering
-with either one gets blocked by a precondition. This is the whole reason the
-projection exists: the model must only ever pick from the projection, which
-the production surface had no way to guarantee before the projection
-graduated.
+The focus is **producer to consumer, end to end**: the addresses and style
+names a projection produces must be usable directly as input to
+`set_style_properties` and commit successfully, while tampering with either
+one gets blocked by a precondition. This is the whole reason the projection
+exists: the model must only ever pick from the projection.
 """
 import hashlib
 import io
@@ -377,8 +375,8 @@ class ProjectionProtocolTests(unittest.TestCase):
     # `1/1`, the paragraph after it at `2`, the list at `3`, and the heading
     # at `4`.
     #
-    # **The assertion is pinned verbatim to `error.code`, not to `status`**
-    # (independently confirmed by two reviewers): once the fence is
+    # **The assertion is pinned verbatim to `error.code`, not to `status`**:
+    # once the fence is
     # removed, the landing point is still `table:table-row`, so the
     # `expectedStyleName` precondition immediately fails to match, `status`
     # is still `error`, only the code changes to

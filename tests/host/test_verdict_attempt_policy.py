@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Acceptance gate for `repair`'s validation-verdict attempt policy.
+"""Host tests for `repair`'s validation-verdict attempt policy.
 
 Built entirely on a self-produced fixture
 (`fixtures/repair/REPAIR-OVERSIZE.odt`, whose XML under validation

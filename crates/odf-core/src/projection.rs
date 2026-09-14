@@ -3950,8 +3950,8 @@ mod tests {
 
     /// `node_spec()` finds every row in the table by its element, and finds the right row.
     ///
-    /// This replaces an earlier hand-written mirror test that was
-    /// experimentally disproven — adding a kind without giving it a family
+    /// This replaces an earlier hand-written mirror test that proved
+    /// ineffective — adding a kind without giving it a family
     /// still passed every existing test, because the mirror it checked
     /// against was **never consumed by production code**, unlike
     /// `node_spec()` itself. Now that family is carried by

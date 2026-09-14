@@ -152,9 +152,7 @@ class ProtocolSchemaTests(unittest.TestCase):
         # - Adding repairCommitOperationStatus and the items object for its
         #   renamed[] took the response from 49 to 51: repairOperationStatus
         #   (the plan side) is unchanged byte-for-byte, so this is a +2
-        #   addition rather than a rewrite. This sentinel was not covered by
-        #   the probe run when that change was drafted, which did not reach
-        #   the host tests. The request side was untouched.
+        #   addition rather than a rewrite. The request side was untouched.
         self.assertEqual(observed["request"], (58, []))
         self.assertEqual(observed["response"], (51, []))
 

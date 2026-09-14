@@ -1,7 +1,7 @@
 [package]
 name = "odf-tool"
 version = "0.1.0"
-description = "Evidence and diagnostics CLI for odf-core"
+description = "Command-line tool and JSON protocol front end for odf-core"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

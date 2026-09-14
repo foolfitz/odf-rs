@@ -101,8 +101,7 @@ def audit_node(node, where):
 
 # `C-24`: the cardinality keywords an ancestor array node contributes to every row
 # beneath it.  A container node has no row of its own, so without this fold a change to
-# `.operations`'s `maxItems` moves nothing -- which is the first construction in
-# `constraint_drift_probe.py`, and the reason a naive leaf-only fragment is wrong.
+# `.operations`'s `maxItems` moves nothing -- the reason a naive leaf-only fragment is wrong.
 CARDINALITY = ("minItems", "maxItems", "uniqueItems")
 
 

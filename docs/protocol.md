@@ -237,8 +237,7 @@ rejected. It has three top-level array sections:
 - **`testOperations`** — operations that exist only to exercise the
   protocol machinery itself (`experimental_replace_text`); never
   advertised outside a build with the `protocol-test-operation` Cargo
-  feature enabled, and never counted as capability evidence for a real
-  operation.
+  feature enabled, and never counted as a capability of a real operation.
 
 `crates/odf-tool/src/protocol.rs`'s `verify_assets()` re-derives the
 SHA-256 of every production operation's schema file at startup and

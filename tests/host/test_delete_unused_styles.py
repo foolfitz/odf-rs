@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Acceptance gate for `delete_unused_automatic_styles`.
+"""Host tests for `delete_unused_automatic_styles`.
 
 Built entirely on **self-produced** fixtures (`fixtures/repair/`), so it
 runs to completion without any corpus — real-document corpora are allowed to

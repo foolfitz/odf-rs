@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Acceptance gate for `delete_unused_automatic_styles`'s family fence.
+"""Host tests for `delete_unused_automatic_styles`'s family fence.
 
 Built entirely on self-produced fixtures, so it runs to completion without
 any corpus.

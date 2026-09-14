@@ -214,18 +214,17 @@ class ReferenceScanDomainTests(unittest.TestCase):
         **narrower than well-formed**.
 
         This domain is not isomorphic to the general well-formedness rule:
-        five probes, reproduced by this test, show that each of the five
-        classes gets one **dangling `onLoad` reference** (verdict-flipping
-        severity), and this implementation returns `valid: true` with zero
-        diagnostics for every one of them, while the counterpart oracle's
-        parser (a reference `ET.fromstring`-based implementation)
+        the five cases in this test each give one of the five classes one
+        **dangling `onLoad` reference** (verdict-flipping severity), and
+        this implementation returns `valid: true` with zero diagnostics for
+        every one of them, while a reference `ET.fromstring`-based parser
         **accepts all five classes**.
 
         ⇒ These five classes are named fail-open boundaries at the same
-        level as the one above, and must be pre-registered as an
-        **expected-divergence class** in the differential probe —
-        otherwise the differential would miscount this domain difference
-        as a verdict difference.
+        level as the one above, and any differential comparison against
+        such a parser must treat them as an **expected-divergence class** —
+        otherwise it would miscount this domain difference as a verdict
+        difference.
         """
         dangling = draw_image("MISSING.png")
         body = (

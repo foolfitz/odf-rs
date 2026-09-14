@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Acceptance gate for the `renamed` field in `repair`'s **commit** response.
+"""Host tests for the `renamed` field in `repair`'s **commit** response.
 
 The faithfulness criterion and the existence criterion share the same
 batch of witnesses, so they live in the same file.
@@ -15,8 +15,8 @@ turns red: the witness table must never be narrower than the population.
 **The instrument for faithfulness is an artifact, not the tool's own
 report**: `derive_pairs.py` independently derives the declaration
 sequence from the input and output `styles.xml`, sharing no code with
-`odf-core`; its file hash is pinned here (a file inside a sealed
-experiment — any change to it turns this test red).
+`odf-core`; its file hash is pinned here, so any change to it turns this
+test red.
 
 **The instrument's precondition is checkable, not assumed**:
 `derive_pairs.py`'s `order` counts `office:styles`'s **element**
@@ -95,10 +95,8 @@ PAIR_KEYS = tuple(
 OFFICE = "{urn:oasis:names:tc:opendocument:xmlns:office:1.0}"
 STYLE = "{urn:oasis:names:tc:opendocument:xmlns:style:1.0}"
 
-# The instrument for faithfulness. **A file inside a sealed experiment,
-# referenced read-only**: pinned by hash, so any change to the instrument
-# itself turns this test red -- the evidence-is-not-overwritten discipline
-# is also a precondition of this test.
+# The instrument for faithfulness, referenced read-only: pinned by hash, so
+# any change to the instrument itself turns this test red.
 DERIVE_PAIRS = (
     ROOT
     / "tests/host/support/derive_pairs.py"
@@ -180,11 +178,8 @@ def request_option_axes(options: dict | None = None) -> dict[str, list]:
     properties out of the coverage population: an end-to-end mutation
     confirmed that after adding a non-required `const` option, plus an
     engine change that cleared `renamed` whenever that option was present,
-    every one of twelve criteria and three gates stayed green while the
-    artifact actually changed 99 declarations and the response reported 0.
-    The fix landed as routine maintenance — **it bought no credit toward
-    any acceptance, reopened no round, and must not be described as
-    "closing" that finding**.
+    every existing check stayed green while the artifact actually changed
+    99 declarations and the response reported 0.
     """
     if options is None:
         options = REQUEST_SCHEMA["$defs"]["repairCommitOptions"]
@@ -264,7 +259,7 @@ def load_derive_pairs():
     actual = hashlib.sha256(DERIVE_PAIRS.read_bytes()).hexdigest()
     assert actual == DERIVE_PAIRS_SHA256, (
         f"derive_pairs.py's hash changed ({actual}) -- the instrument for "
-        "faithfulness is a file inside a sealed experiment and must not be modified"
+        "faithfulness is pinned by hash and must not be modified"
     )
     spec = importlib.util.spec_from_file_location("derive_pairs_module", DERIVE_PAIRS)
     module = importlib.util.module_from_spec(spec)

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Acceptance gate for `converge_duplicate_automatic_styles`.
+"""Host tests for `converge_duplicate_automatic_styles`.
 
 Built entirely on self-produced fixtures, so it runs to completion without
 any corpus.

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter};
 
-/// A diagnostic that CLI tools and evidence scripts can parse stably,
+/// A diagnostic that CLI tools and scripts can parse stably,
 /// without leaking host paths or document content.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

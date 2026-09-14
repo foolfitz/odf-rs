@@ -55,7 +55,7 @@ below.
 | --- | --- |
 | [`odf-core`](crates/odf-core) | Fail-closed checks, raw round-trip, and safe-publish core for ODF packages. Owns package/manifest/ZIP handling, namespace-aware XML mutation, validation orchestration, the computed-style projection, and the operation and repair implementations. |
 | [`odf-relaxng`](crates/odf-relaxng) | RELAX NG schema lock, routing, and diagnostics adapter for ODF profiles. Responsible only for schema locking, ODF-version/role routing, and stable schema diagnostics; package lint, manifest, and cross-part checks live in `odf-core`. |
-| [`odf-tool`](crates/odf-tool) | Evidence and diagnostics CLI for `odf-core`. Exposes the `inspect`, `validate`, `round-trip`, and `protocol` subcommands described below. |
+| [`odf-tool`](crates/odf-tool) | Command-line tool and JSON protocol front end for `odf-core`. Exposes the `inspect`, `validate`, `round-trip`, and `protocol` subcommands described below. |
 
 None of the crates are published to crates.io yet (`publish = false` in
 `Cargo.toml`); consume them as path or git dependencies for now.

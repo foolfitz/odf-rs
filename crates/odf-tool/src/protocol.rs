@@ -829,7 +829,7 @@ fn valid_operation_request(operation: &OperationRequest) -> bool {
                 && arguments.text.chars().count() <= 16_000
                 && valid_production_preconditions(operation.preconditions.as_ref())
         }
-        // Style operation, graduated from experimental to production.
+        // Style operation.
         ("set_style_properties", 7) => {
             let Ok(target) =
                 serde_json::from_value::<StyleOperationTarget>(operation.target.clone())
@@ -1525,12 +1525,8 @@ mod tests {
     /// **The frozen asset hashes pinned in `tests/protocol/contract.json` match the
     /// actual assets.**
     ///
-    /// This is the same comparison a Python-side gate performs
-    /// (`python3 -m odf_rs_host verify-protocol --fixtures tests/protocol`). It was moved
-    /// into `cargo test --workspace` because that gate had a measured history of
-    /// silently rotting: it only runs before each phase's acceptance, and after the
-    /// check was added to that gate's list it ran exactly once, went red the same day,
-    /// and was never run again afterwards.
+    /// This runs inside `cargo test --workspace` so that a hash left stale by an asset
+    /// change fails the next test run instead of going unnoticed.
     ///
     /// The commit variant's shape is guarded by two structural equalities, with
     /// `response.schema.json` itself as the single, closed, item-by-item-checkable
@@ -1541,7 +1537,7 @@ mod tests {
     ///    `$def`s must be **entirely equal**. Hand-transcribing a handful of field names
     ///    does not catch drift — a mutation that survived an earlier version of this
     ///    check changed only the commit side's `name.maxLength` from 64 to 63, left the
-    ///    plan side untouched, and passed the whole gate once the pinned hash was
+    ///    plan side untouched, and passed every check once the pinned hash was
     ///    re-synced. Full equality turns red on **any** one-sided change, without needing
     ///    to enumerate which fields matter.
     /// 2. **The entire `renamed` subtree equals a literal expected value.** An earlier
@@ -1551,7 +1547,7 @@ mod tests {
     ///    `additionalProperties: false`), but **constraint-value changes on an
     ///    already-classified leaf were not** (`site.maxLength` 4096→128,
     ///    `oldName.maxLength` 4096→16, adding `null` to `newName.type`, adding a
-    ///    `pattern` to `site` — all four passed the whole gate). `oldName.maxLength` → 16
+    ///    `pattern` to `site` — all four passed every check). `oldName.maxLength` → 16
     ///    has a **demonstrated, reachable break**: one of this operation's own seven
     ///    fingerprint names, `List_20_Paragraph`, is 17 characters long, so that class of
     ///    document's response would then be rejected by a reference host as
@@ -1604,7 +1600,7 @@ mod tests {
              Adding any keyword (`maxItems`/`$ref`/`allOf`) must turn this red; so must \
              any constraint-value change on an already-classified leaf (`maxLength`, \
              `type`, adding `pattern`) — an earlier version of this check compared only \
-             the keyword set, and all four such mutations passed the whole gate, with \
+             the keyword set, and all four such mutations passed every check, with \
              `oldName.maxLength` -> 16 causing the response for the 17-character \
              `List_20_Paragraph` to be rejected by a reference host. The expected value \
              is a hand-written literal; the checked value is parsed from the schema; the \
@@ -1643,14 +1639,12 @@ mod tests {
         );
     }
 
-    /// A commit-by-commit replay found this comparison had been red for **287 straight
-    /// commits** with nobody noticing — exactly the kind of silent rot the Python-side
-    /// gate was originally written to prevent: "a frozen asset's hash, left unguarded by
-    /// a verifier, will rot silently."
+    /// A frozen asset's hash left unguarded by a verifier rots silently: this comparison
+    /// was once red for **287 straight commits** with nobody noticing.
     ///
-    /// **This check does not replace that gate**: the Python side additionally verifies
-    /// the closedness of `additionalProperties: false` and a formal denominator; this
-    /// check only carries the hash half.
+    /// **This check only carries the hash half**: closedness of
+    /// `additionalProperties: false` is checked by `audit_closed_objects()` in
+    /// `odf_rs_host/schema.py`, exercised by `tests/host/test_protocol_schema.py`.
     ///
     /// **The enumeration must not be hard-coded**: asset names are read from
     /// `contract.json` itself and compared **both ways** against this test's expected
@@ -1804,8 +1798,8 @@ mod tests {
     /// sites while a fix only touched the two inside `validate_success()`, leaving the
     /// `validateResult` sent on the apply-rejection path missing a required field. A
     /// reference host would reject the tool's own response with
-    /// `HOST_RESPONSE_SCHEMA_INVALID`, yet the full cargo test suite, the full host test
-    /// suite, and `verify-protocol` all passed: nothing tested an `action: apply` request
+    /// `HOST_RESPONSE_SCHEMA_INVALID`, yet the full cargo test suite and the full host
+    /// test suite both passed: nothing tested an `action: apply` request
     /// against a noncompliant source.
     ///
     /// **This test characterizes the class of "emission sites", not one named
@@ -1871,10 +1865,9 @@ mod tests {
     ///
     /// If these two diverge, a request for v2 could be accepted while the response
     /// reports `operationVersion: 1` — a contract inconsistency that can ship silently.
-    /// That has happened for real, when the registry, schema, and protocol validator
-    /// were all updated but `version()` was not, and was only caught by an independent
-    /// review. A matrix-style probe cannot catch it, because it only records
-    /// code/exit/status/metric.
+    /// That has happened before, when the registry, schema, and protocol validator
+    /// were all updated but `version()` was not. A test that only checks
+    /// code/exit/status/metric cannot catch it.
     #[test]
     fn repair_operation_version_matches_registry() {
         let root = repository_root();

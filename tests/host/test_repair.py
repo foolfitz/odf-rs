@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Acceptance gate for the `repair` action.
+"""Host tests for the `repair` action.
 
 The most load-bearing case is
 `test_output_is_still_nonconformant_but_still_returns_success_and_reports_it_honestly`
@@ -325,7 +325,7 @@ class ProtocolTestOperationBuildTests(unittest.TestCase):
     """Needs no corpus, never skips: proves the tested binary was built with
     the `protocol-test-operation` feature.
 
-    A past defect: a certain acceptance check's command was just
+    A past defect: a check whose command was just
     `python3 -m unittest tests.host.test_repair -v`. When the corpus is
     unavailable, the whole `RepairActionTests` class skips, and the
     remaining `RepairCapabilityTests` sends no feature-specific operation at

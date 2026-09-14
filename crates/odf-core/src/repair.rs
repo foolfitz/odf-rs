@@ -61,8 +61,8 @@ pub struct RepairMetric {
 /// A repair operation.
 ///
 /// `ExperimentalDropUnusedParagraphStyles` is a **test-only operation**:
-/// registered only in test builds, must never appear in production
-/// capabilities, and must never be used as capability evidence.
+/// registered only in test builds, and must never appear in production
+/// capabilities.
 /// Automatic style family that a repair operation can act on.
 ///
 /// The fence is decided by whether the projection actually computes a
@@ -159,10 +159,6 @@ pub enum RepairOperation {
     /// fourth production repair operation, and the first that **changes
     /// references without changing the number of definitions** (the
     /// `delete` operations delete definitions; this operation only renames).
-    ///
-    /// Promoted in place to production from an earlier test-build-only
-    /// prototype; that prototype's runs must not be used as capability
-    /// evidence.
     RenameConvertedNamedStyles,
 }
 
@@ -221,7 +217,7 @@ impl RepairOperation {
             // "request v3, response v2". A dedicated consistency test pins
             // this.
             // v4: a gate clause whose acceptance-narrowing effect had not yet
-            // been demonstrated on real evidence is bumped anyway, on the
+            // been demonstrated on real documents is bumped anyway, on the
             // principle that when in doubt you bump the version — bumping
             // unnecessarily costs a bounded amount of administrative
             // overhead, while failing to bump ships a contract defect.
@@ -229,8 +225,7 @@ impl RepairOperation {
             // carrier nested inside the definition subtree of a second (or
             // later) container, whose reference name is in the rename map,
             // from `success` into a rejection — narrowing the acceptance
-            // surface. Witness: archived measurements of two such
-            // constructions.
+            // surface.
             // v6: same change as v5, applied again after the family test was
             // revised.
             // v7: completing the classification table has two effects here:
@@ -1374,7 +1369,8 @@ pub fn execute_repair_operation(
 
 /// **Per-operation** postconditions.
 ///
-/// `G-1` / `G-2` are the generic action-layer gates; this function is where
+/// The declared-parts and metric-improvement checks are the generic
+/// action-layer gates; this function is where
 /// each operation declares "nothing may change except the change I
 /// declared". Both `plan` and `commit` run this check.
 ///
@@ -5454,11 +5450,6 @@ mod tests {
 
     // ==================================================================
     // Clause 9 gate: behavioral test keys.
-    //
-    // **Why these need to live in this repo**: a broader external probe
-    // suite covers more cases, but it is not under version control, so it
-    // is not part of this repo's regression net. Each key below
-    // corresponds to one fixture from that probe suite, named to match.
     // ==================================================================
 
     /// The `content.xml` fixture used by these tests: extra namespace
@@ -6026,10 +6017,8 @@ mod tests {
     ///   drops `c2` to 1.
     ///
     /// `text:h@text:style-name` was never exercised by any earlier fixture
-    /// for this gate (zero `<text:h>` in that whole corpus). That gap is why
-    /// row-by-row coverage was replaced with **exhaustive mechanical
-    /// enumeration** (`witness_generator.py`, 70 cells): a hand-picked set
-    /// of keys cannot see what it is missing.
+    /// for this gate, which is why it is covered here explicitly: a
+    /// hand-picked set of keys cannot see what it is missing.
     #[test]
     fn carrier_list_actually_matters_under_mixed_hits() {
         let styles = format!(
@@ -6594,8 +6583,7 @@ mod tests {
         // since all three are byte-equivalent), Q-3 (definitions untouched),
         // and Q-4 (the rewritten attribute really is the carrier's
         // text:style-name and the old value was a group member) **all
-        // pass**. Only Q-5 catches it — this is exactly the path gate 3
-        // exists to cover.
+        // pass**. Only Q-5 catches it.
         let content = odt_content(
             &format!(
                 "{}{}{}",
@@ -6788,8 +6776,8 @@ mod tests {
     }
 
     #[test]
-    fn gate7_projection_is_blind_to_invisible_references() {
-        // Regression pin for gate 7: proves that clause 7 is not redundant.
+    fn clause7_projection_is_blind_to_invisible_references() {
+        // Regression test: proves that clause 7 is not redundant.
         //
         // Construction: P2 is targeted by both a visible reference (text:p's
         // text:style-name) and an **invisible** one (loext:marker-style-name).
@@ -7547,7 +7535,7 @@ mod tests {
     /// T5 (**acceptance**): two fully identical definitions must still
     /// group.
     ///
-    /// This case alone is **not sufficient** as acceptance evidence -- it
+    /// This case alone is **not sufficient** to validate the fingerprint -- it
     /// would still pass even under a broken fingerprint that always returns
     /// the same constant. Its purpose is to guard against a tightened check
     /// breaking genuine duplicates apart.
@@ -8848,7 +8836,7 @@ mod tests {
     /// The consequence chain of a corpus that is one entry short, on the
     /// postcondition path.
     ///
-    /// This is the failing-case evidence for the per-path masking analysis.
+    /// This covers the failing case on the path without downstream masking.
     /// It was once argued that this chain is unreachable because a
     /// downstream check masks it; that turned out to be true only on the
     /// execution path. The postcondition **runs the selector again
@@ -10103,8 +10091,8 @@ mod tests {
     /// Failure path: postcondition 3 (the response must carry the correct rename pairs).
     ///
     /// **This could not be exercised until `RepairExecution` gained a field
-    /// to carry rename pairs.** This test is the failing-case evidence that
-    /// closing that gap actually works.
+    /// to carry rename pairs.** This test exercises that failing case, showing
+    /// that closing the gap actually works.
     #[test]
     fn prototype_postcondition3_red_path_response_rename_pair_dropped_or_wrong() {
         let styles = converted_styles("");

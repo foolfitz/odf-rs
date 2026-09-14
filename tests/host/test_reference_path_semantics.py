@@ -11,8 +11,8 @@ prove resolution is correct **if** that state occurs, not that the state
 occurs.
 
 **Fixtures are always generated at run time**, never checked into
-`fixtures/`: that directory is the population for
-`test_validate_verdict_availability.py` and a separate differential probe.
+`fixtures/`: that directory is the input set for
+`test_validate_verdict_availability.py`.
 
 **Rebuilding a ZIP must preserve each entry's original `ZipInfo`**:
 rebuilding with `writestr(name, data)` using a plain string name turns a
