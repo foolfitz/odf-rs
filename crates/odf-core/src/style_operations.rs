@@ -588,18 +588,43 @@ fn style_user_count(
     }
 }
 
+/// The style's `style:<props_local>` child, created if missing.
+///
+/// A created child goes where the schema expects it: `style:style` holds its
+/// family's own properties element, then `style:paragraph-properties`, then
+/// `style:text-properties`, then any `style:map`. Appending would put a new
+/// paragraph-properties after an existing text-properties, and the output would
+/// fail validation.
 fn ensure_properties_child(xot: &mut Xot, style: Node, props_local: &str) -> Result<Node> {
-    if let Some(existing) = element_children(xot, style)
-        .into_iter()
+    let rank = |local: &str| match local {
+        "paragraph-properties" => 1,
+        "text-properties" => 2,
+        _ => 0,
+    };
+    let children = element_children(xot, style);
+    if let Some(existing) = children
+        .iter()
+        .copied()
         .find(|node| is_element(xot, *node, STYLE_NAMESPACE, props_local))
     {
         return Ok(existing);
     }
+    let following = children.into_iter().find(|child| {
+        !xot.element(*child).is_some_and(|element| {
+            let (local, namespace) = xot.name_ns_str(element.name());
+            namespace == STYLE_NAMESPACE
+                && local.ends_with("-properties")
+                && rank(local) < rank(props_local)
+        })
+    });
     let ns = xot.add_namespace(STYLE_NAMESPACE);
     let name = xot.add_name_ns(props_local, ns);
     let node = xot.new_element(name);
-    xot.append(style, node)
-        .map_err(|_| style_error("XML_MUTATION_FAILED"))?;
+    match following {
+        Some(next) => xot.insert_before(next, node),
+        None => xot.append(style, node),
+    }
+    .map_err(|_| style_error("XML_MUTATION_FAILED"))?;
     Ok(node)
 }
 
@@ -5109,5 +5134,52 @@ mod tests {
             .mode,
             "in-place"
         );
+    }
+
+    #[test]
+    fn a_created_properties_element_follows_the_schema_order() {
+        let position = |xml: &str, needle: &str| {
+            xml.find(needle)
+                .unwrap_or_else(|| panic!("{needle} missing"))
+        };
+
+        // `Heading_20_1` only has text-properties: paragraph-properties goes before it.
+        let outcome = run(&StyleOperation::SetStyleProperty {
+            style_name: "Heading_20_1".to_owned(),
+            assignments: vec![assignment(
+                "style:paragraph-properties/fo:text-align",
+                "center",
+            )],
+        });
+        let styles = String::from_utf8(outcome.styles_bytes.unwrap()).unwrap();
+        assert!(
+            position(&styles, "<style:paragraph-properties")
+                < position(&styles, "<style:text-properties")
+        );
+
+        // Before an existing text-properties and style:map, in that order.
+        let content = CONTENT.replace(
+            r#"<style:paragraph-properties fo:text-align="center"/>"#,
+            r##"<style:text-properties fo:color="#000000"/><style:map style:condition="true()" style:apply-style-name="Standard"/>"##,
+        );
+        let outcome = mutate_style_operation(
+            content.as_bytes(),
+            STYLES.as_bytes(),
+            &StyleOperation::SetNodeProperty {
+                paragraph_path: vec![1],
+                expected_style_name: "P1".to_owned(),
+                assignments: vec![
+                    assignment("style:text-properties/fo:letter-spacing", "-0.01cm"),
+                    assignment("style:paragraph-properties/fo:margin-left", "1cm"),
+                ],
+            },
+            &control(),
+        )
+        .expect("operation should succeed");
+        let content = String::from_utf8(outcome.content_bytes.unwrap()).unwrap();
+        let paragraph = position(&content, "<style:paragraph-properties");
+        let text = position(&content, "<style:text-properties");
+        let map = position(&content, "<style:map");
+        assert!(paragraph < text && text < map, "{content}");
     }
 }

@@ -80,6 +80,19 @@ assets are recorded here.
 
 ### Fixes
 
+- **Style operations add a properties element where the schema puts it.**
+  When `set_style_properties` or `create_paragraph_style` had to create a
+  `style:paragraph-properties` in a style that already held a
+  `style:text-properties` (or any properties element in a style holding a
+  `style:map`), the new element was appended last. The output then failed
+  validation and the request ended with `OPERATION_POSTCONDITION_FAILED` —
+  for example setting a paragraph's margin on a style that only had text
+  properties, or assigning a text property before a paragraph property on
+  a copy-on-write style made from a common style. The element now goes
+  after the family's own properties element and before
+  `style:text-properties` and `style:map`, as the schema orders them. The
+  operation versions stay the same: the accepted input and the response
+  shape are unchanged, only requests that failed on this now succeed.
 - **`set_style_properties` no longer gives a copy-on-write paragraph style
   an automatic parent.** When the target paragraph's style is a
   `content.xml` automatic style shared with other paragraphs, the new
