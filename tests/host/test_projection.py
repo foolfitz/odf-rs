@@ -40,9 +40,9 @@ PROPERTY_KEY_PATTERN = re.compile(
 SEMANTIC_NAME_PATTERN = re.compile("^[^\\x00-\\x1f\\x7f/:@*\\[\\]<>\"'\\\\]+$")
 
 FIXTURES = (
-    "P7-ODT-AUTOMATIC.odt",
-    "P7-ODT-CONVERTED-LIKE.odt",
-    "P7-ODT-STYLE-CHAIN.odt",
+    "STYLES-ODT-AUTOMATIC.odt",
+    "STYLES-ODT-CONVERTED-LIKE.odt",
+    "STYLES-ODT-STYLE-CHAIN.odt",
 )
 
 
@@ -101,7 +101,7 @@ class ProjectionProtocolTests(unittest.TestCase):
 
     def test_projection_shape_matches_the_contract_and_writes_no_files(self) -> None:
         before = sorted(path.name for path in self.workspace.iterdir())
-        response = self.project("P7-ODT-CONVERTED-LIKE.odt")
+        response = self.project("STYLES-ODT-CONVERTED-LIKE.odt")
         result = response["result"]
         self.assertEqual(result["kind"], "project")
         self.assertEqual(result["documentFamily"], "text")
@@ -115,7 +115,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         # Read-only: the workspace only gained the staged source file, with
         # no output or leftovers.
         after = sorted(path.name for path in self.workspace.iterdir())
-        self.assertEqual(after, sorted(before + ["P7-ODT-CONVERTED-LIKE.odt"]))
+        self.assertEqual(after, sorted(before + ["STYLES-ODT-CONVERTED-LIKE.odt"]))
         self.assertEqual(
             [name for name in after if name.startswith(".")], [], "must not leave any staging leftovers"
         )
@@ -187,7 +187,7 @@ class ProjectionProtocolTests(unittest.TestCase):
 
     def test_an_address_the_projection_produces_can_be_fed_directly_to_a_style_operation_and_committed(self) -> None:
         """Producer to consumer, end to end."""
-        fixture = "P7-ODT-STYLE-CHAIN.odt"
+        fixture = "STYLES-ODT-STYLE-CHAIN.odt"
         source_sha256 = self.stage(STYLE_CORPUS / fixture)
         projection = self.host.invoke(
             self.project_request(fixture, source_sha256, "projection-consume")
@@ -228,7 +228,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         self.assertEqual(sha256(self.workspace / fixture), source_sha256)
 
     def test_tampering_with_the_projected_style_name_is_blocked_by_a_precondition(self) -> None:
-        fixture = "P7-ODT-STYLE-CHAIN.odt"
+        fixture = "STYLES-ODT-STYLE-CHAIN.odt"
         source_sha256 = self.stage(STYLE_CORPUS / fixture)
         projection = self.host.invoke(
             self.project_request(fixture, source_sha256, "projection-tamper")
@@ -244,7 +244,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         self.assertFalse((self.workspace / "output/result.odt").exists())
 
     def test_tampering_with_the_projected_address_is_rejected(self) -> None:
-        fixture = "P7-ODT-STYLE-CHAIN.odt"
+        fixture = "STYLES-ODT-STYLE-CHAIN.odt"
         source_sha256 = self.stage(STYLE_CORPUS / fixture)
         projection = self.host.invoke(
             self.project_request(fixture, source_sha256, "projection-address")
@@ -260,7 +260,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         self.assertFalse((self.workspace / "output/result.odt").exists())
 
     def test_non_text_family_documents_are_rejected_fail_closed(self) -> None:
-        for fixture in ("P5-ODS-MIN.ods", "P5-ODP-MIN.odp"):
+        for fixture in ("OPERATIONS-ODS-MIN.ods", "OPERATIONS-ODP-MIN.odp"):
             with self.subTest(fixture=fixture):
                 source_sha256 = self.stage(OPERATIONS_CORPUS / fixture)
                 result = self.host.invoke(
@@ -307,7 +307,7 @@ class ProjectionProtocolTests(unittest.TestCase):
                 )
 
     def test_an_offset_past_the_total_node_count_returns_an_empty_window(self) -> None:
-        fixture = "P7-ODT-STYLE-CHAIN.odt"
+        fixture = "STYLES-ODT-STYLE-CHAIN.odt"
         source_sha256 = self.stage(STYLE_CORPUS / fixture)
         result = self.host.invoke(
             self.project_request(fixture, source_sha256, "projection-past-end", 9999)
@@ -321,7 +321,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         self.assertGreater(projection["stats"]["nodeCount"], 0)
 
     def test_a_mismatched_source_fingerprint_is_rejected(self) -> None:
-        fixture = "P7-ODT-AUTOMATIC.odt"
+        fixture = "STYLES-ODT-AUTOMATIC.odt"
         self.stage(STYLE_CORPUS / fixture)
         result = self.host.invoke(self.project_request(fixture, "0" * 64, "projection-sha"))
         self.assertNotEqual(result.exit_code, 0, result.response)

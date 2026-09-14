@@ -2068,7 +2068,7 @@ mod tests {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&path).unwrap();
-        let bytes = include_bytes!("../../../../fixtures/validation/corpus/P3-ODT-1.4.odt");
+        let bytes = include_bytes!("../../../../fixtures/validation/corpus/VALIDATION-ODT-1.4.odt");
         fs::write(path.join("sample.odt"), bytes).unwrap();
         path
     }
@@ -2082,8 +2082,8 @@ mod tests {
         ));
         fs::create_dir(&path).unwrap();
         fs::create_dir(path.join("output")).unwrap();
-        let bytes = include_bytes!("../../../../fixtures/preservation/P2-ODT.odt");
-        fs::write(path.join("P2-ODT.odt"), bytes).unwrap();
+        let bytes = include_bytes!("../../../../fixtures/preservation/PRESERVATION-ODT.odt");
+        fs::write(path.join("PRESERVATION-ODT.odt"), bytes).unwrap();
         path
     }
 
@@ -2727,7 +2727,7 @@ mod tests {
     #[test]
     fn repair_projection_failure_is_carried_by_per_cause_message_with_zero_diagnostics() {
         let (root, source) =
-            fixture_workspace("fixtures/projection/P7-PROJ-UNCLASSIFIED-REF.odt");
+            fixture_workspace("fixtures/projection/PROJECTION-UNCLASSIFIED-REF.odt");
         let request = repair_request(&sha256_hex(&source), "plan");
         let (exit, stdout) = run_protocol(
             &root,
@@ -2762,8 +2762,8 @@ mod tests {
     #[test]
     fn repair_family_mismatch_uses_the_operation_code_with_zero_diagnostics() {
         for fixture in [
-            "fixtures/operations/corpus/P5-ODS-MIN.ods",
-            "fixtures/operations/corpus/P5-ODP-MIN.odp",
+            "fixtures/operations/corpus/OPERATIONS-ODS-MIN.ods",
+            "fixtures/operations/corpus/OPERATIONS-ODP-MIN.odp",
         ] {
             for operation in [
                 "delete_unused_automatic_styles",
@@ -2917,7 +2917,7 @@ mod tests {
     /// document with both parts present, past the projection gate, where all four
     /// production repair operations' `plan` reaches past the parser (either succeeding
     /// or returning `REPAIR_METRIC_NOT_IMPROVED`).
-    const CAPABILITY_BINDING_FIXTURE: &str = "fixtures/repair/P7-REPAIR-ORPHANS.odt";
+    const CAPABILITY_BINDING_FIXTURE: &str = "fixtures/repair/REPAIR-ORPHANS.odt";
 
     fn registry_json() -> Value {
         serde_json::from_slice(
@@ -3223,7 +3223,7 @@ mod tests {
 
     #[test]
     fn both_parts_absent_keeps_true_invalid_behaviour() {
-        let fixture = "fixtures/extended-conformance/P7-EXT-BOTH-PARTS-ABSENT.odt";
+        let fixture = "fixtures/extended-conformance/EXTENDED-BOTH-PARTS-ABSENT.odt";
         for action in ["inspect", "project"] {
             let (root, source) = fixture_workspace(fixture);
             let request = simple_action_request(action, &sha256_hex(&source));
@@ -3296,7 +3296,7 @@ mod tests {
     fn protocol_production_families_go_from_plan_to_commit_and_write_only_to_output() {
         let definitions = [
             (
-                "P5-ODT-MIN.odt",
+                "OPERATIONS-ODT-MIN.odt",
                 "source.odt",
                 "output/result.odt",
                 json!({
@@ -3308,7 +3308,7 @@ mod tests {
                 }),
             ),
             (
-                "P5-ODS-MIN.ods",
+                "OPERATIONS-ODS-MIN.ods",
                 "source.ods",
                 "output/result.ods",
                 json!({
@@ -3323,7 +3323,7 @@ mod tests {
                 }),
             ),
             (
-                "P5-ODP-MIN.odp",
+                "OPERATIONS-ODP-MIN.odp",
                 "source.odp",
                 "output/result.odp",
                 json!({
@@ -3451,7 +3451,7 @@ mod tests {
             "protocolVersion": 1,
             "requestId": "p4-apply",
             "action": "apply",
-            "source": "P2-ODT.odt",
+            "source": "PRESERVATION-ODT.odt",
             "expectedSourceSha256": source_sha256,
             "output": "output/result.odt",
             "operations": [{
@@ -3480,7 +3480,7 @@ mod tests {
     #[test]
     fn protocol_apply_plan_is_stable_across_ten_calls_and_only_commit_publishes() {
         let root = apply_workspace();
-        let source = fs::read(root.join("P2-ODT.odt")).unwrap();
+        let source = fs::read(root.join("PRESERVATION-ODT.odt")).unwrap();
         let source_hash = sha256_hex(&source);
         let request = serde_json::to_vec(&apply_request("plan", &source_hash, None)).unwrap();
         let mut hashes = Vec::new();
@@ -3503,7 +3503,7 @@ mod tests {
         assert_eq!(value["result"]["mode"], "commit");
         assert_eq!(value["result"]["output"]["validation"]["valid"], true);
         assert!(root.join("output/result.odt").is_file());
-        assert_eq!(fs::read(root.join("P2-ODT.odt")).unwrap(), source);
+        assert_eq!(fs::read(root.join("PRESERVATION-ODT.odt")).unwrap(), source);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -3511,7 +3511,7 @@ mod tests {
     #[test]
     fn protocol_apply_second_operation_failure_publishes_neither() {
         let root = apply_workspace();
-        let source = fs::read(root.join("P2-ODT.odt")).unwrap();
+        let source = fs::read(root.join("PRESERVATION-ODT.odt")).unwrap();
         let source_hash = sha256_hex(&source);
         let mut request = apply_request("plan", &source_hash, None);
         let mut second = request["operations"][0].clone();
@@ -3527,7 +3527,7 @@ mod tests {
         assert_eq!(value["error"]["code"], "OPERATION_TARGET_MISSING");
         assert!(!root.join("output/result.odt").exists());
         assert_eq!(fs::read_dir(root.join("output")).unwrap().count(), 0);
-        assert_eq!(fs::read(root.join("P2-ODT.odt")).unwrap(), source);
+        assert_eq!(fs::read(root.join("PRESERVATION-ODT.odt")).unwrap(), source);
         fs::remove_dir_all(root).unwrap();
     }
 

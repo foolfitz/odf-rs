@@ -238,7 +238,7 @@ mod tests {
         let workspace = Workspace::open(&root).unwrap();
         let report = probe_xml_resources(
             &workspace,
-            &RequestPath::parse("P2-ODT.odt").unwrap(),
+            &RequestPath::parse("PRESERVATION-ODT.odt").unwrap(),
             3,
             &ResourceLimits::default(),
             &ExecutionControl::default(),
@@ -263,7 +263,7 @@ mod tests {
             assert_eq!(
                 probe_xml_resources(
                     &workspace,
-                    &RequestPath::parse("P2-ODT.odt").unwrap(),
+                    &RequestPath::parse("PRESERVATION-ODT.odt").unwrap(),
                     iterations,
                     &ResourceLimits::default(),
                     &ExecutionControl::default()

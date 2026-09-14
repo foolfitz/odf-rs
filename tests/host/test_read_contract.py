@@ -37,8 +37,8 @@ STYLE_CORPUS = ROOT / "fixtures/styles/corpus"
 
 # A source that is non-conformant under `strict-odf` — `apply` must reject
 # it during precondition validation.
-NON_CONFORMING = "P7-EXT-FOREIGN.odt"
-CONFORMING = "P7-ODT-STYLE-CHAIN.odt"
+NON_CONFORMING = "EXTENDED-FOREIGN.odt"
+CONFORMING = "STYLES-ODT-STYLE-CHAIN.odt"
 
 
 class ReadContractTests(unittest.TestCase):

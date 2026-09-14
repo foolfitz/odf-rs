@@ -77,7 +77,7 @@ from odf_rs_lab import RustToolHost, ToolConfig
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
 FIXTURES = ROOT / "fixtures/repair"
-BASE = ROOT / "fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt"
+BASE = ROOT / "fixtures/styles/corpus/STYLES-ODT-STYLE-CHAIN.odt"
 
 REGISTRY = json.loads((ROOT / "schemas/operations/registry.json").read_text())
 RESPONSE_SCHEMA = json.loads(
@@ -429,14 +429,14 @@ def copy_fixture(name: str):
 # equal the registry's declared Cartesian product**, enforced by
 # `test_the_witness_table_key_set_equals_the_registrys_declared_cartesian_product`.
 WITNESSES: dict[tuple[str, str | None], object] = {
-    ("delete_unused_automatic_styles", "paragraph"): copy_fixture("P7-REPAIR-ORPHANS.odt"),
-    ("delete_unused_automatic_styles", "text"): copy_fixture("P7-REPAIR-TEXT-ORPHANS.odt"),
+    ("delete_unused_automatic_styles", "paragraph"): copy_fixture("REPAIR-ORPHANS.odt"),
+    ("delete_unused_automatic_styles", "text"): copy_fixture("REPAIR-TEXT-ORPHANS.odt"),
     # The registry declares (delete, table-cell); this witness reuses that operation's own fixture.
-    ("delete_unused_automatic_styles", "table-cell"): copy_fixture("P7-ADR0098-CELL-ROW01-ORPHAN.odt"),
-    ("converge_duplicate_automatic_styles", "paragraph"): copy_fixture("P7-REPAIR-CONVERGE.odt"),
+    ("delete_unused_automatic_styles", "table-cell"): copy_fixture("REPAIR-CELL-DELETE-ORPHAN.odt"),
+    ("converge_duplicate_automatic_styles", "paragraph"): copy_fixture("REPAIR-CONVERGE.odt"),
     ("converge_duplicate_automatic_styles", "text"): build_text_converge_fixture,
     # The registry declares (converge, table-cell); this witness reuses that operation's own fixture.
-    ("converge_duplicate_automatic_styles", "table-cell"): copy_fixture("P7-ADR0097-CELL-CONVERGE.odt"),
+    ("converge_duplicate_automatic_styles", "table-cell"): copy_fixture("REPAIR-CELL-CONVERGE-CONVERGE.odt"),
     ("delete_unused_converted_named_styles", None): build_converted_fixture,
     ("rename_converted_named_styles", None): build_converted_fixture,
 }

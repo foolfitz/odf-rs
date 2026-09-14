@@ -1,6 +1,6 @@
 {
-  "source": "P2-ALIEN.odt",
-  "output": "output/P2-ALIEN.odt",
+  "source": "PRESERVATION-ALIEN.odt",
+  "output": "output/PRESERVATION-ALIEN.odt",
   "part": "content.xml",
   "anchor": {
     "kind": "bookmark",

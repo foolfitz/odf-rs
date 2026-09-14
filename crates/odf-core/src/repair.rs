@@ -3666,7 +3666,7 @@ mod tests {
     #[test]
     fn metric_decreases_after_execution_and_used_styles_are_kept() {
         let content = content_with_unused(3);
-        let (_, styles) = fixture_parts("P7-ODT-STYLE-CHAIN.odt");
+        let (_, styles) = fixture_parts("STYLES-ODT-STYLE-CHAIN.odt");
         let execution =
             execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &drop_op(), &control()).unwrap();
 
@@ -3692,7 +3692,7 @@ mod tests {
     #[test]
     fn metric_does_not_improve_when_nothing_removable() {
         let content = content_with_unused(0);
-        let (_, styles) = fixture_parts("P7-ODT-STYLE-CHAIN.odt");
+        let (_, styles) = fixture_parts("STYLES-ODT-STYLE-CHAIN.odt");
         let execution =
             execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &drop_op(), &control()).unwrap();
         assert_eq!(execution.metric.before, 0);
@@ -3709,7 +3709,7 @@ mod tests {
     #[test]
     fn sabotage_rewrites_undeclared_part() {
         let content = content_with_unused(2);
-        let (_, styles) = fixture_parts("P7-ODT-STYLE-CHAIN.odt");
+        let (_, styles) = fixture_parts("STYLES-ODT-STYLE-CHAIN.odt");
         let operation = RepairOperation::ExperimentalDropUnusedParagraphStyles {
             sabotage_part: Some("styles.xml".to_owned()),
         };
@@ -6731,7 +6731,7 @@ mod tests {
     /// not a direct call.
     #[test]
     fn postcondition_timeout_surfaces_as_deadline_unchanged() {
-        let (content, styles) = fixture_parts("P7-ODT-AUTOMATIC.odt");
+        let (content, styles) = fixture_parts("STYLES-ODT-AUTOMATIC.odt");
         let expired = ExecutionControl::new(std::time::Duration::ZERO);
         let execution = RepairExecution {
             declared_parts: vec!["content.xml".to_owned()],

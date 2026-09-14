@@ -8,19 +8,19 @@
     "method": "Derived from fixed Phase 2 ODF 1.4 assets, via precise fragment replacement and fixed ZIP metadata.",
     "baseFixtures": [
       {
-        "path": "fixtures/preservation/P2-ODT.odt",
+        "path": "fixtures/preservation/PRESERVATION-ODT.odt",
         "sha256": "418499dbdf5bfe05e1c49b2f1a0159d288ed083591b77a22fcdd899d6687c461"
       },
       {
-        "path": "fixtures/preservation/P2-ODS.ods",
+        "path": "fixtures/preservation/PRESERVATION-ODS.ods",
         "sha256": "be3e09bcf7bbafbc962e1b12334deefb2a8fdcb7fdd84576790904c16d53a6c8"
       },
       {
-        "path": "fixtures/preservation-odp-v2/P2-ODP-v2.odp",
+        "path": "fixtures/preservation-odp-v2/PRESERVATION-ODP-v2.odp",
         "sha256": "546ae1e0634181586b15f1f5583e2da9a691056fb727ddfa6e44a0508b44fe36"
       },
       {
-        "path": "fixtures/preservation/P2-MEDIA.odt",
+        "path": "fixtures/preservation/PRESERVATION-MEDIA.odt",
         "sha256": "c0d83eaf504971642709af9872c5306047aad49f281f060f01f1f00d1dcc60ce"
       }
     ]
@@ -36,9 +36,9 @@
   },
   "cases": [
     {
-      "id": "P5-ODT-MIN",
+      "id": "OPERATIONS-ODT-MIN",
       "family": "ODT",
-      "path": "fixtures/operations/corpus/P5-ODT-MIN.odt",
+      "path": "fixtures/operations/corpus/OPERATIONS-ODT-MIN.odt",
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -129,9 +129,9 @@
       "knownFeatures": []
     },
     {
-      "id": "P5-ODT-ALIEN-MEDIA",
+      "id": "OPERATIONS-ODT-ALIEN-MEDIA",
       "family": "ODT",
-      "path": "fixtures/operations/corpus/P5-ODT-ALIEN-MEDIA.odt",
+      "path": "fixtures/operations/corpus/OPERATIONS-ODT-ALIEN-MEDIA.odt",
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -235,9 +235,9 @@
       ]
     },
     {
-      "id": "P5-ODT-UNICODE-WHITESPACE",
+      "id": "OPERATIONS-ODT-UNICODE-WHITESPACE",
       "family": "ODT",
-      "path": "fixtures/operations/corpus/P5-ODT-UNICODE-WHITESPACE.odt",
+      "path": "fixtures/operations/corpus/OPERATIONS-ODT-UNICODE-WHITESPACE.odt",
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -334,9 +334,9 @@
       ]
     },
     {
-      "id": "P5-ODT-EMPTY",
+      "id": "OPERATIONS-ODT-EMPTY",
       "family": "ODT",
-      "path": "fixtures/operations/corpus/P5-ODT-EMPTY.odt",
+      "path": "fixtures/operations/corpus/OPERATIONS-ODT-EMPTY.odt",
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -429,9 +429,9 @@
       ]
     },
     {
-      "id": "P5-ODS-MIN",
+      "id": "OPERATIONS-ODS-MIN",
       "family": "ODS",
-      "path": "fixtures/operations/corpus/P5-ODS-MIN.ods",
+      "path": "fixtures/operations/corpus/OPERATIONS-ODS-MIN.ods",
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -522,9 +522,9 @@
       "knownFeatures": []
     },
     {
-      "id": "P5-ODS-ALIEN-MEDIA",
+      "id": "OPERATIONS-ODS-ALIEN-MEDIA",
       "family": "ODS",
-      "path": "fixtures/operations/corpus/P5-ODS-ALIEN-MEDIA.ods",
+      "path": "fixtures/operations/corpus/OPERATIONS-ODS-ALIEN-MEDIA.ods",
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -628,9 +628,9 @@
       ]
     },
     {
-      "id": "P5-ODS-UNICODE-EMPTY",
+      "id": "OPERATIONS-ODS-UNICODE-EMPTY",
       "family": "ODS",
-      "path": "fixtures/operations/corpus/P5-ODS-UNICODE-EMPTY.ods",
+      "path": "fixtures/operations/corpus/OPERATIONS-ODS-UNICODE-EMPTY.ods",
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -726,9 +726,9 @@
       ]
     },
     {
-      "id": "P5-ODS-RANGE-LIMIT-10000",
+      "id": "OPERATIONS-ODS-RANGE-LIMIT-10000",
       "family": "ODS",
-      "path": "fixtures/operations/corpus/P5-ODS-RANGE-LIMIT-10000.ods",
+      "path": "fixtures/operations/corpus/OPERATIONS-ODS-RANGE-LIMIT-10000.ods",
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -821,9 +821,9 @@
       ]
     },
     {
-      "id": "P5-ODP-MIN",
+      "id": "OPERATIONS-ODP-MIN",
       "family": "ODP",
-      "path": "fixtures/operations/corpus/P5-ODP-MIN.odp",
+      "path": "fixtures/operations/corpus/OPERATIONS-ODP-MIN.odp",
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -906,9 +906,9 @@
       "knownFeatures": []
     },
     {
-      "id": "P5-ODP-ALIEN-MEDIA",
+      "id": "OPERATIONS-ODP-ALIEN-MEDIA",
       "family": "ODP",
-      "path": "fixtures/operations/corpus/P5-ODP-ALIEN-MEDIA.odp",
+      "path": "fixtures/operations/corpus/OPERATIONS-ODP-ALIEN-MEDIA.odp",
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -1004,9 +1004,9 @@
       ]
     },
     {
-      "id": "P5-ODP-UNICODE-WHITESPACE",
+      "id": "OPERATIONS-ODP-UNICODE-WHITESPACE",
       "family": "ODP",
-      "path": "fixtures/operations/corpus/P5-ODP-UNICODE-WHITESPACE.odp",
+      "path": "fixtures/operations/corpus/OPERATIONS-ODP-UNICODE-WHITESPACE.odp",
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -1095,9 +1095,9 @@
       ]
     },
     {
-      "id": "P5-ODP-EMPTY",
+      "id": "OPERATIONS-ODP-EMPTY",
       "family": "ODP",
-      "path": "fixtures/operations/corpus/P5-ODP-EMPTY.odp",
+      "path": "fixtures/operations/corpus/OPERATIONS-ODP-EMPTY.odp",
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mimeType": "application/vnd.oasis.opendocument.presentation",

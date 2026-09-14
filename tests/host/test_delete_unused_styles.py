@@ -146,7 +146,7 @@ class DeleteUnusedStylesTests(unittest.TestCase):
     # ---- Independent oracle differential ----
 
     def test_metric_agrees_with_the_independent_oracle(self) -> None:
-        for fixture in ("P7-REPAIR-ORPHANS.odt", "P7-REPAIR-CLASS-NAMES.odt"):
+        for fixture in ("REPAIR-ORPHANS.odt", "REPAIR-CLASS-NAMES.odt"):
             with self.subTest(fixture=fixture):
                 source_sha256 = self.stage(fixture)
                 plan = self.host.invoke(self.request(source_sha256, "plan"))
@@ -160,7 +160,7 @@ class DeleteUnusedStylesTests(unittest.TestCase):
     # ---- Permanent regression case ----
 
     def test_list_valued_reference_attributes_protect_a_style_from_deletion(self) -> None:
-        _, commit = self.plan_then_commit("P7-REPAIR-CLASS-NAMES.odt")
+        _, commit = self.plan_then_commit("REPAIR-CLASS-NAMES.odt")
         self.assertEqual(commit.exit_code, 0, commit.response)
         retained = paragraph_automatic_styles(self.workspace / "output/fixed.odt")
         self.assertIn("CLASSREF", retained, "a style referenced via text:class-names must not be deleted")
@@ -169,7 +169,7 @@ class DeleteUnusedStylesTests(unittest.TestCase):
     # ---- Happy path and postcondition ----
 
     def test_deletes_unused_styles_with_zero_computed_style_change(self) -> None:
-        source_sha256 = self.stage("P7-REPAIR-ORPHANS.odt")
+        source_sha256 = self.stage("REPAIR-ORPHANS.odt")
         before_projection = self.projection(source_sha256)
 
         plan = self.host.invoke(self.request(source_sha256, "plan"))
@@ -204,7 +204,7 @@ class DeleteUnusedStylesTests(unittest.TestCase):
         return result.response["result"]
 
     def test_source_is_untouched_and_undeclared_parts_are_preserved_byte_for_byte(self) -> None:
-        source_sha256 = self.stage("P7-REPAIR-ORPHANS.odt")
+        source_sha256 = self.stage("REPAIR-ORPHANS.odt")
         before = {}
         with zipfile.ZipFile(self.workspace / "doc.odt") as archive:
             for info in archive.infolist():
@@ -228,11 +228,11 @@ class DeleteUnusedStylesTests(unittest.TestCase):
 
     def test_conditional_styles_and_automatic_chains_are_both_fail_closed(self) -> None:
         cases = {
-            "P7-REPAIR-STYLE-MAP.odt": (
+            "REPAIR-STYLE-MAP.odt": (
                 "The source contains a conditional style map"
                 " the repair cannot analyse statically"
             ),
-            "P7-REPAIR-AUTO-CHAIN.odt": (
+            "REPAIR-AUTO-CHAIN.odt": (
                 "The source contains a style whose parent style name"
                 " matches an automatic style"
             ),
@@ -257,10 +257,10 @@ class DeleteUnusedStylesTests(unittest.TestCase):
         self.assertEqual(len(messages), 2, f"messages were not distinguished: {messages}")
 
     def test_rejects_with_a_termination_signal_when_there_is_nothing_left_to_delete(self) -> None:
-        source_sha256 = self.stage("P7-REPAIR-AUTO-CHAIN.odt")
+        source_sha256 = self.stage("REPAIR-AUTO-CHAIN.odt")
         # That fixture gets blocked by fail-closed first; use the
         # already-repaired output instead to verify idempotence.
-        source_sha256 = self.stage("P7-REPAIR-ORPHANS.odt")
+        source_sha256 = self.stage("REPAIR-ORPHANS.odt")
         plan = self.host.invoke(self.request(source_sha256, "plan"))
         self.host.invoke(
             self.request(source_sha256, "commit", plan.response["result"]["planSha256"])
@@ -274,7 +274,7 @@ class DeleteUnusedStylesTests(unittest.TestCase):
     # ---- Section membership ----
 
     def test_operation_appears_in_capabilities_repair_section(self) -> None:
-        source_sha256 = self.stage("P7-REPAIR-ORPHANS.odt")
+        source_sha256 = self.stage("REPAIR-ORPHANS.odt")
         result = self.host.invoke(
             {
                 "protocolVersion": 1,

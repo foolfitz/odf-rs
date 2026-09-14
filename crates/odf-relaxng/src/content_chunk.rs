@@ -362,7 +362,7 @@ mod tests {
     fn boundary() -> String {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join("fixtures/operations/corpus/P5-ODS-RANGE-LIMIT-10000.ods");
+            .join("fixtures/operations/corpus/OPERATIONS-ODS-RANGE-LIMIT-10000.ods");
         let mut archive = ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
         let mut entry = archive.by_name("content.xml").unwrap();
         let mut xml = String::new();
@@ -571,7 +571,7 @@ mod tests {
             boundary_chunked.chunk_sequence_sha256
         );
         rows.push(json!({
-            "id": "P5-ODS-RANGE-LIMIT-10000",
+            "id": "OPERATIONS-ODS-RANGE-LIMIT-10000",
             "bytes": boundary.len(),
             "cellCount": boundary_chunked.cell_count,
             "mutation": "NONE",

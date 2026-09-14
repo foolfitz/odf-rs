@@ -2184,7 +2184,7 @@ mod tests {
 
     fn fixture_parts(name: &str) -> (Vec<u8>, Vec<u8>) {
         // Some fixtures live in `fixtures/projection/`; the rest are in the corpus.
-        let directory = if name.starts_with("P7-PROJ-") {
+        let directory = if name.starts_with("PROJECTION-") {
             "fixtures/projection"
         } else {
             "fixtures/styles/corpus"
@@ -2215,9 +2215,9 @@ mod tests {
     }
 
     const FIXTURES: [&str; 3] = [
-        "P7-ODT-AUTOMATIC.odt",
-        "P7-ODT-CONVERTED-LIKE.odt",
-        "P7-ODT-STYLE-CHAIN.odt",
+        "STYLES-ODT-AUTOMATIC.odt",
+        "STYLES-ODT-CONVERTED-LIKE.odt",
+        "STYLES-ODT-STYLE-CHAIN.odt",
     ];
 
     // ---- Projection family expansion ----
@@ -2541,7 +2541,7 @@ mod tests {
     /// the same information gap that has bitten this codebase more than once.
     #[test]
     fn unclassified_style_reference_fails_closed_and_names_the_triple() {
-        let error = try_project("P7-PROJ-UNCLASSIFIED-REF.odt")
+        let error = try_project("PROJECTION-UNCLASSIFIED-REF.odt")
             .expect_err("an unclassified style reference must reject the whole projection");
         let diagnostic = error.diagnostic();
         assert_eq!(diagnostic.code, "PROJECTION_UNCLASSIFIED_STYLE_REFERENCE");
@@ -3360,7 +3360,7 @@ mod tests {
     /// `table:table-cell` and `table:table` read `table:style-name`, with a **non-empty** computed set.
     #[test]
     fn table_and_cell_read_table_style_name_with_nonempty_computed() {
-        let projection = project("P7-PROJ-STYLED-TABLE.odt");
+        let projection = project("PROJECTION-STYLED-TABLE.odt");
         let cells: Vec<_> = projection
             .nodes
             .iter()
@@ -3403,7 +3403,7 @@ mod tests {
     /// `draw:frame` reads `draw:style-name`, with family `graphic`.
     #[test]
     fn frame_reads_draw_style_name_with_nonempty_computed() {
-        let projection = project("P7-PROJ-STYLED-FRAME.odt");
+        let projection = project("PROJECTION-STYLED-FRAME.odt");
         let frame = projection
             .nodes
             .iter()
@@ -3422,8 +3422,8 @@ mod tests {
     /// `table:covered-table-cell` **does not** produce a node, even if it carries `table:style-name`.
     #[test]
     fn covered_table_cell_does_not_produce_a_node() {
-        let plain = project("P7-PROJ-STYLED-TABLE.odt");
-        let covered = project("P7-PROJ-COVERED-CELL.odt");
+        let plain = project("PROJECTION-STYLED-TABLE.odt");
+        let covered = project("PROJECTION-COVERED-CELL.odt");
         let count = |projection: &DocumentProjection| {
             projection
                 .nodes
@@ -3450,7 +3450,7 @@ mod tests {
     /// and must not be silently ignored.
     #[test]
     fn default_cell_style_reference_fails_the_projection_closed() {
-        for name in ["P7-PROJ-COLUMN-DEFAULT.odt", "P7-PROJ-ROW-DEFAULT.odt"] {
+        for name in ["PROJECTION-COLUMN-DEFAULT.odt", "PROJECTION-ROW-DEFAULT.odt"] {
             let error = try_project(name).unwrap_err();
             assert_eq!(
                 error.diagnostic().code,
@@ -3506,7 +3506,7 @@ mod tests {
 
     #[test]
     fn structural_markers_have_no_style_while_styled_nodes_resolve_a_chain() {
-        let projection = project("P7-ODT-AUTOMATIC.odt");
+        let projection = project("STYLES-ODT-AUTOMATIC.odt");
         let mut saw_marker = false;
         let mut saw_styled = false;
         for node in &projection.nodes {
@@ -3562,9 +3562,9 @@ mod tests {
         // explicitly here, so every difference has to be accounted for
         // rather than silently absorbed into a new baseline number.
         let expected: [(&str, usize, usize, usize, usize, usize); 3] = [
-            ("P7-ODT-AUTOMATIC.odt", 9, 6, 0, 0, 0),
-            ("P7-ODT-CONVERTED-LIKE.odt", 18, 19, 0, 0, 0),
-            ("P7-ODT-STYLE-CHAIN.odt", 13, 0, 4, 2, 1),
+            ("STYLES-ODT-AUTOMATIC.odt", 9, 6, 0, 0, 0),
+            ("STYLES-ODT-CONVERTED-LIKE.odt", 18, 19, 0, 0, 0),
+            ("STYLES-ODT-STYLE-CHAIN.odt", 13, 0, 4, 2, 1),
         ];
         for (name, archived_nodes, auto_styles, added_cells, added_rows, added_columns) in expected
         {

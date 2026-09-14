@@ -39,8 +39,8 @@
   },
   "cases": [
     {
-      "id": "P3-ODT-1.2",
-      "path": "fixtures/validation/corpus/P3-ODT-1.2.odt",
+      "id": "VALIDATION-ODT-1.2",
+      "path": "fixtures/validation/corpus/VALIDATION-ODT-1.2.odt",
       "odfVersion": "1.2",
       "family": "ODT",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -122,8 +122,8 @@
       ]
     },
     {
-      "id": "P3-ODT-1.3",
-      "path": "fixtures/validation/corpus/P3-ODT-1.3.odt",
+      "id": "VALIDATION-ODT-1.3",
+      "path": "fixtures/validation/corpus/VALIDATION-ODT-1.3.odt",
       "odfVersion": "1.3",
       "family": "ODT",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -205,8 +205,8 @@
       ]
     },
     {
-      "id": "P3-ODT-1.4",
-      "path": "fixtures/validation/corpus/P3-ODT-1.4.odt",
+      "id": "VALIDATION-ODT-1.4",
+      "path": "fixtures/validation/corpus/VALIDATION-ODT-1.4.odt",
       "odfVersion": "1.4",
       "family": "ODT",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -288,8 +288,8 @@
       ]
     },
     {
-      "id": "P3-ODS-1.2",
-      "path": "fixtures/validation/corpus/P3-ODS-1.2.ods",
+      "id": "VALIDATION-ODS-1.2",
+      "path": "fixtures/validation/corpus/VALIDATION-ODS-1.2.ods",
       "odfVersion": "1.2",
       "family": "ODS",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -371,8 +371,8 @@
       ]
     },
     {
-      "id": "P3-ODS-1.3",
-      "path": "fixtures/validation/corpus/P3-ODS-1.3.ods",
+      "id": "VALIDATION-ODS-1.3",
+      "path": "fixtures/validation/corpus/VALIDATION-ODS-1.3.ods",
       "odfVersion": "1.3",
       "family": "ODS",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -454,8 +454,8 @@
       ]
     },
     {
-      "id": "P3-ODS-1.4",
-      "path": "fixtures/validation/corpus/P3-ODS-1.4.ods",
+      "id": "VALIDATION-ODS-1.4",
+      "path": "fixtures/validation/corpus/VALIDATION-ODS-1.4.ods",
       "odfVersion": "1.4",
       "family": "ODS",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -537,8 +537,8 @@
       ]
     },
     {
-      "id": "P3-ODP-1.2",
-      "path": "fixtures/validation/corpus/P3-ODP-1.2.odp",
+      "id": "VALIDATION-ODP-1.2",
+      "path": "fixtures/validation/corpus/VALIDATION-ODP-1.2.odp",
       "odfVersion": "1.2",
       "family": "ODP",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -612,8 +612,8 @@
       ]
     },
     {
-      "id": "P3-ODP-1.3",
-      "path": "fixtures/validation/corpus/P3-ODP-1.3.odp",
+      "id": "VALIDATION-ODP-1.3",
+      "path": "fixtures/validation/corpus/VALIDATION-ODP-1.3.odp",
       "odfVersion": "1.3",
       "family": "ODP",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -687,8 +687,8 @@
       ]
     },
     {
-      "id": "P3-ODP-1.4",
-      "path": "fixtures/validation/corpus/P3-ODP-1.4.odp",
+      "id": "VALIDATION-ODP-1.4",
+      "path": "fixtures/validation/corpus/VALIDATION-ODP-1.4.odp",
       "odfVersion": "1.4",
       "family": "ODP",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -764,8 +764,8 @@
   ],
   "mutations": [
     {
-      "id": "P3-ODT-1.2-CONTENT-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODT-1.2-CONTENT-UNKNOWN-ELEMENT.odt",
+      "id": "VALIDATION-ODT-1.2-CONTENT-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODT-1.2-CONTENT-UNKNOWN-ELEMENT.odt",
       "odfVersion": "1.2",
       "family": "ODT",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -845,14 +845,14 @@
           "sha256": "3b59ac7358f1e9275d9cb68ae2737992946577963a480e2f04deae208e4d4a82"
         }
       ],
-      "baseCaseId": "P3-ODT-1.2",
+      "baseCaseId": "VALIDATION-ODT-1.2",
       "mutation": "CONTENT-UNKNOWN-ELEMENT",
       "changedPart": "content.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODT-1.2-STYLES-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODT-1.2-STYLES-UNKNOWN-ELEMENT.odt",
+      "id": "VALIDATION-ODT-1.2-STYLES-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODT-1.2-STYLES-UNKNOWN-ELEMENT.odt",
       "odfVersion": "1.2",
       "family": "ODT",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -932,14 +932,14 @@
           "sha256": "3b59ac7358f1e9275d9cb68ae2737992946577963a480e2f04deae208e4d4a82"
         }
       ],
-      "baseCaseId": "P3-ODT-1.2",
+      "baseCaseId": "VALIDATION-ODT-1.2",
       "mutation": "STYLES-UNKNOWN-ELEMENT",
       "changedPart": "styles.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODT-1.2-MANIFEST-MISSING-MEDIA-TYPE",
-      "path": "fixtures/validation/mutations/P3-ODT-1.2-MANIFEST-MISSING-MEDIA-TYPE.odt",
+      "id": "VALIDATION-ODT-1.2-MANIFEST-MISSING-MEDIA-TYPE",
+      "path": "fixtures/validation/mutations/VALIDATION-ODT-1.2-MANIFEST-MISSING-MEDIA-TYPE.odt",
       "odfVersion": "1.2",
       "family": "ODT",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -1019,14 +1019,14 @@
           "sha256": "b8965c64a5ff0cbc23fd5a32ad24ea6322cc929c3a6984ae00379823e687421d"
         }
       ],
-      "baseCaseId": "P3-ODT-1.2",
+      "baseCaseId": "VALIDATION-ODT-1.2",
       "mutation": "MANIFEST-MISSING-MEDIA-TYPE",
       "changedPart": "META-INF/manifest.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODT-1.3-CONTENT-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODT-1.3-CONTENT-UNKNOWN-ELEMENT.odt",
+      "id": "VALIDATION-ODT-1.3-CONTENT-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODT-1.3-CONTENT-UNKNOWN-ELEMENT.odt",
       "odfVersion": "1.3",
       "family": "ODT",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -1106,14 +1106,14 @@
           "sha256": "4677224bc3f703ce0ade7661df285b9598d7c314f1529e44bce952a6ec09058d"
         }
       ],
-      "baseCaseId": "P3-ODT-1.3",
+      "baseCaseId": "VALIDATION-ODT-1.3",
       "mutation": "CONTENT-UNKNOWN-ELEMENT",
       "changedPart": "content.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODT-1.3-STYLES-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODT-1.3-STYLES-UNKNOWN-ELEMENT.odt",
+      "id": "VALIDATION-ODT-1.3-STYLES-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODT-1.3-STYLES-UNKNOWN-ELEMENT.odt",
       "odfVersion": "1.3",
       "family": "ODT",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -1193,14 +1193,14 @@
           "sha256": "4677224bc3f703ce0ade7661df285b9598d7c314f1529e44bce952a6ec09058d"
         }
       ],
-      "baseCaseId": "P3-ODT-1.3",
+      "baseCaseId": "VALIDATION-ODT-1.3",
       "mutation": "STYLES-UNKNOWN-ELEMENT",
       "changedPart": "styles.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODT-1.3-MANIFEST-MISSING-MEDIA-TYPE",
-      "path": "fixtures/validation/mutations/P3-ODT-1.3-MANIFEST-MISSING-MEDIA-TYPE.odt",
+      "id": "VALIDATION-ODT-1.3-MANIFEST-MISSING-MEDIA-TYPE",
+      "path": "fixtures/validation/mutations/VALIDATION-ODT-1.3-MANIFEST-MISSING-MEDIA-TYPE.odt",
       "odfVersion": "1.3",
       "family": "ODT",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -1280,14 +1280,14 @@
           "sha256": "ecb738e5cf265821e8c699bd9979ebc8f2f47b993554cf9f3f6615c4ea6e5e2e"
         }
       ],
-      "baseCaseId": "P3-ODT-1.3",
+      "baseCaseId": "VALIDATION-ODT-1.3",
       "mutation": "MANIFEST-MISSING-MEDIA-TYPE",
       "changedPart": "META-INF/manifest.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODT-1.4-CONTENT-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODT-1.4-CONTENT-UNKNOWN-ELEMENT.odt",
+      "id": "VALIDATION-ODT-1.4-CONTENT-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODT-1.4-CONTENT-UNKNOWN-ELEMENT.odt",
       "odfVersion": "1.4",
       "family": "ODT",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -1367,14 +1367,14 @@
           "sha256": "59a0926acbc5785c67b474521a413ccb21ce59c481c448e871c61143220bcc64"
         }
       ],
-      "baseCaseId": "P3-ODT-1.4",
+      "baseCaseId": "VALIDATION-ODT-1.4",
       "mutation": "CONTENT-UNKNOWN-ELEMENT",
       "changedPart": "content.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODT-1.4-STYLES-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODT-1.4-STYLES-UNKNOWN-ELEMENT.odt",
+      "id": "VALIDATION-ODT-1.4-STYLES-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODT-1.4-STYLES-UNKNOWN-ELEMENT.odt",
       "odfVersion": "1.4",
       "family": "ODT",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -1454,14 +1454,14 @@
           "sha256": "59a0926acbc5785c67b474521a413ccb21ce59c481c448e871c61143220bcc64"
         }
       ],
-      "baseCaseId": "P3-ODT-1.4",
+      "baseCaseId": "VALIDATION-ODT-1.4",
       "mutation": "STYLES-UNKNOWN-ELEMENT",
       "changedPart": "styles.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODT-1.4-MANIFEST-MISSING-MEDIA-TYPE",
-      "path": "fixtures/validation/mutations/P3-ODT-1.4-MANIFEST-MISSING-MEDIA-TYPE.odt",
+      "id": "VALIDATION-ODT-1.4-MANIFEST-MISSING-MEDIA-TYPE",
+      "path": "fixtures/validation/mutations/VALIDATION-ODT-1.4-MANIFEST-MISSING-MEDIA-TYPE.odt",
       "odfVersion": "1.4",
       "family": "ODT",
       "mimeType": "application/vnd.oasis.opendocument.text",
@@ -1541,14 +1541,14 @@
           "sha256": "df469337204cc40c4b5226462433b0798c628d19fdc7f6156384a52e861569b9"
         }
       ],
-      "baseCaseId": "P3-ODT-1.4",
+      "baseCaseId": "VALIDATION-ODT-1.4",
       "mutation": "MANIFEST-MISSING-MEDIA-TYPE",
       "changedPart": "META-INF/manifest.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODS-1.2-CONTENT-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODS-1.2-CONTENT-UNKNOWN-ELEMENT.ods",
+      "id": "VALIDATION-ODS-1.2-CONTENT-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODS-1.2-CONTENT-UNKNOWN-ELEMENT.ods",
       "odfVersion": "1.2",
       "family": "ODS",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -1628,14 +1628,14 @@
           "sha256": "2cd134bae99cab1e7b3771fd2aa3ab6ca87de92499cb1d37226b5139a1fba555"
         }
       ],
-      "baseCaseId": "P3-ODS-1.2",
+      "baseCaseId": "VALIDATION-ODS-1.2",
       "mutation": "CONTENT-UNKNOWN-ELEMENT",
       "changedPart": "content.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODS-1.2-STYLES-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODS-1.2-STYLES-UNKNOWN-ELEMENT.ods",
+      "id": "VALIDATION-ODS-1.2-STYLES-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODS-1.2-STYLES-UNKNOWN-ELEMENT.ods",
       "odfVersion": "1.2",
       "family": "ODS",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -1715,14 +1715,14 @@
           "sha256": "2cd134bae99cab1e7b3771fd2aa3ab6ca87de92499cb1d37226b5139a1fba555"
         }
       ],
-      "baseCaseId": "P3-ODS-1.2",
+      "baseCaseId": "VALIDATION-ODS-1.2",
       "mutation": "STYLES-UNKNOWN-ELEMENT",
       "changedPart": "styles.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODS-1.2-MANIFEST-MISSING-MEDIA-TYPE",
-      "path": "fixtures/validation/mutations/P3-ODS-1.2-MANIFEST-MISSING-MEDIA-TYPE.ods",
+      "id": "VALIDATION-ODS-1.2-MANIFEST-MISSING-MEDIA-TYPE",
+      "path": "fixtures/validation/mutations/VALIDATION-ODS-1.2-MANIFEST-MISSING-MEDIA-TYPE.ods",
       "odfVersion": "1.2",
       "family": "ODS",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -1802,14 +1802,14 @@
           "sha256": "d0fe3a2107213d38d759ae995e247bd8dcca50352a928063dc9f232fe09100c0"
         }
       ],
-      "baseCaseId": "P3-ODS-1.2",
+      "baseCaseId": "VALIDATION-ODS-1.2",
       "mutation": "MANIFEST-MISSING-MEDIA-TYPE",
       "changedPart": "META-INF/manifest.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODS-1.3-CONTENT-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODS-1.3-CONTENT-UNKNOWN-ELEMENT.ods",
+      "id": "VALIDATION-ODS-1.3-CONTENT-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODS-1.3-CONTENT-UNKNOWN-ELEMENT.ods",
       "odfVersion": "1.3",
       "family": "ODS",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -1889,14 +1889,14 @@
           "sha256": "7070b81c2ab0fb0d87e57f8d80665b41cac105f72ce14c59b90ab4fc0ab53f1d"
         }
       ],
-      "baseCaseId": "P3-ODS-1.3",
+      "baseCaseId": "VALIDATION-ODS-1.3",
       "mutation": "CONTENT-UNKNOWN-ELEMENT",
       "changedPart": "content.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODS-1.3-STYLES-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODS-1.3-STYLES-UNKNOWN-ELEMENT.ods",
+      "id": "VALIDATION-ODS-1.3-STYLES-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODS-1.3-STYLES-UNKNOWN-ELEMENT.ods",
       "odfVersion": "1.3",
       "family": "ODS",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -1976,14 +1976,14 @@
           "sha256": "7070b81c2ab0fb0d87e57f8d80665b41cac105f72ce14c59b90ab4fc0ab53f1d"
         }
       ],
-      "baseCaseId": "P3-ODS-1.3",
+      "baseCaseId": "VALIDATION-ODS-1.3",
       "mutation": "STYLES-UNKNOWN-ELEMENT",
       "changedPart": "styles.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODS-1.3-MANIFEST-MISSING-MEDIA-TYPE",
-      "path": "fixtures/validation/mutations/P3-ODS-1.3-MANIFEST-MISSING-MEDIA-TYPE.ods",
+      "id": "VALIDATION-ODS-1.3-MANIFEST-MISSING-MEDIA-TYPE",
+      "path": "fixtures/validation/mutations/VALIDATION-ODS-1.3-MANIFEST-MISSING-MEDIA-TYPE.ods",
       "odfVersion": "1.3",
       "family": "ODS",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -2063,14 +2063,14 @@
           "sha256": "c543c8e98c34853b3f9fdeaec5abec390aa151d1078c35729f3adb9dfa050337"
         }
       ],
-      "baseCaseId": "P3-ODS-1.3",
+      "baseCaseId": "VALIDATION-ODS-1.3",
       "mutation": "MANIFEST-MISSING-MEDIA-TYPE",
       "changedPart": "META-INF/manifest.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODS-1.4-CONTENT-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODS-1.4-CONTENT-UNKNOWN-ELEMENT.ods",
+      "id": "VALIDATION-ODS-1.4-CONTENT-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODS-1.4-CONTENT-UNKNOWN-ELEMENT.ods",
       "odfVersion": "1.4",
       "family": "ODS",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -2150,14 +2150,14 @@
           "sha256": "c259dbd8a02eccddf37ae8984631d331096ffad3592427e00daeab9b7e0a5add"
         }
       ],
-      "baseCaseId": "P3-ODS-1.4",
+      "baseCaseId": "VALIDATION-ODS-1.4",
       "mutation": "CONTENT-UNKNOWN-ELEMENT",
       "changedPart": "content.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODS-1.4-STYLES-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODS-1.4-STYLES-UNKNOWN-ELEMENT.ods",
+      "id": "VALIDATION-ODS-1.4-STYLES-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODS-1.4-STYLES-UNKNOWN-ELEMENT.ods",
       "odfVersion": "1.4",
       "family": "ODS",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -2237,14 +2237,14 @@
           "sha256": "c259dbd8a02eccddf37ae8984631d331096ffad3592427e00daeab9b7e0a5add"
         }
       ],
-      "baseCaseId": "P3-ODS-1.4",
+      "baseCaseId": "VALIDATION-ODS-1.4",
       "mutation": "STYLES-UNKNOWN-ELEMENT",
       "changedPart": "styles.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODS-1.4-MANIFEST-MISSING-MEDIA-TYPE",
-      "path": "fixtures/validation/mutations/P3-ODS-1.4-MANIFEST-MISSING-MEDIA-TYPE.ods",
+      "id": "VALIDATION-ODS-1.4-MANIFEST-MISSING-MEDIA-TYPE",
+      "path": "fixtures/validation/mutations/VALIDATION-ODS-1.4-MANIFEST-MISSING-MEDIA-TYPE.ods",
       "odfVersion": "1.4",
       "family": "ODS",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
@@ -2324,14 +2324,14 @@
           "sha256": "169ebb24826e697d336151fa03e09d4ef91ecd1e0da990dfdbce2b0ffebdd86c"
         }
       ],
-      "baseCaseId": "P3-ODS-1.4",
+      "baseCaseId": "VALIDATION-ODS-1.4",
       "mutation": "MANIFEST-MISSING-MEDIA-TYPE",
       "changedPart": "META-INF/manifest.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODP-1.2-CONTENT-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODP-1.2-CONTENT-UNKNOWN-ELEMENT.odp",
+      "id": "VALIDATION-ODP-1.2-CONTENT-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODP-1.2-CONTENT-UNKNOWN-ELEMENT.odp",
       "odfVersion": "1.2",
       "family": "ODP",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -2403,14 +2403,14 @@
           "sha256": "f8de689fde948c37f4a2b8a5f43f2f10d98b1ddf10a22e72f306837fdffe6515"
         }
       ],
-      "baseCaseId": "P3-ODP-1.2",
+      "baseCaseId": "VALIDATION-ODP-1.2",
       "mutation": "CONTENT-UNKNOWN-ELEMENT",
       "changedPart": "content.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODP-1.2-STYLES-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODP-1.2-STYLES-UNKNOWN-ELEMENT.odp",
+      "id": "VALIDATION-ODP-1.2-STYLES-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODP-1.2-STYLES-UNKNOWN-ELEMENT.odp",
       "odfVersion": "1.2",
       "family": "ODP",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -2482,14 +2482,14 @@
           "sha256": "f8de689fde948c37f4a2b8a5f43f2f10d98b1ddf10a22e72f306837fdffe6515"
         }
       ],
-      "baseCaseId": "P3-ODP-1.2",
+      "baseCaseId": "VALIDATION-ODP-1.2",
       "mutation": "STYLES-UNKNOWN-ELEMENT",
       "changedPart": "styles.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODP-1.2-MANIFEST-MISSING-MEDIA-TYPE",
-      "path": "fixtures/validation/mutations/P3-ODP-1.2-MANIFEST-MISSING-MEDIA-TYPE.odp",
+      "id": "VALIDATION-ODP-1.2-MANIFEST-MISSING-MEDIA-TYPE",
+      "path": "fixtures/validation/mutations/VALIDATION-ODP-1.2-MANIFEST-MISSING-MEDIA-TYPE.odp",
       "odfVersion": "1.2",
       "family": "ODP",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -2561,14 +2561,14 @@
           "sha256": "184a8ebc823bc97f489eb3b0ac9e40a0b9eb95503c58acb48866d3c1765a2a09"
         }
       ],
-      "baseCaseId": "P3-ODP-1.2",
+      "baseCaseId": "VALIDATION-ODP-1.2",
       "mutation": "MANIFEST-MISSING-MEDIA-TYPE",
       "changedPart": "META-INF/manifest.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODP-1.3-CONTENT-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODP-1.3-CONTENT-UNKNOWN-ELEMENT.odp",
+      "id": "VALIDATION-ODP-1.3-CONTENT-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODP-1.3-CONTENT-UNKNOWN-ELEMENT.odp",
       "odfVersion": "1.3",
       "family": "ODP",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -2640,14 +2640,14 @@
           "sha256": "26616ae52463778ec3eb24f292f83c870d26c158e7484f4580ded8457235d5e0"
         }
       ],
-      "baseCaseId": "P3-ODP-1.3",
+      "baseCaseId": "VALIDATION-ODP-1.3",
       "mutation": "CONTENT-UNKNOWN-ELEMENT",
       "changedPart": "content.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODP-1.3-STYLES-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODP-1.3-STYLES-UNKNOWN-ELEMENT.odp",
+      "id": "VALIDATION-ODP-1.3-STYLES-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODP-1.3-STYLES-UNKNOWN-ELEMENT.odp",
       "odfVersion": "1.3",
       "family": "ODP",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -2719,14 +2719,14 @@
           "sha256": "26616ae52463778ec3eb24f292f83c870d26c158e7484f4580ded8457235d5e0"
         }
       ],
-      "baseCaseId": "P3-ODP-1.3",
+      "baseCaseId": "VALIDATION-ODP-1.3",
       "mutation": "STYLES-UNKNOWN-ELEMENT",
       "changedPart": "styles.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODP-1.3-MANIFEST-MISSING-MEDIA-TYPE",
-      "path": "fixtures/validation/mutations/P3-ODP-1.3-MANIFEST-MISSING-MEDIA-TYPE.odp",
+      "id": "VALIDATION-ODP-1.3-MANIFEST-MISSING-MEDIA-TYPE",
+      "path": "fixtures/validation/mutations/VALIDATION-ODP-1.3-MANIFEST-MISSING-MEDIA-TYPE.odp",
       "odfVersion": "1.3",
       "family": "ODP",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -2798,14 +2798,14 @@
           "sha256": "1de1decc8fc16e31abac710a15e3140287eddbfcd8cf9a0dea94e0a11b53a0ce"
         }
       ],
-      "baseCaseId": "P3-ODP-1.3",
+      "baseCaseId": "VALIDATION-ODP-1.3",
       "mutation": "MANIFEST-MISSING-MEDIA-TYPE",
       "changedPart": "META-INF/manifest.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODP-1.4-CONTENT-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODP-1.4-CONTENT-UNKNOWN-ELEMENT.odp",
+      "id": "VALIDATION-ODP-1.4-CONTENT-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODP-1.4-CONTENT-UNKNOWN-ELEMENT.odp",
       "odfVersion": "1.4",
       "family": "ODP",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -2877,14 +2877,14 @@
           "sha256": "1280055a60a1a6a31bb7b5e1cb0b5612fed14ca081cc394d2e63f56c1468614e"
         }
       ],
-      "baseCaseId": "P3-ODP-1.4",
+      "baseCaseId": "VALIDATION-ODP-1.4",
       "mutation": "CONTENT-UNKNOWN-ELEMENT",
       "changedPart": "content.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODP-1.4-STYLES-UNKNOWN-ELEMENT",
-      "path": "fixtures/validation/mutations/P3-ODP-1.4-STYLES-UNKNOWN-ELEMENT.odp",
+      "id": "VALIDATION-ODP-1.4-STYLES-UNKNOWN-ELEMENT",
+      "path": "fixtures/validation/mutations/VALIDATION-ODP-1.4-STYLES-UNKNOWN-ELEMENT.odp",
       "odfVersion": "1.4",
       "family": "ODP",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -2956,14 +2956,14 @@
           "sha256": "1280055a60a1a6a31bb7b5e1cb0b5612fed14ca081cc394d2e63f56c1468614e"
         }
       ],
-      "baseCaseId": "P3-ODP-1.4",
+      "baseCaseId": "VALIDATION-ODP-1.4",
       "mutation": "STYLES-UNKNOWN-ELEMENT",
       "changedPart": "styles.xml",
       "expectedSchemaVerdict": "INVALID"
     },
     {
-      "id": "P3-ODP-1.4-MANIFEST-MISSING-MEDIA-TYPE",
-      "path": "fixtures/validation/mutations/P3-ODP-1.4-MANIFEST-MISSING-MEDIA-TYPE.odp",
+      "id": "VALIDATION-ODP-1.4-MANIFEST-MISSING-MEDIA-TYPE",
+      "path": "fixtures/validation/mutations/VALIDATION-ODP-1.4-MANIFEST-MISSING-MEDIA-TYPE.odp",
       "odfVersion": "1.4",
       "family": "ODP",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
@@ -3035,7 +3035,7 @@
           "sha256": "83c2c387b95ed68615dd993006fe813f09d1b4469ebdd4ae2bd2c59095ccfb94"
         }
       ],
-      "baseCaseId": "P3-ODP-1.4",
+      "baseCaseId": "VALIDATION-ODP-1.4",
       "mutation": "MANIFEST-MISSING-MEDIA-TYPE",
       "changedPart": "META-INF/manifest.xml",
       "expectedSchemaVerdict": "INVALID"

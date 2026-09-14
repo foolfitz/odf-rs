@@ -18,10 +18,10 @@ import pathlib
 import xml.etree.ElementTree as ElementTree
 import zipfile
 
-BASE = pathlib.Path("fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt")
+BASE = pathlib.Path("fixtures/styles/corpus/STYLES-ODT-STYLE-CHAIN.odt")
 OUTPUT_DIR = pathlib.Path("fixtures/repair")
 LOCK = OUTPUT_DIR / "fixtures-lock.json"
-PREFIX = "P7-ADR0098-CELL-"
+PREFIX = "REPAIR-CELL-DELETE-"
 
 OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 STYLE = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
@@ -121,55 +121,55 @@ STYLE_MAP = (
 )
 
 FIXTURES = {
-    PREFIX + "ROW01-ORPHAN.odt": lambda: document(
+    PREFIX + "ORPHAN.odt": lambda: document(
         table_styles() + CELL_USED + CELL_ORPHAN + CELL_COVERED_ONLY,
         table(row(cell("CA") + covered("CC"))),
     ),
-    PREFIX + "ROW02-COVERED-ONLY.odt": lambda: document(
+    PREFIX + "COVERED-ONLY.odt": lambda: document(
         table_styles() + CELL_USED + CELL_ORPHAN,
         table(row(cell("CA") + covered("CB"))),
     ),
-    PREFIX + "ROW03-LOEXT-CELL.odt": lambda: document(
+    PREFIX + "LOEXT-CELL.odt": lambda: document(
         table_styles() + CELL_USED + CELL_ORPHAN,
         table(row(cell("CA") + loext_cell("CB"))),
         NS + f' xmlns:loext="{LOEXT}"',
     ),
-    PREFIX + "ROW04-COLUMN-DEFAULT.odt": lambda: document(
+    PREFIX + "COLUMN-DEFAULT.odt": lambda: document(
         table_styles() + CELL_USED + CELL_ORPHAN,
         table(row(cell("CA")), ' table:default-cell-style-name="CA"'),
     ),
-    PREFIX + "ROW05-LIST-TOKEN.odt": lambda: document(
+    PREFIX + "LIST-TOKEN.odt": lambda: document(
         table_styles() + CELL_USED + CELL_ORPHAN,
         table(row(cell("CA")))
         + '<text:p text:class-names="Standard CB">x</text:p>',
     ),
-    PREFIX + "ROW06-STYLE-MAP.odt": lambda: document(
+    PREFIX + "STYLE-MAP.odt": lambda: document(
         table_styles() + cell_style("CA", "0.1in", STYLE_MAP) + CELL_ORPHAN,
         table(row(cell("CA"))),
     ),
-    PREFIX + "ROW07-AUTO-CHAIN.odt": lambda: document(
+    PREFIX + "AUTO-CHAIN.odt": lambda: document(
         table_styles()
         + CELL_USED
         + CELL_ORPHAN
         + cell_style("CD", "0.4in", parent="CA"),
         table(row(cell("CA") + cell("CD"))),
     ),
-    PREFIX + "ROW08-NAME-MISSING.odt": lambda: document(
+    PREFIX + "NAME-MISSING.odt": lambda: document(
         table_styles() + CELL_USED + cell_style(None, "0.5in") + CELL_ORPHAN,
         table(row(cell("CA"))),
     ),
-    PREFIX + "ROW09-FAMILY-COLLISION.odt": lambda: document(
+    PREFIX + "FAMILY-COLLISION.odt": lambda: document(
         table_styles()
         + paragraph_style("SHARED", "0.1in")
         + cell_style("SHARED", "0.2in")
         + CELL_USED,
         table(row(cell("CA"))) + paragraph("SHARED"),
     ),
-    PREFIX + "ROW13-NO-CELL-DEFINITIONS.odt": lambda: document(
+    PREFIX + "NO-CELL-DEFINITIONS.odt": lambda: document(
         paragraph_style("PA", "0.1in") + paragraph_style("PB", "0.2in"),
         paragraph("PA"),
     ),
-    PREFIX + "ROW17-SPREADSHEET.odt": lambda: document(
+    PREFIX + "SPREADSHEET.odt": lambda: document(
         table_styles() + CELL_USED + CELL_ORPHAN,
         table(row(cell("CA"))),
         family="spreadsheet",
@@ -234,7 +234,7 @@ def main() -> int:
     fixtures = lock["fixtures"]
     for name, builder in sorted(FIXTURES.items()):
         content = builder()
-        if name == PREFIX + "ROW04-COLUMN-DEFAULT.odt":
+        if name == PREFIX + "COLUMN-DEFAULT.odt":
             assert_row4_structure(content)
         target = OUTPUT_DIR / name
         repackage(content, target)

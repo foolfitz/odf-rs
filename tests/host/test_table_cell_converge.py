@@ -18,7 +18,7 @@ BINARY = pathlib.Path(
     os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool")
 )
 FIXTURES = ROOT / "fixtures/repair"
-PREFIX = "P7-ADR0097-CELL-"
+PREFIX = "REPAIR-CELL-CONVERGE-"
 REGISTRY = json.loads((ROOT / "schemas/operations/registry.json").read_text())
 
 

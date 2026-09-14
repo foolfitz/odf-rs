@@ -1,6 +1,6 @@
 {
-  "source": "P2-MEDIA.odt",
-  "output": "output/P2-MEDIA.odt",
+  "source": "PRESERVATION-MEDIA.odt",
+  "output": "output/PRESERVATION-MEDIA.odt",
   "part": "content.xml",
   "anchor": {
     "kind": "bookmark",

@@ -2674,7 +2674,7 @@ mod tests {
 
     #[test]
     fn five_package_boundaries_pass_at_the_limit_and_fail_one_over() {
-        let bytes = include_bytes!("../../../fixtures/validation/corpus/P3-ODT-1.4.odt");
+        let bytes = include_bytes!("../../../fixtures/validation/corpus/VALIDATION-ODT-1.4.odt");
         let baseline = inspect_package(
             &mut Cursor::new(bytes.as_slice()),
             &ResourceLimits::default(),
@@ -2825,7 +2825,7 @@ mod tests {
             }));
         }
 
-        let bytes = include_bytes!("../../../fixtures/validation/corpus/P3-ODT-1.4.odt");
+        let bytes = include_bytes!("../../../fixtures/validation/corpus/VALIDATION-ODT-1.4.odt");
         let limits = ResourceLimits::default();
         let controls = {
             let cancelled = ExecutionControl::for_limits(&limits);

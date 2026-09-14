@@ -6,13 +6,13 @@
   "license": "MIT OR Apache-2.0",
   "baseCorpusRevision": "2026-08-03.4",
   "baseCorpusManifestSha256": "60fc2bd307922f345741454e4f27c45261a4bbb43cd2c1730840b2761aebc61f",
-  "supersedesForOdpOnly": "fixtures/preservation/cases.json#P2-ODP",
+  "supersedesForOdpOnly": "fixtures/preservation/cases.json#PRESERVATION-ODP",
   "reason": "text:bookmark ODP fixture failed mandatory LibreOffice baseline",
   "cases": [
     {
-      "id": "P2-ODP-v2",
+      "id": "PRESERVATION-ODP-v2",
       "family": "ODP",
-      "path": "fixtures/preservation-odp-v2/P2-ODP-v2.odp",
+      "path": "fixtures/preservation-odp-v2/PRESERVATION-ODP-v2.odp",
       "license": "MIT OR Apache-2.0",
       "odfVersion": "1.4",
       "mime": "application/vnd.oasis.opendocument.presentation",
@@ -113,7 +113,7 @@
         "builder": "experiments/EXP-P2-008-odp-anchor-correction/probe/build.py",
         "transformation": "byte-identical copy"
       },
-      "casePath": "fixtures/preservation-odp-v2/cases/P2-ODP-v2.json",
+      "casePath": "fixtures/preservation-odp-v2/cases/PRESERVATION-ODP-v2.json",
       "caseSha256": "5556aa61e1ab3f82422f877423723aae9a39920d37f249556a5e0a858a7e45de"
     }
   ]

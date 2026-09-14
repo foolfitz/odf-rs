@@ -46,7 +46,7 @@ from odf_rs_lab import RustToolHost, ToolConfig
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
 CORPUS_MIN = ROOT / "fixtures/corpus/CORPUS-ODT-MIN.odt"
-REPAIR_CONVERGE = ROOT / "fixtures/repair/P7-REPAIR-CONVERGE.odt"
+REPAIR_CONVERGE = ROOT / "fixtures/repair/REPAIR-CONVERGE.odt"
 
 # converge's production version is read from the registry and **not
 # hardcoded** — a hardcoded version would, after the next bump, get

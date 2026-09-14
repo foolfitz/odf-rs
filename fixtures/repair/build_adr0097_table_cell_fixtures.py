@@ -17,10 +17,10 @@ import json
 import pathlib
 import zipfile
 
-BASE = pathlib.Path("fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt")
+BASE = pathlib.Path("fixtures/styles/corpus/STYLES-ODT-STYLE-CHAIN.odt")
 OUTPUT_DIR = pathlib.Path("fixtures/repair")
 LOCK = OUTPUT_DIR / "fixtures-lock.json"
-PREFIX = "P7-ADR0097-CELL-"
+PREFIX = "REPAIR-CELL-CONVERGE-"
 
 NS = (
     'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'

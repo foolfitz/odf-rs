@@ -28,7 +28,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
 FIXTURES = ROOT / "fixtures/repair"
 
-TEXT_ORPHANS = "P7-REPAIR-TEXT-ORPHANS.odt"
+TEXT_ORPHANS = "REPAIR-TEXT-ORPHANS.odt"
 
 REGISTRY = json.loads((ROOT / "schemas/operations/registry.json").read_text())
 # delete's production version is read from the registry and **not hardcoded**

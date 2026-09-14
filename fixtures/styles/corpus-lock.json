@@ -1,7 +1,7 @@
 {
  "corpusRevision": "2026-08-06.1",
  "fixtures": {
-  "P7-ODT-AUTOMATIC.odt": {
+  "STYLES-ODT-AUTOMATIC.odt": {
    "bytes": 7529,
    "entries": [
     {
@@ -74,7 +74,7 @@
     "oxodfToolSchemaValid": true
    }
   },
-  "P7-ODT-CONVERTED-LIKE.odt": {
+  "STYLES-ODT-CONVERTED-LIKE.odt": {
    "bytes": 7624,
    "entries": [
     {
@@ -147,7 +147,7 @@
     "oxodfToolSchemaValid": true
    }
   },
-  "P7-ODT-STYLE-CHAIN.odt": {
+  "STYLES-ODT-STYLE-CHAIN.odt": {
    "bytes": 7403,
    "entries": [
     {
@@ -225,7 +225,7 @@
  "license": "MIT OR Apache-2.0",
  "provenance": {
   "baseFixture": {
-   "path": "fixtures/operations/corpus/P5-ODT-MIN.odt",
+   "path": "fixtures/operations/corpus/OPERATIONS-ODT-MIN.odt",
    "sha256": "95da20177fd9c5400fb82e2e76c45f165461663f46fbbeb26d3de5138e1ab29c"
   },
   "method": "content.xml and styles.xml are each replaced wholesale from the locked base; every other entry and its ZIP metadata are carried over unchanged.",

@@ -1,35 +1,35 @@
 {
  "base": {
-  "path": "fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt",
+  "path": "fixtures/styles/corpus/STYLES-ODT-STYLE-CHAIN.odt",
   "sha256": "c6addac1055af35d31447d028102b42fad6cf8fe99494ec4996ca379fc3b6fa4"
  },
  "decision": "decisions/ADR-0038-extended-conformance-validation-profile.md",
  "fixtures": {
-  "P7-EXT-BOTH-PARTS-ABSENT.odt": {
+  "EXTENDED-BOTH-PARTS-ABSENT.odt": {
    "bytes": 5809,
    "sha256": "24fc677cdd6b3c9445ce5bfac6aee300f919b430544528cf0ce06b0505e014bd"
   },
-  "P7-EXT-DANGLING-LINK.odt": {
+  "EXTENDED-DANGLING-LINK.odt": {
    "bytes": 7519,
    "sha256": "b92fe8c416d1fd961c5626ec3005ac7476e5db6bc221c795939a04fc6ca0f80b"
   },
-  "P7-EXT-DANGLING-REF.odt": {
+  "EXTENDED-DANGLING-REF.odt": {
    "bytes": 7595,
    "sha256": "849d8f5969ac434f882a9e47f508b02ccc68b9407cdc86a2c4f52c1588a399c2"
   },
-  "P7-EXT-FOREIGN.odt": {
+  "EXTENDED-FOREIGN.odt": {
    "bytes": 7474,
    "sha256": "d72d9cf84ab2e62d82ff16d1031699e439b1f942c5fb696d5fff1449e55991e7"
   },
-  "P7-EXT-REAL-ERROR.odt": {
+  "EXTENDED-REAL-ERROR.odt": {
    "bytes": 7411,
    "sha256": "e3527d4be229bd626a2864e97c230a0837d33be9f8de28b3045f5fb057280309"
   },
-  "P7-EXT-TRAVERSAL-LINK.odt": {
+  "EXTENDED-TRAVERSAL-LINK.odt": {
    "bytes": 7523,
    "sha256": "ed8bc3719120a3f0de9817f7ee866ea2b78e961ecc0fb72976a61761a738fc68"
   },
-  "P7-EXT-TRAVERSAL-REF.odt": {
+  "EXTENDED-TRAVERSAL-REF.odt": {
    "bytes": 7591,
    "sha256": "4e5f008400e43751197b27c27a4612105afaba0b863ba8312dab05a6c1b7c09d"
   }

@@ -721,7 +721,7 @@ mod tests {
                 ],
             ),
             (
-                "P3-QNAME-URI-CONTROL",
+                "VALIDATION-QNAME-URI-CONTROL",
                 FIXTURE_ROOT,
                 "qname-value-uri.rng",
                 vec![

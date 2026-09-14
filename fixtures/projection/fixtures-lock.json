@@ -1,31 +1,31 @@
 {
  "fixtures": {
-  "P7-PROJ-COLUMN-DEFAULT.odt": {
+  "PROJECTION-COLUMN-DEFAULT.odt": {
    "bytes": 7514,
    "set": "ADR-0034",
    "sha256": "9a2728adb326f1198206183621399e20fe42a36e373f7fc7a5194195360a9919"
   },
-  "P7-PROJ-COVERED-CELL.odt": {
+  "PROJECTION-COVERED-CELL.odt": {
    "bytes": 7566,
    "set": "ADR-0034",
    "sha256": "e2f7dc3c5944321ddc41787adfb2057938c0f6c1c7c46e81718750558d304cf1"
   },
-  "P7-PROJ-ROW-DEFAULT.odt": {
+  "PROJECTION-ROW-DEFAULT.odt": {
    "bytes": 7517,
    "set": "ADR-0034",
    "sha256": "b8478d4ec95a4efc077087d22928ab40237f679f10107a2474991713f17b5844"
   },
-  "P7-PROJ-STYLED-FRAME.odt": {
+  "PROJECTION-STYLED-FRAME.odt": {
    "bytes": 7514,
    "set": "ADR-0034",
    "sha256": "bd7ef6f86b5d587b9fe8587f299698c339f828a464a1d037000c7caf6745423e"
   },
-  "P7-PROJ-STYLED-TABLE.odt": {
+  "PROJECTION-STYLED-TABLE.odt": {
    "bytes": 7553,
    "set": "ADR-0034",
    "sha256": "630c1ccfceb369ffbcb349a45b90557deccb85f7d48e5cab94c13241e53308e2"
   },
-  "P7-PROJ-UNCLASSIFIED-REF.odt": {
+  "PROJECTION-UNCLASSIFIED-REF.odt": {
    "bytes": 7565,
    "set": "ADR-0034",
    "sha256": "4f7c84030d2bc216996557d13306eec182c5f27091e81a7b24d5a0093fd60b3b"
@@ -116,13 +116,13 @@
    "sha256": "ad49f575fb893796e41ae4d7e55288290b8fbfd9410cf83c135945b06f57eaea"
   }
  },
- "note": "Synthetic fixtures; they carry no claim about any real-world document. schemaVersion 2 (landed with ADR-0091): this directory now has two fixture sets from different sources, so each row's base and rationale are listed explicitly under `sets`, named by `fixtures[*].set`, rather than relying on a single top-level base/decision -- ADR-0034's six fixtures are rewritten from `fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt`, and ADR-0091's seventeen are rewritten from `fixtures/corpus/CORPUS-ODT-MIN.odt`. `tools/build_projection_fixtures.py` is only the recipe for ADR-0034's six; the recipe for ADR-0091's seventeen is `probes/2026-09-04d-adr-0091-acceptance-instruments/build_syn.py` -- its output has already been committed, and the bytes themselves are what the acceptance criteria name, so it must not be rebuilt and overwritten.",
+ "note": "Synthetic fixtures; they carry no claim about any real-world document. schemaVersion 2 (landed with ADR-0091): this directory now has two fixture sets from different sources, so each row's base and rationale are listed explicitly under `sets`, named by `fixtures[*].set`, rather than relying on a single top-level base/decision -- ADR-0034's six fixtures are rewritten from `fixtures/styles/corpus/STYLES-ODT-STYLE-CHAIN.odt`, and ADR-0091's seventeen are rewritten from `fixtures/corpus/CORPUS-ODT-MIN.odt`. `tools/build_projection_fixtures.py` is only the recipe for ADR-0034's six; the recipe for ADR-0091's seventeen is `probes/2026-09-04d-adr-0091-acceptance-instruments/build_syn.py` -- its output has already been committed, and the bytes themselves are what the acceptance criteria name, so it must not be rebuilt and overwritten.",
  "revision": "2026-09-04.1",
  "schemaVersion": 2,
  "sets": {
   "ADR-0034": {
    "base": {
-    "path": "fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt",
+    "path": "fixtures/styles/corpus/STYLES-ODT-STYLE-CHAIN.odt",
     "sha256": "c6addac1055af35d31447d028102b42fad6cf8fe99494ec4996ca379fc3b6fa4"
    },
    "decision": "decisions/ADR-0034-projection-table-cell-family.md",

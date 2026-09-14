@@ -2,7 +2,7 @@
 """Acceptance gate for `repair`'s validation-verdict attempt policy.
 
 Built entirely on a self-produced fixture
-(`fixtures/repair/P7-REPAIR-OVERSIZE.odt`, whose XML under validation
+(`fixtures/repair/REPAIR-OVERSIZE.odt`, whose XML under validation
 totals 589,047 bytes against a 524,288 threshold), so it runs to completion
 without any corpus.
 
@@ -31,8 +31,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
 FIXTURES = ROOT / "fixtures/repair"
 
-OVERSIZE = "P7-REPAIR-OVERSIZE.odt"
-UNDERSIZE = "P7-REPAIR-ORPHANS.odt"
+OVERSIZE = "REPAIR-OVERSIZE.odt"
+UNDERSIZE = "REPAIR-ORPHANS.odt"
 SIZE_LIMIT = "VALIDATION_NOT_ATTEMPTED_SIZE_LIMIT"
 PLAN_PHASE = "VALIDATION_NOT_ATTEMPTED_PLAN_PHASE"
 # Every request in this file uses strict-odf; a verdict must carry a profile.

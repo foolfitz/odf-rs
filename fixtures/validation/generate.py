@@ -222,7 +222,7 @@ def main() -> None:
         require_hash(source, family.source_sha256)
         for version in VERSIONS:
             entries = versioned_entries(source, version)
-            case_id = f"P3-{family.code}-{version}"
+            case_id = f"VALIDATION-{family.code}-{version}"
             path = output / "corpus" / f"{case_id}.{family.extension}"
             write_package(path, entries)
             cases.append(artifact_record(output, path, case_id, family, version))

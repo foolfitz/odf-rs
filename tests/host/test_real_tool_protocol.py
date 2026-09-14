@@ -12,7 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(
     os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool")
 )
-SOURCE = ROOT / "fixtures/preservation/P2-ODT.odt"
+SOURCE = ROOT / "fixtures/preservation/PRESERVATION-ODT.odt"
 
 
 def sha256(path: pathlib.Path) -> str:
@@ -26,11 +26,11 @@ class RealToolProtocolTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-real-host-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         (self.workspace / "output").mkdir()
-        shutil.copyfile(SOURCE, self.workspace / "P2-ODT.odt")
+        shutil.copyfile(SOURCE, self.workspace / "PRESERVATION-ODT.odt")
         self.host = RustToolHost(
             ToolConfig.create(BINARY.resolve(), self.workspace, ROOT.resolve())
         )
-        self.source_sha256 = sha256(self.workspace / "P2-ODT.odt")
+        self.source_sha256 = sha256(self.workspace / "PRESERVATION-ODT.odt")
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
@@ -40,7 +40,7 @@ class RealToolProtocolTests(unittest.TestCase):
             "protocolVersion": 1,
             "requestId": request_id,
             "action": action,
-            "source": "P2-ODT.odt",
+            "source": "PRESERVATION-ODT.odt",
             "expectedSourceSha256": self.source_sha256,
             "options": options,
         }
@@ -88,7 +88,7 @@ class RealToolProtocolTests(unittest.TestCase):
         commit = self.host.invoke(self.apply("commit", plan_sha256))
         self.assertTrue(commit.response["result"]["output"]["validation"]["valid"])
         self.assertTrue((self.workspace / "output/result.odt").is_file())
-        self.assertEqual(sha256(self.workspace / "P2-ODT.odt"), self.source_sha256)
+        self.assertEqual(sha256(self.workspace / "PRESERVATION-ODT.odt"), self.source_sha256)
 
 
 if __name__ == "__main__":

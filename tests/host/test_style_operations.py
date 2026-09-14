@@ -181,7 +181,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
             "preconditions": {"expectedStyleName": "P1"},
         }
         source, output = self.run_case(
-            "P7-ODT-AUTOMATIC.odt", operation, {"content.xml"}
+            "STYLES-ODT-AUTOMATIC.odt", operation, {"content.xml"}
         )
         content = part_root(output, "content.xml")
         style = find_style(content, "P1")
@@ -206,7 +206,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
             "preconditions": {"expectedStyleName": "Standard"},
         }
         source, output = self.run_case(
-            "P7-ODT-STYLE-CHAIN.odt", operation, {"content.xml"}
+            "STYLES-ODT-STYLE-CHAIN.odt", operation, {"content.xml"}
         )
         content = part_root(output, "content.xml")
         cow = find_style(content, "P7OP1")
@@ -244,7 +244,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
             "preconditions": {"expectedAbsent": True},
         }
         source, output = self.run_case(
-            "P7-ODT-STYLE-CHAIN.odt", operation, {"styles.xml"}
+            "STYLES-ODT-STYLE-CHAIN.odt", operation, {"styles.xml"}
         )
         styles = part_root(output, "styles.xml")
         created = find_style(styles, "Callout")
@@ -267,7 +267,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
             "preconditions": {"expectedStyleName": "P2"},
         }
         _, output = self.run_case(
-            "P7-ODT-CONVERTED-LIKE.odt", operation, {"content.xml"}
+            "STYLES-ODT-CONVERTED-LIKE.odt", operation, {"content.xml"}
         )
         content = part_root(output, "content.xml")
         self.assertEqual(paragraph_style_names(output)[2], "P1")
@@ -290,7 +290,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
             "preconditions": {"expectedStyleName": "Quotation"},
         }
         _, output = self.run_case(
-            "P7-ODT-AUTOMATIC.odt", operation, {"styles.xml"}
+            "STYLES-ODT-AUTOMATIC.odt", operation, {"styles.xml"}
         )
         styles = part_root(output, "styles.xml")
         quotation = find_style(styles, "Quotation")
@@ -299,7 +299,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
         )
 
     def test_precondition_mismatch_is_fail_closed(self) -> None:
-        fixture = "P7-ODT-AUTOMATIC.odt"
+        fixture = "STYLES-ODT-AUTOMATIC.odt"
         source_sha256 = self.stage_fixture(fixture)
         operation = {
             "name": "set_style_properties",

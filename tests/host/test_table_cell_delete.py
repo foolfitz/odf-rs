@@ -20,7 +20,7 @@ BINARY = pathlib.Path(
     os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool")
 )
 FIXTURES = ROOT / "fixtures/repair"
-PREFIX = "P7-ADR0098-CELL-"
+PREFIX = "REPAIR-CELL-DELETE-"
 REGISTRY = json.loads((ROOT / "schemas/operations/registry.json").read_text())
 
 
@@ -198,7 +198,7 @@ class TableCellDeleteTests(unittest.TestCase):
                 self.assertEqual(after_entries[name], payload, name)
 
     def test_row_1_deletes_only_the_true_orphan(self) -> None:
-        fixture = PREFIX + "ROW01-ORPHAN.odt"
+        fixture = PREFIX + "ORPHAN.odt"
         source_sha256 = self.stage(fixture)
         source = self.workspace / "doc.odt"
         before = automatic_style_definitions(source)
@@ -214,13 +214,13 @@ class TableCellDeleteTests(unittest.TestCase):
 
     def test_row_2_covered_cell_only_reference_is_kept(self) -> None:
         self.assert_refused(
-            PREFIX + "ROW02-COVERED-ONLY.odt",
+            PREFIX + "COVERED-ONLY.odt",
             "REPAIR_METRIC_NOT_IMPROVED",
             METRIC_MESSAGE,
         )
 
     def test_row_3_loext_cell_reference_is_kept_and_projectable(self) -> None:
-        fixture = PREFIX + "ROW03-LOEXT-CELL.odt"
+        fixture = PREFIX + "LOEXT-CELL.odt"
         source_sha256 = self.stage(fixture)
         self.project(source_sha256)
         result = self.host.invoke(self.repair_request(source_sha256, "plan"))
@@ -231,20 +231,20 @@ class TableCellDeleteTests(unittest.TestCase):
 
     def test_row_4_column_default_transfers_projection_failure(self) -> None:
         self.assert_refused(
-            PREFIX + "ROW04-COLUMN-DEFAULT.odt",
+            PREFIX + "COLUMN-DEFAULT.odt",
             "REPAIR_PRECONDITION_UNSUPPORTED",
             PROJECTION_TRANSFER_MESSAGE,
         )
 
     def test_row_5_list_token_reference_is_kept(self) -> None:
         self.assert_refused(
-            PREFIX + "ROW05-LIST-TOKEN.odt",
+            PREFIX + "LIST-TOKEN.odt",
             "REPAIR_METRIC_NOT_IMPROVED",
             METRIC_MESSAGE,
         )
 
     def test_row_6_style_map_is_refused_after_project_succeeds(self) -> None:
-        fixture = PREFIX + "ROW06-STYLE-MAP.odt"
+        fixture = PREFIX + "STYLE-MAP.odt"
         source_sha256 = self.stage(fixture)
         self.project(source_sha256)
         result = self.host.invoke(self.repair_request(source_sha256, "plan"))
@@ -254,7 +254,7 @@ class TableCellDeleteTests(unittest.TestCase):
         self.assertEqual(result.response.get("diagnostics", []), [])
 
     def test_row_7_automatic_parent_chain_is_refused_after_project_succeeds(self) -> None:
-        fixture = PREFIX + "ROW07-AUTO-CHAIN.odt"
+        fixture = PREFIX + "AUTO-CHAIN.odt"
         source_sha256 = self.stage(fixture)
         self.project(source_sha256)
         result = self.host.invoke(self.repair_request(source_sha256, "plan"))
@@ -264,7 +264,7 @@ class TableCellDeleteTests(unittest.TestCase):
         self.assertEqual(result.response.get("diagnostics", []), [])
 
     def test_row_8_missing_name_is_refused_after_project_succeeds(self) -> None:
-        fixture = PREFIX + "ROW08-NAME-MISSING.odt"
+        fixture = PREFIX + "NAME-MISSING.odt"
         source_sha256 = self.stage(fixture)
         self.project(source_sha256)
         result = self.host.invoke(self.repair_request(source_sha256, "plan"))
@@ -275,13 +275,13 @@ class TableCellDeleteTests(unittest.TestCase):
 
     def test_row_9_cross_family_name_collision_is_kept(self) -> None:
         self.assert_refused(
-            PREFIX + "ROW09-FAMILY-COLLISION.odt",
+            PREFIX + "FAMILY-COLLISION.odt",
             "REPAIR_METRIC_NOT_IMPROVED",
             METRIC_MESSAGE,
         )
 
     def test_row_10_converge_then_delete_pipeline(self) -> None:
-        source_sha256 = self.stage("P7-ADR0097-CELL-CONVERGE.odt")
+        source_sha256 = self.stage("REPAIR-CELL-CONVERGE-CONVERGE.odt")
         converge_plan, converge_commit = self.plan_then_commit(
             source_sha256,
             operation="converge_duplicate_automatic_styles",
@@ -318,7 +318,7 @@ class TableCellDeleteTests(unittest.TestCase):
         self.assert_undeclared_parts_unchanged(self.workspace / "step2.odt", final)
 
     def test_row_12_outside_families_are_protocol_refusals(self) -> None:
-        source_sha256 = self.stage(PREFIX + "ROW01-ORPHAN.odt")
+        source_sha256 = self.stage(PREFIX + "ORPHAN.odt")
         for family in ("table-row", "table-column", "table", "graphic"):
             with self.subTest(family=family):
                 request = self.repair_request(
@@ -354,14 +354,14 @@ class TableCellDeleteTests(unittest.TestCase):
 
     def test_row_13_no_cell_definitions_has_no_improvement(self) -> None:
         self.assert_refused(
-            PREFIX + "ROW13-NO-CELL-DEFINITIONS.odt",
+            PREFIX + "NO-CELL-DEFINITIONS.odt",
             "REPAIR_METRIC_NOT_IMPROVED",
             METRIC_MESSAGE,
         )
 
     def test_row_17_spreadsheet_body_is_document_family_mismatch(self) -> None:
         self.assert_refused(
-            PREFIX + "ROW17-SPREADSHEET.odt",
+            PREFIX + "SPREADSHEET.odt",
             "OPERATION_DOCUMENT_FAMILY_MISMATCH",
             DOCUMENT_FAMILY_MESSAGE,
         )

@@ -1,10 +1,10 @@
 {
-  "source": "P2-ODP-v2.odp",
-  "output": "output/P2-ODP-v2.odp",
+  "source": "PRESERVATION-ODP.odp",
+  "output": "output/PRESERVATION-ODP.odp",
   "part": "content.xml",
   "anchor": {
-    "kind": "named-frame",
-    "name": "P0SecondFrame"
+    "kind": "bookmark",
+    "name": "p2-target"
   },
   "expectedMatches": 1,
   "beforeTextSha256": "516cf67b7fabed197dc5457fe65d5e08e4e5735a36137805736b92d34f39ed33",

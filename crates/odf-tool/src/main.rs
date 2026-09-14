@@ -506,10 +506,10 @@ mod tests {
     #[test]
     #[cfg(feature = "protocol-test-operation")]
     fn experimental_case_parses_the_fixed_case() {
-        let path = temp_file(include_bytes!("../../../fixtures/preservation/cases/P2-ODT.json"));
+        let path = temp_file(include_bytes!("../../../fixtures/preservation/cases/PRESERVATION-ODT.json"));
         let case = read_case(path.to_str().unwrap()).unwrap();
-        assert_eq!(case.source, "P2-ODT.odt");
-        assert_eq!(case.output, "output/P2-ODT.odt");
+        assert_eq!(case.source, "PRESERVATION-ODT.odt");
+        assert_eq!(case.output, "output/PRESERVATION-ODT.odt");
         fs::remove_file(path).unwrap();
     }
 

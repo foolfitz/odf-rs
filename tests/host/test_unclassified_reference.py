@@ -36,9 +36,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
 FIXTURES = ROOT / "fixtures/projection"
 
-UNCLASSIFIED = "P7-PROJ-UNCLASSIFIED-REF.odt"
-COLUMN_DEFAULT = "P7-PROJ-COLUMN-DEFAULT.odt"
-STYLED_TABLE = "P7-PROJ-STYLED-TABLE.odt"
+UNCLASSIFIED = "PROJECTION-UNCLASSIFIED-REF.odt"
+COLUMN_DEFAULT = "PROJECTION-COLUMN-DEFAULT.odt"
+STYLED_TABLE = "PROJECTION-STYLED-TABLE.odt"
 
 
 class UnclassifiedReferenceTests(unittest.TestCase):

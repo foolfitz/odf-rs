@@ -2779,7 +2779,7 @@ mod tests {
     fn setup_operations_odt() -> (PathBuf, Vec<u8>) {
         let root = test_dir();
         fs::create_dir(root.join("output")).unwrap();
-        let bytes = fs::read(operations_fixture_root().join("P5-ODT-MIN.odt")).unwrap();
+        let bytes = fs::read(operations_fixture_root().join("OPERATIONS-ODT-MIN.odt")).unwrap();
         fs::write(root.join("input.odt"), &bytes).unwrap();
         (root, bytes)
     }
@@ -2833,13 +2833,13 @@ mod tests {
     #[test]
     fn fixed_seven_fixtures_all_change_only_content_xml() {
         for name in [
-            "P2-ODT",
-            "P2-ODS",
-            "P2-ODP",
-            "P2-MEDIA",
-            "P2-ALIEN",
-            "P2-UNICODE",
-            "P2-LARGE-CONTENT",
+            "PRESERVATION-ODT",
+            "PRESERVATION-ODS",
+            "PRESERVATION-ODP",
+            "PRESERVATION-MEDIA",
+            "PRESERVATION-ALIEN",
+            "PRESERVATION-UNICODE",
+            "PRESERVATION-LARGE-CONTENT",
         ] {
             let (root, case, source_bytes) = setup(name);
             let workspace = Workspace::open(&root).unwrap();
@@ -2865,7 +2865,7 @@ mod tests {
 
     #[test]
     fn plan_is_read_only_and_fully_validates_target_and_precondition() {
-        let (root, case, source_bytes) = setup("P2-ODT");
+        let (root, case, source_bytes) = setup("PRESERVATION-ODT");
         let workspace = Workspace::open(&root).unwrap();
         let plan = plan_content_xml_update(
             &workspace,
@@ -2892,7 +2892,7 @@ mod tests {
 
     #[test]
     fn commit_completes_schema_and_postcondition_validation_before_publishing() {
-        let (root, case, source_bytes) = setup("P2-ODT");
+        let (root, case, source_bytes) = setup("PRESERVATION-ODT");
         let workspace = Workspace::open(&root).unwrap();
         let report = update_content_xml_validated(
             &workspace,
@@ -2919,7 +2919,7 @@ mod tests {
 
     #[test]
     fn old_all_raw_copy_strategy_is_rejected_by_an_independent_inspector() {
-        let (root, case, _) = setup("P2-ODT");
+        let (root, case, _) = setup("PRESERVATION-ODT");
         let source = root.join(&case.source);
         let output = root.join("output/legacy-control.odt");
         legacy_raw_copy_all(&source, &output);
@@ -2939,7 +2939,7 @@ mod tests {
     #[test]
     fn ascii_entry_only_allows_narrow_utf8_and_descriptor_classification() {
         let correction_root = fixture_root().parent().unwrap().join("preservation-odp-v2");
-        let (root, case, source_bytes) = setup_from(&correction_root, "P2-ODP-v2");
+        let (root, case, source_bytes) = setup_from(&correction_root, "PRESERVATION-ODP-v2");
         let workspace = Workspace::open(&root).unwrap();
         let report = update_content_xml(
             &workspace,
@@ -3118,7 +3118,7 @@ mod tests {
     }
 
     /// End-to-end: a source that is byte-for-byte identical to
-    /// `P2-ODT` **except for flag bits 1-2 on its Deflate members**
+    /// `PRESERVATION-ODT` **except for flag bits 1-2 on its Deflate members**
     /// must succeed through `update_content_xml`, with
     /// `DEFLATE_LEVEL_HINT_NORMALIZATION` actually appearing in
     /// `classified_differences` — closing a gap where the classifier
@@ -3129,9 +3129,9 @@ mod tests {
     /// classification is not extended beyond method 8).
     #[test]
     fn deflate_level_hint_end_to_end_emission_with_stored_member_still_rejected() {
-        let (root, case, source_bytes) = setup("P2-ODT");
+        let (root, case, source_bytes) = setup("PRESERVATION-ODT");
         let (patched, touched) = set_level_bits(&source_bytes, |_, method| method == 8);
-        assert!(touched >= 2, "P2-ODT has at least one Deflate member, one at the local header and one at the central directory");
+        assert!(touched >= 2, "PRESERVATION-ODT has at least one Deflate member, one at the local header and one at the central directory");
         assert_ne!(patched, source_bytes);
         fs::write(root.join(&case.source), &patched).unwrap();
         let workspace = Workspace::open(&root).unwrap();
@@ -3161,7 +3161,7 @@ mod tests {
 
         // Red case: the same bit set on a stored member (the
         // thumbnail) must not be permitted by the classifier.
-        let (root, case, source_bytes) = setup("P2-ODT");
+        let (root, case, source_bytes) = setup("PRESERVATION-ODT");
         let (patched, touched) =
             set_level_bits(&source_bytes, |name, method| method == 0 && name == "Thumbnails/thumbnail.png");
         assert_eq!(touched, 2, "the thumbnail member, one at local and one at central");
@@ -3252,7 +3252,7 @@ mod tests {
     #[test]
     fn level_bits_via_representative_path_replace_text_block_odt() {
         representative_commit_with_level_bits(
-            "P5-ODT-MIN.odt",
+            "OPERATIONS-ODT-MIN.odt",
             "input.odt",
             text_operation("section-summary", "原始執行摘要", "核准後摘要"),
         );
@@ -3261,7 +3261,7 @@ mod tests {
     #[test]
     fn level_bits_via_representative_path_set_cell_range_values_ods() {
         representative_commit_with_level_bits(
-            "P5-ODS-MIN.ods",
+            "OPERATIONS-ODS-MIN.ods",
             "input.ods",
             RepresentativeOperation::SetCellRangeValues(CellRangeOperation {
                 sheet_name: "資料".to_owned(),
@@ -3289,7 +3289,7 @@ mod tests {
     #[test]
     fn level_bits_via_representative_path_replace_text_frame_text_odp() {
         representative_commit_with_level_bits(
-            "P5-ODP-MIN.odp",
+            "OPERATIONS-ODP-MIN.odp",
             "input.odp",
             RepresentativeOperation::ReplaceTextFrameText(PresentationTextOperation {
                 slide_name: "summary-slide".to_owned(),
@@ -3532,7 +3532,7 @@ mod tests {
 
     #[test]
     fn existing_output_and_all_faults_fail_closed() {
-        let (root, case, source_bytes) = setup("P2-ODT");
+        let (root, case, source_bytes) = setup("PRESERVATION-ODT");
         fs::write(root.join(&case.output), b"existing").unwrap();
         let workspace = Workspace::open(&root).unwrap();
         let error = update_content_xml(
@@ -3568,7 +3568,7 @@ mod tests {
             (Fault::DeadlineBeforePublish, "DEADLINE_EXCEEDED"),
         ];
         for (fault, expected) in cases {
-            let (root, case, source_bytes) = setup("P2-ODT");
+            let (root, case, source_bytes) = setup("PRESERVATION-ODT");
             let workspace = Workspace::open(&root).unwrap();
             let error = update_content_xml_inner(
                 &workspace,
@@ -3592,7 +3592,7 @@ mod tests {
 
     #[test]
     fn independent_process_publish_race_does_not_overwrite_competitor() {
-        let (root, case, source_bytes) = setup("P2-ODT");
+        let (root, case, source_bytes) = setup("PRESERVATION-ODT");
         let workspace = Workspace::open(&root).unwrap();
         let error = update_content_xml_inner(
             &workspace,
@@ -3757,7 +3757,7 @@ mod tests {
         let families = [
             (
                 "ODT",
-                "P5-ODT-MIN.odt",
+                "OPERATIONS-ODT-MIN.odt",
                 "input.odt",
                 RepresentativeOperation::ReplaceTextBlock(TextBlockOperation {
                     anchor: "section-summary".to_owned(),
@@ -3772,7 +3772,7 @@ mod tests {
             ),
             (
                 "ODS",
-                "P5-ODS-MIN.ods",
+                "OPERATIONS-ODS-MIN.ods",
                 "input.ods",
                 RepresentativeOperation::SetCellRangeValues(CellRangeOperation {
                     sheet_name: "資料".to_owned(),
@@ -3797,7 +3797,7 @@ mod tests {
             ),
             (
                 "ODP",
-                "P5-ODP-MIN.odp",
+                "OPERATIONS-ODP-MIN.odp",
                 "input.odp",
                 RepresentativeOperation::ReplaceTextFrameText(PresentationTextOperation {
                     slide_name: "summary-slide".to_owned(),

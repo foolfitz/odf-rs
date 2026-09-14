@@ -42,9 +42,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
 FIXTURES = ROOT / "fixtures/repair"
 
-CONVERGE = "P7-REPAIR-CONVERGE.odt"
-INVISIBLE = "P7-REPAIR-INVISIBLE-REF.odt"
-COLLISION = "P7-REPAIR-FAMILY-COLLISION.odt"
+CONVERGE = "REPAIR-CONVERGE.odt"
+INVISIBLE = "REPAIR-INVISIBLE-REF.odt"
+COLLISION = "REPAIR-FAMILY-COLLISION.odt"
 
 REGISTRY = json.loads((ROOT / "schemas/operations/registry.json").read_text())
 

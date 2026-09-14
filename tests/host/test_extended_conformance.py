@@ -53,7 +53,7 @@ class ExtendedConformanceTests(unittest.TestCase):
         })
 
     def test_foreign_content_fails_strict_but_passes_extended(self) -> None:
-        source = EXTENDED / "P7-EXT-FOREIGN.odt"
+        source = EXTENDED / "EXTENDED-FOREIGN.odt"
 
         strict = self.validate(source, "strict-odf")
         self.assertNotEqual(strict.exit_code, 0, strict.response)
@@ -77,7 +77,7 @@ class ExtendedConformanceTests(unittest.TestCase):
         Without this test, an implementation that always returned `valid`
         would also pass the previous test.
         """
-        source = EXTENDED / "P7-EXT-REAL-ERROR.odt"
+        source = EXTENDED / "EXTENDED-REAL-ERROR.odt"
         for profile in ("strict-odf", "extended-odf"):
             with self.subTest(profile=profile):
                 result = self.validate(source, profile)
@@ -92,7 +92,7 @@ class ExtendedConformanceTests(unittest.TestCase):
         Omitting it would make "absent" and "filtered zero" indistinguishable
         to a consumer that does not know the profile.
         """
-        source = STYLE_CORPUS / "P7-ODT-STYLE-CHAIN.odt"
+        source = STYLE_CORPUS / "STYLES-ODT-STYLE-CHAIN.odt"
         for profile in ("strict-odf", "extended-odf"):
             with self.subTest(profile=profile):
                 result = self.validate(source, profile)
@@ -113,7 +113,7 @@ class ExtendedConformanceTests(unittest.TestCase):
         a serialization round trip cannot itself become a source of
         divergence between the two verdicts.
         """
-        source = STYLE_CORPUS / "P7-ODT-STYLE-CHAIN.odt"
+        source = STYLE_CORPUS / "STYLES-ODT-STYLE-CHAIN.odt"
         strict = self.validate(source, "strict-odf").response["result"]["validation"]
         extended = self.validate(source, "extended-odf").response["result"]["validation"]
         for field in ("valid", "schemaValid", "diagnosticCount"):

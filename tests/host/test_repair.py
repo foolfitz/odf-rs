@@ -286,7 +286,7 @@ class RepairCapabilityTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="odf-rs-repair-cap-")
         self.workspace = pathlib.Path(self.temporary.name).resolve()
         shutil.copyfile(
-            ROOT / "fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt", self.workspace / "doc.odt"
+            ROOT / "fixtures/styles/corpus/STYLES-ODT-STYLE-CHAIN.odt", self.workspace / "doc.odt"
         )
         self.host = RustToolHost(
             ToolConfig.create(BINARY.resolve(), self.workspace, ROOT.resolve())
@@ -341,7 +341,7 @@ class ProtocolTestOperationBuildTests(unittest.TestCase):
     `cfg!(feature = "protocol-test-operation")` — so this class **fails**
     (rather than skipping) in that case. It only asserts acceptance, not any
     particular operation result on the fixture (the repair plan for
-    P7-ODT-STYLE-CHAIN returning `REPAIR_METRIC_NOT_IMPROVED` is a property
+    STYLES-ODT-STYLE-CHAIN returning `REPAIR_METRIC_NOT_IMPROVED` is a property
     of the fixture, unrelated to the feature).
     """
 
@@ -378,7 +378,7 @@ class ProtocolTestOperationBuildTests(unittest.TestCase):
 
     def test_repair_side_test_operation_is_accepted_by_the_feature_build(self) -> None:
         """`experimental_drop_unused_paragraph_styles` v0: the repair-side feature-gated operation."""
-        source_sha256 = self.stage_fixture("fixtures/styles/corpus/P7-ODT-STYLE-CHAIN.odt")
+        source_sha256 = self.stage_fixture("fixtures/styles/corpus/STYLES-ODT-STYLE-CHAIN.odt")
         result = self.host.invoke(
             {
                 "protocolVersion": 1,
@@ -402,7 +402,7 @@ class ProtocolTestOperationBuildTests(unittest.TestCase):
 
     def test_apply_side_test_operation_is_accepted_by_the_feature_build(self) -> None:
         """`experimental_replace_text` v0: the apply-side feature-gated operation."""
-        source_sha256 = self.stage_fixture("fixtures/preservation/P2-ODT.odt")
+        source_sha256 = self.stage_fixture("fixtures/preservation/PRESERVATION-ODT.odt")
         result = self.host.invoke(
             {
                 "protocolVersion": 1,
