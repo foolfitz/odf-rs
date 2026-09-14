@@ -695,6 +695,104 @@ class StyleOperationProtocolTests(unittest.TestCase):
         )
         self.assertEqual(indents["textIndent"]["pt"], -24.96)
 
+    def test_style_operations_in_one_request_run_in_order(self) -> None:
+        fixture = "STYLES-ODT-STYLE-CHAIN.odt"
+        source_sha256 = self.stage_fixture(fixture)
+        create = {
+            "name": "create_paragraph_style",
+            "operationVersion": 3,
+            "target": {"documentFamily": "text", "anchorType": "style-catalog", "anchor": "Callout"},
+            "arguments": {
+                "parentStyleName": "Text_20_Body",
+                "styleProperties": [
+                    {"propertyKey": "style:text-properties/fo:color", "propertyValue": "#0070c0"}
+                ],
+            },
+            "preconditions": {"expectedAbsent": True},
+        }
+        # Reanchoring to `Callout` and editing it only work after it is created.
+        reanchor = {
+            "name": "reanchor_paragraph_style",
+            "operationVersion": 3,
+            "target": {"documentFamily": "text", "anchorType": "paragraph-path", "anchor": "1"},
+            "arguments": {"styleName": "Callout"},
+            "preconditions": {"expectedStyleName": "Standard"},
+        }
+        edit = {
+            "name": "set_style_properties",
+            "operationVersion": 8,
+            "target": {"documentFamily": "text", "anchorType": "style-name", "anchor": "Callout"},
+            "arguments": {
+                "styleProperties": [
+                    {"propertyKey": "style:paragraph-properties/fo:margin-left", "propertyValue": "0.8cm"}
+                ]
+            },
+            "preconditions": {"expectedStyleName": "Callout"},
+        }
+
+        def request(operations: list[dict], mode: str, plan_sha256: str | None = None) -> dict:
+            value = self.apply_request(fixture, source_sha256, {}, mode, plan_sha256)
+            value["operations"] = operations
+            return value
+
+        plan = self.host.invoke(request([create, reanchor, edit], "plan"))
+        self.assertEqual(plan.exit_code, 0, plan.response)
+        statuses = plan.response["result"]["operations"]
+        self.assertEqual([status["index"] for status in statuses], [0, 1, 2])
+        self.assertEqual(
+            [status["changedPart"] for status in statuses],
+            ["styles.xml", "content.xml", "styles.xml"],
+        )
+        commit = self.host.invoke(
+            request([create, reanchor, edit], "commit", plan.response["result"]["planSha256"])
+        )
+        self.assertEqual(commit.exit_code, 0, commit.response)
+        self.assertTrue(commit.response["result"]["output"]["validation"]["valid"])
+        self.assertEqual(
+            [status["status"] for status in commit.response["result"]["operations"]],
+            ["applied"] * 3,
+        )
+
+        source = self.workspace / fixture
+        output = self.workspace / "output/result.odt"
+        before = paragraph_style_names(source)
+        after = paragraph_style_names(output)
+        self.assertEqual(after[1], "Callout")
+        self.assertEqual(before[:1] + before[2:], after[:1] + after[2:])
+        callout = find_style(part_root(output, "styles.xml"), "Callout")
+        self.assertEqual(style_attr(callout, "text-properties", "color"), "#0070c0")
+        self.assertEqual(style_attr(callout, "paragraph-properties", "margin-left"), "0.8cm")
+        output.unlink()
+
+        # The first copy-on-write moves paragraph 1 off `Standard`, so a second
+        # operation still expecting `Standard` there fails, and nothing is written.
+        bold = {
+            "name": "set_style_properties",
+            "operationVersion": 8,
+            "target": {"documentFamily": "text", "anchorType": "paragraph-path", "anchor": "1"},
+            "arguments": {
+                "styleProperties": [
+                    {"propertyKey": "style:text-properties/fo:font-weight", "propertyValue": "bold"}
+                ]
+            },
+            "preconditions": {"expectedStyleName": "Standard"},
+        }
+        stale = self.host.invoke(request([bold, bold], "plan"))
+        self.assertNotEqual(stale.exit_code, 0)
+        self.assertEqual(stale.response["error"]["code"], "OPERATION_STYLE_PRECONDITION_MISMATCH")
+
+        text = {
+            "name": "replace_text_block",
+            "operationVersion": 3,
+            "target": {"documentFamily": "text", "anchorType": "bookmark", "anchor": "Anchor"},
+            "arguments": {"text": "x"},
+            "preconditions": {"expectedMatches": 1, "expectedValueSha256": "0" * 64},
+        }
+        mixed = self.host.invoke(request([bold, text], "plan"))
+        self.assertNotEqual(mixed.exit_code, 0)
+        self.assertEqual(mixed.response["error"]["code"], "OPERATION_UNSUPPORTED")
+        self.assertFalse(output.exists())
+
     def test_a_duplicate_named_cell_target_returns_operation_target_ambiguous(self) -> None:
         # This explanation is deliberately a comment, not a docstring, so
         # that a verbose-output presence check still sees ` ... ok` on the

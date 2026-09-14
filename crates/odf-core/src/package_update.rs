@@ -14,7 +14,7 @@ use crate::repair::{
 use crate::request_path::RequestPath;
 use crate::roundtrip::ContainerDifference;
 use crate::semantic_compare::{SemanticDiffReport, compare_xml_semantics};
-use crate::style_operations::{StyleMutationReport, StyleOperation, mutate_style_operation};
+use crate::style_operations::{StyleMutationReport, StyleOperation, mutate_style_operations};
 use crate::validation::{ValidationOdfVersion, validate_package};
 use crate::validation_diagnostic::{PackageValidationReport, ValidationProfile};
 use crate::workspace::{OpenedParent, Workspace};
@@ -447,7 +447,7 @@ pub struct StylePackageUpdateReport {
     pub source_unchanged: bool,
     pub source: InspectReport,
     pub output: InspectReport,
-    pub operation: StyleMutationReport,
+    pub operations: Vec<StyleMutationReport>,
     pub rewritten_parts: Vec<String>,
     pub preservation: UpdatePreservationSummary,
     pub warnings: Vec<Diagnostic>,
@@ -738,7 +738,7 @@ pub fn plan_repair_operation(
 
 /// Commits a repair.
 ///
-/// Differs from [`update_style_operation_validated`] in exactly two
+/// Differs from [`update_style_operations_validated`] in exactly two
 /// ways: the precondition does not require the source to be compliant,
 /// and the postcondition replaces "the output must be compliant" with
 /// the preservation gates, with the validation verdict reported as
@@ -1018,15 +1018,15 @@ pub fn project_source_document(
     project_text_document(&content, &styles, control)
 }
 
-/// Plans a style operation (dry-run: no staging is created, nothing is
-/// published).
-pub fn plan_style_operation_update(
+/// Plans a sequence of style operations (dry-run: no staging is created,
+/// nothing is published). Returns one report per operation, in order.
+pub fn plan_style_operations_update(
     workspace: &Workspace,
     source_path: &RequestPath,
-    operation: &StyleOperation,
+    operations: &[StyleOperation],
     limits: &ResourceLimits,
     control: &ExecutionControl,
-) -> Result<StyleMutationReport> {
+) -> Result<Vec<StyleMutationReport>> {
     let mut source = workspace.open_source(source_path)?;
     let before = inspect_package(&mut source.file, limits, control)?;
     if before.source_bytes != source.identity.bytes {
@@ -1034,15 +1034,15 @@ pub fn plan_style_operation_update(
     }
     let content = read_part(&source.file, TARGET_PART, limits, control)?;
     let styles = read_part(&source.file, "styles.xml", limits, control)?;
-    Ok(mutate_style_operation(&content, &styles, operation, control)?.report)
+    Ok(mutate_style_operations(&content, &styles, operations, control)?.reports)
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn update_style_operation_validated(
+pub fn update_style_operations_validated(
     workspace: &Workspace,
     source_path: &RequestPath,
     output_path: &RequestPath,
-    operation: &StyleOperation,
+    operations: &[StyleOperation],
     repository_root: &Path,
     profile: ValidationProfile,
     expected_version: Option<ValidationOdfVersion>,
@@ -1062,7 +1062,8 @@ pub fn update_style_operation_validated(
     }
     let original_content = read_part(&source.file, TARGET_PART, limits, control)?;
     let original_styles = read_part(&source.file, STYLES_PART, limits, control)?;
-    let outcome = mutate_style_operation(&original_content, &original_styles, operation, control)?;
+    let outcome =
+        mutate_style_operations(&original_content, &original_styles, operations, control)?;
 
     let mut replaced: Vec<(&str, &[u8])> = Vec::new();
     if let Some(bytes) = outcome.content_bytes.as_deref() {
@@ -1158,7 +1159,7 @@ pub fn update_style_operation_validated(
                 source_unchanged: true,
                 source: before,
                 output: after,
-                operation: outcome.report,
+                operations: outcome.reports,
                 rewritten_parts: replaced
                     .iter()
                     .map(|(name, _)| (*name).to_owned())
@@ -3240,7 +3241,7 @@ mod tests {
     /// `update_representative_operations_validated` ->
     /// `update_representative_operations_inner`, a path that had never
     /// been exercised against a source with level bits set; only
-    /// `create_paragraph_style` via `update_style_operation_validated`
+    /// `create_paragraph_style` via `update_style_operations_validated`
     /// had been. The three tests below each take that operation's
     /// existing passing-test literal, set flag bits 1-2 on **every
     /// Deflate member** of the operations corpus's minimal fixtures, and

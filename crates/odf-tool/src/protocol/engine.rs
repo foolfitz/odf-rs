@@ -26,8 +26,8 @@ use odf_core::{
     plan_repair_operation, project_source_document, update_repair_operation_validated_detailed,
 };
 use odf_core::{
-    StyleMutationReport, StyleOperation, StylePropertyAssignment, plan_style_operation_update,
-    update_style_operation_validated,
+    StyleMutationReport, StyleOperation, StylePropertyAssignment, plan_style_operations_update,
+    update_style_operations_validated,
 };
 #[cfg(feature = "protocol-test-operation")]
 use odf_core::{TextAnchor, plan_content_xml_update};
@@ -204,7 +204,7 @@ fn require_source_parts(
 ///
 /// **The criterion is actual read behaviour, not the registry's `part` field**: the
 /// latter is documentation only, read by no code, and has already drifted from behaviour
-/// (`create_paragraph_style` declares `styles.xml`, but `plan_style_operation_update()`
+/// (`create_paragraph_style` declares `styles.xml`, but `plan_style_operations_update()`
 /// unconditionally reads both parts). Coverage of every production operation is pinned
 /// by a test below.
 fn operation_requires_styles(name: &str) -> bool {
@@ -346,7 +346,7 @@ struct PreparedApply {
 enum PreparedMutations {
     Experimental(Vec<ReplaceTextCase>),
     Representative(Vec<RepresentativeOperation>),
-    Style(Box<StyleOperation>),
+    Style(Vec<StyleOperation>),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -443,12 +443,12 @@ fn apply_success(
             let operations = mark_operations_applied(prepared.operations);
             (operations, report.update.output, report.validation)
         }
-        PreparedMutations::Style(operation) => {
-            let report = update_style_operation_validated(
+        PreparedMutations::Style(operations) => {
+            let report = update_style_operations_validated(
                 workspace,
                 source_path,
                 &output_path,
-                &operation,
+                &operations,
                 assets_root,
                 request.options.validation_profile,
                 parse_odf_version(request.options.odf_version.as_deref()),
@@ -456,6 +456,12 @@ fn apply_success(
                 control,
             )
             .map_err(|error| operation_failure(&error))?;
+            if report.update.operations.len() != prepared.operations.len() {
+                return Err(ProtocolFailure::new(
+                    ProtocolCode::ToolInternalFailure,
+                    "The tool could not produce a trustworthy response",
+                ));
+            }
             let operations = mark_operations_applied(prepared.operations);
             (operations, report.update.output, report.validation)
         }
@@ -641,29 +647,32 @@ fn prepare_apply(
             "Experimental and production serializers cannot share one mutable XML part",
         ));
     }
-    if !style_operations.is_empty()
-        && (style_operations.len() != 1 || !representative.is_empty() || !cases.is_empty())
-    {
-        // A style operation must be the only operation in its request; it cannot be
-        // batched with other operations.
+    if !style_operations.is_empty() && (!representative.is_empty() || !cases.is_empty()) {
+        // Style operations run in order over content.xml and styles.xml together; they
+        // cannot share a request with operations that rewrite a part on their own.
         return Err(ProtocolFailure::new(
             ProtocolCode::OperationUnsupported,
-            "Style operations must be the only operation in a request",
+            "Style operations cannot share a request with other operations",
         ));
     }
-    let (mutations, operation_statuses) = if let Some(style_operation) = style_operations.pop() {
-        let report =
-            plan_style_operation_update(workspace, source_path, &style_operation, limits, control)
-                .map_err(|error| operation_failure(&error))?;
-        let statuses = vec![style_operation_status(
-            &report,
-            &normalized_operations[0],
-            "planned",
-        )];
-        (
-            PreparedMutations::Style(Box::new(style_operation)),
-            statuses,
+    let (mutations, operation_statuses) = if !style_operations.is_empty() {
+        let reports = plan_style_operations_update(
+            workspace,
+            source_path,
+            &style_operations,
+            limits,
+            control,
         )
+        .map_err(|error| operation_failure(&error))?;
+        let statuses = reports
+            .iter()
+            .zip(&normalized_operations)
+            .enumerate()
+            .map(|(index, (report, normalized))| {
+                style_operation_status(index, report, normalized, "planned")
+            })
+            .collect();
+        (PreparedMutations::Style(style_operations), statuses)
     } else if representative.is_empty() {
         (
             PreparedMutations::Experimental(cases),
@@ -828,13 +837,18 @@ fn style_operation(
 /// A style operation's status entry. For style operations the `current`/`replacement`
 /// sha256 fields are defined as audit hashes over the matched target and mode (including
 /// the copy-on-write name), not as a comparison of text content.
-fn style_operation_status(report: &StyleMutationReport, normalized: &Value, status: &str) -> Value {
+fn style_operation_status(
+    index: usize,
+    report: &StyleMutationReport,
+    normalized: &Value,
+    status: &str,
+) -> Value {
     let replacement_token = match &report.cow_style_name {
         Some(name) => format!("{}:{name}", report.mode),
         None => report.mode.clone(),
     };
     json!({
-        "index": 0,
+        "index": index,
         "name": report.name,
         "operationVersion": report.operation_version,
         "status": status,

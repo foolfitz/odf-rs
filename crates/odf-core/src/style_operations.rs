@@ -1042,6 +1042,53 @@ pub fn mutate_style_operation(
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StyleMutationsOutcome {
+    /// The rewritten part content; `None` means no operation rewrote that part.
+    pub content_bytes: Option<Vec<u8>>,
+    pub styles_bytes: Option<Vec<u8>>,
+    /// One report per operation, in request order.
+    pub reports: Vec<StyleMutationReport>,
+}
+
+/// Applies style operations in order, each to the parts as the earlier ones left them.
+///
+/// A later operation sees every earlier change: its precondition is read after them (a
+/// paragraph that an earlier copy-on-write reanchored no longer carries its old style
+/// name), a copy-on-write name is picked among the names that exist at that point, and a
+/// style created earlier can be reanchored to. Each operation's postcondition is checked
+/// right after it runs. The first failing operation fails the whole sequence.
+pub fn mutate_style_operations(
+    content_xml: &[u8],
+    styles_xml: &[u8],
+    operations: &[StyleOperation],
+    control: &ExecutionControl,
+) -> Result<StyleMutationsOutcome> {
+    let mut content_bytes: Option<Vec<u8>> = None;
+    let mut styles_bytes: Option<Vec<u8>> = None;
+    let mut reports = Vec::with_capacity(operations.len());
+    for operation in operations {
+        let outcome = mutate_style_operation(
+            content_bytes.as_deref().unwrap_or(content_xml),
+            styles_bytes.as_deref().unwrap_or(styles_xml),
+            operation,
+            control,
+        )?;
+        if outcome.content_bytes.is_some() {
+            content_bytes = outcome.content_bytes;
+        }
+        if outcome.styles_bytes.is_some() {
+            styles_bytes = outcome.styles_bytes;
+        }
+        reports.push(outcome.report);
+    }
+    Ok(StyleMutationsOutcome {
+        content_bytes,
+        styles_bytes,
+        reports,
+    })
+}
+
 /// Re-verification on reload: re-parses the output bytes and confirms the
 /// intended state is actually present.
 fn verify_postcondition(
@@ -1177,6 +1224,100 @@ mod tests {
             .diagnostic()
             .code
             .clone()
+    }
+
+    #[test]
+    fn a_sequence_applies_each_operation_to_the_earlier_result() {
+        let reanchor = StyleOperation::ReanchorParagraph {
+            paragraph_path: vec![2],
+            expected_style_name: "Standard".to_owned(),
+            style_name: "Callout".to_owned(),
+        };
+        // On its own the reanchor has no `Callout` to land on.
+        assert_eq!(code_of(&reanchor), "OPERATION_STYLE_NOT_FOUND");
+        let operations = [
+            StyleOperation::CreateParagraphStyle {
+                style_name: "Callout".to_owned(),
+                parent_style_name: Some("Standard".to_owned()),
+                properties: vec![assignment(
+                    "style:paragraph-properties/fo:margin-left",
+                    "1cm",
+                )],
+            },
+            reanchor,
+            StyleOperation::SetNodeProperty {
+                paragraph_path: vec![3],
+                expected_style_name: "Standard".to_owned(),
+                assignments: vec![assignment(
+                    "style:paragraph-properties/fo:text-align",
+                    "end",
+                )],
+            },
+            StyleOperation::SetNodeProperty {
+                paragraph_path: vec![1],
+                expected_style_name: "P1".to_owned(),
+                assignments: vec![assignment(
+                    "style:paragraph-properties/fo:text-align",
+                    "start",
+                )],
+            },
+        ];
+        let outcome = mutate_style_operations(
+            CONTENT.as_bytes(),
+            STYLES.as_bytes(),
+            &operations,
+            &control(),
+        )
+        .expect("sequence should succeed");
+        let modes: Vec<_> = outcome.reports.iter().map(|r| r.mode.as_str()).collect();
+        assert_eq!(modes, ["create", "reanchor", "copy-on-write", "in-place"]);
+        assert!(outcome.reports.iter().all(|r| r.target_postcondition));
+        let content = String::from_utf8(outcome.content_bytes.unwrap()).unwrap();
+        assert!(content.contains(r#"<text:p text:style-name="Callout">共用一</text:p>"#));
+        assert!(content.contains(r#"<text:p text:style-name="P7OP1">共用二</text:p>"#));
+        assert!(content.contains(r#"fo:text-align="start""#));
+        let styles = String::from_utf8(outcome.styles_bytes.unwrap()).unwrap();
+        assert!(styles.contains(r#"style:name="Callout""#));
+    }
+
+    #[test]
+    fn a_later_operation_sees_earlier_copy_on_write_names() {
+        let set = |path: usize, value: &str| StyleOperation::SetNodeProperty {
+            paragraph_path: vec![path],
+            expected_style_name: "Standard".to_owned(),
+            assignments: vec![assignment(
+                "style:paragraph-properties/fo:text-align",
+                value,
+            )],
+        };
+        let outcome = mutate_style_operations(
+            CONTENT.as_bytes(),
+            STYLES.as_bytes(),
+            &[set(2, "end"), set(3, "start")],
+            &control(),
+        )
+        .expect("sequence should succeed");
+        let names: Vec<_> = outcome
+            .reports
+            .iter()
+            .map(|r| r.cow_style_name.as_deref())
+            .collect();
+        assert_eq!(names, [Some("P7OP1"), Some("P7OP2")]);
+        assert!(outcome.styles_bytes.is_none());
+
+        // The first copy-on-write moved paragraph 2 off `Standard`, so a second
+        // operation still expecting `Standard` there fails the whole sequence.
+        let error = mutate_style_operations(
+            CONTENT.as_bytes(),
+            STYLES.as_bytes(),
+            &[set(2, "end"), set(2, "start")],
+            &control(),
+        )
+        .expect_err("stale precondition should fail");
+        assert_eq!(
+            error.diagnostic().code,
+            "OPERATION_STYLE_PRECONDITION_MISMATCH"
+        );
     }
 
     #[test]

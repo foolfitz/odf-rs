@@ -65,6 +65,19 @@ assets are recorded here.
   `options.propertyKeys` keeps only those `computedProperties` entries.
   The result shape is unchanged, so the `project` read contract stays 4;
   `protocolSchemaSha256` rotates (the request schema changed).
+- **`apply` accepts several style operations in one request.** Up to 100
+  `set_style_properties`, `create_paragraph_style` and
+  `reanchor_paragraph_style` operations can share a request; before, a
+  style operation had to be the only one. They run in request order, each
+  on the document as the earlier ones left it: a paragraph that an earlier
+  copy-on-write moved to a `P7OP<n>` style no longer matches its old
+  `expectedStyleName`, and a style created earlier can be reanchored to.
+  The first failing operation fails the request and nothing is written.
+  Style operations still cannot share a request with the text and cell
+  operations (`OPERATION_UNSUPPORTED`). Each operation's `index` in the
+  result is its position in the request. Operation versions stay the
+  same: what each operation accepts and does is unchanged, only which
+  requests may combine them.
 - **Breaking: `set_style_properties` v7 is replaced by v8.** `arguments` is
   now `{"styleProperties": [{"propertyKey": …, "propertyValue": …}, …]}`
   (1 to 32 distinct keys), applied to one target as one change, so several

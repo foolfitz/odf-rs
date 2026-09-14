@@ -82,6 +82,16 @@ disjoint vocabularies at the request-validation stage (`crates/odf-tool/src/prot
 which code path runs is never chosen by the caller naming an arbitrary
 operation.
 
+The style operations (`set_style_properties`, `create_paragraph_style`,
+`reanchor_paragraph_style`) can be combined in one `apply` request, but
+not with the other `apply` operations. They run in request order, each
+on the document as the earlier ones left it: a later operation's
+`expectedStyleName` must name the style its paragraph carries after the
+earlier operations (a copy-on-write moves the paragraph to a new
+`P7OP<n>` style), so several properties of one target belong in a single
+`set_style_properties` operation. If any operation fails, the request
+fails and no output is written.
+
 ## Response envelope
 
 A **success** response has: `protocolVersion`, `requestId`, `status:

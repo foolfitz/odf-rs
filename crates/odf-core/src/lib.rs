@@ -47,8 +47,8 @@ pub use package_update::{
     update_repair_operation_validated_detailed,
 };
 pub use package_update::{
-    StylePackageUpdateReport, ValidatedStylePackageUpdateReport, plan_style_operation_update,
-    update_style_operation_validated,
+    StylePackageUpdateReport, ValidatedStylePackageUpdateReport, plan_style_operations_update,
+    update_style_operations_validated,
 };
 pub use projection::{
     ComputedStyleProperty, DocumentProjection, ProjectionNode, ProjectionStats,
@@ -65,8 +65,8 @@ pub use roundtrip::{
 };
 pub use semantic_compare::{LexicalDifference, SemanticDiffReport, compare_xml_semantics};
 pub use style_operations::{
-    StyleMutationOutcome, StyleMutationReport, StyleOperation, StylePropertyAssignment,
-    mutate_style_operation,
+    StyleMutationOutcome, StyleMutationReport, StyleMutationsOutcome, StyleOperation,
+    StylePropertyAssignment, mutate_style_operation, mutate_style_operations,
 };
 pub use validation::{
     ValidationOdfVersion, detect_content_odf_version, diagnose_package_error, validate_package,
