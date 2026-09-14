@@ -36,14 +36,14 @@
   },
   {
    "name": "set_style_properties",
-   "operationVersion": 7,
+   "operationVersion": 8,
    "production": true,
    "documentFamily": "text",
    "targetKind": "paragraph-path|style-name",
    "part": "content.xml|styles.xml",
    "canonicalValueKind": "style-property",
-   "schemaPath": "schemas/operations/set_style_properties-v7.schema.json",
-   "schemaSha256": "91bb2207c299fc04721dbb9d2140f7c4269fb0bfe4acaf2195c60e2c5269126a"
+   "schemaPath": "schemas/operations/set_style_properties-v8.schema.json",
+   "schemaSha256": "fd5aa5b5257f82698fd5ac57cc68b90ec611b2970a86fbdce0b6e4cce5c9c4df"
   },
   {
    "name": "create_paragraph_style",

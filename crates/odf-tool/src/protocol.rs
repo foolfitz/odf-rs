@@ -74,9 +74,9 @@ const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 2] = [
 const OPERATION_SCHEMAS: [(&str, &str, &str, u64); 6] = [
     (
         "set_style_properties",
-        "schemas/operations/set_style_properties-v7.schema.json",
+        "schemas/operations/set_style_properties-v8.schema.json",
         env!("ODF_RS_SET_STYLE_PROPERTIES_SCHEMA_SHA256"),
-        7,
+        8,
     ),
     (
         "create_paragraph_style",
@@ -320,6 +320,12 @@ pub(crate) struct StyleOperationTarget {
 pub(crate) struct StyleAssignmentArguments {
     pub property_key: String,
     pub property_value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct SetStylePropertiesArguments {
+    pub style_properties: Vec<StyleAssignmentArguments>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -864,14 +870,14 @@ fn valid_operation_request(operation: &OperationRequest) -> bool {
                 && valid_production_preconditions(operation.preconditions.as_ref())
         }
         // Style operation.
-        ("set_style_properties", 7) => {
+        ("set_style_properties", 8) => {
             let Ok(target) =
                 serde_json::from_value::<StyleOperationTarget>(operation.target.clone())
             else {
                 return false;
             };
             let Ok(arguments) =
-                serde_json::from_value::<StyleAssignmentArguments>(operation.arguments.clone())
+                serde_json::from_value::<SetStylePropertiesArguments>(operation.arguments.clone())
             else {
                 return false;
             };
@@ -892,7 +898,7 @@ fn valid_operation_request(operation: &OperationRequest) -> bool {
             };
             target.document_family == "text"
                 && anchor_ok
-                && valid_style_assignment(&arguments)
+                && valid_style_properties(&arguments.style_properties)
                 && valid_semantic_name(&preconditions.expected_style_name)
         }
         ("create_paragraph_style", 3) => {
@@ -1034,6 +1040,19 @@ fn valid_style_property_key(value: &str) -> bool {
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+/// `set_style_properties`' `styleProperties`: 1 to 32 well-formed assignments with
+/// distinct keys.
+fn valid_style_properties(assignments: &[StyleAssignmentArguments]) -> bool {
+    (1..=32).contains(&assignments.len())
+        && assignments.iter().all(valid_style_assignment)
+        && assignments
+            .iter()
+            .map(|assignment| assignment.property_key.as_str())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            == assignments.len()
 }
 
 fn valid_style_assignment(assignment: &StyleAssignmentArguments) -> bool {
@@ -1385,6 +1404,41 @@ mod tests {
             let error = validate_request(&request(rejected.clone())).unwrap_err();
             assert_eq!(error.code, "PROTOCOL_INVALID_REQUEST", "{rejected:?}");
         }
+    }
+
+    #[test]
+    fn set_style_properties_takes_one_to_thirty_two_distinct_keys() {
+        let request = |properties: Value| -> OperationRequest {
+            serde_json::from_value(serde_json::json!({
+                "name": "set_style_properties",
+                "operationVersion": 8,
+                "target": {"documentFamily": "text", "anchorType": "paragraph-path", "anchor": "1"},
+                "arguments": {"styleProperties": properties},
+                "preconditions": {"expectedStyleName": "P1"}
+            }))
+            .unwrap()
+        };
+        let assignment =
+            |key: &str| serde_json::json!({"propertyKey": key, "propertyValue": "1cm"});
+        let left = "style:paragraph-properties/fo:margin-left";
+        let right = "style:paragraph-properties/fo:margin-right";
+        assert!(valid_operation_request(&request(serde_json::json!([
+            assignment(left),
+            assignment(right)
+        ]))));
+        assert!(!valid_operation_request(&request(serde_json::json!([]))));
+        assert!(!valid_operation_request(&request(serde_json::json!([
+            assignment(left),
+            assignment(left)
+        ]))));
+        let too_many = (0..33)
+            .map(|index| assignment(&format!("style:text-properties/fo:x{index}")))
+            .collect();
+        assert!(!valid_operation_request(&request(Value::Array(too_many))));
+        // The single assignment v7 took is no longer accepted.
+        let mut single = request(serde_json::json!([assignment(left)]));
+        single.arguments = serde_json::json!({"propertyKey": left, "propertyValue": "1cm"});
+        assert!(!valid_operation_request(&single));
     }
 
     #[test]

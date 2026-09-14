@@ -156,7 +156,10 @@ class ProtocolSchemaTests(unittest.TestCase):
         # - Adding effectiveIndents/effectiveIndent/indentSource for the
         #   projection's effective paragraph indents took the response from 51
         #   to 54. The request side was untouched.
-        self.assertEqual(observed["request"], (58, []))
+        # - set_style_properties v8 wraps its assignments in an arguments
+        #   object holding the styleProperties list, taking the request from 58
+        #   to 59.
+        self.assertEqual(observed["request"], (59, []))
         self.assertEqual(observed["response"], (54, []))
 
 

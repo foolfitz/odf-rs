@@ -24,13 +24,15 @@ use xot::{Node, Xot};
 const OFFICE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
 const STYLE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
 const FO_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
+const LOEXT_NAMESPACE: &str =
+    "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0";
 const SVG_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
 const TABLE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
 
 /// Registered version for each style operation. Bumped whenever the accepted-input
 /// surface changes — for example when a classification or validation change causes
 /// previously-rejected sources to be accepted instead.
-pub const SET_STYLE_PROPERTIES_VERSION: u64 = 7;
+pub const SET_STYLE_PROPERTIES_VERSION: u64 = 8;
 pub const CREATE_PARAGRAPH_STYLE_VERSION: u64 = 3;
 pub const REANCHOR_PARAGRAPH_STYLE_VERSION: u64 = 3;
 
@@ -106,17 +108,18 @@ pub struct StylePropertyAssignment {
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum StyleOperation {
     /// Node mode: if the style is not shared and is a content automatic style,
-    /// edit it in place; otherwise fall back to copy-on-write.
+    /// edit it in place; otherwise fall back to copy-on-write. Every assignment
+    /// lands on the same style, so a copy-on-write creates one style for all.
     SetNodeProperty {
         paragraph_path: ParagraphPath,
         expected_style_name: String,
-        assignment: StylePropertyAssignment,
+        assignments: Vec<StylePropertyAssignment>,
     },
     /// Style mode: edits the style definition directly, deliberately affecting all
     /// of its users.
     SetStyleProperty {
         style_name: String,
-        assignment: StylePropertyAssignment,
+        assignments: Vec<StylePropertyAssignment>,
     },
     CreateParagraphStyle {
         style_name: String,
@@ -616,7 +619,57 @@ fn apply_assignment(
         &attr_local,
         &assignment.property_value,
     );
+    if let Some(counterpart) =
+        loext_indent_counterpart(xot, props, &props_local, attr_namespace, &attr_local)
+    {
+        xot.attributes_mut(props).remove(counterpart);
+    }
     Ok(())
+}
+
+/// The assignments of one `set_style_properties` change, applied to one style.
+/// An empty list, or one naming a key twice, is rejected: the later value would
+/// silently replace the earlier one.
+fn apply_assignments(
+    xot: &mut Xot,
+    style: Node,
+    assignments: &[StylePropertyAssignment],
+    family: StyleFamily,
+) -> Result<()> {
+    let mut keys = std::collections::BTreeSet::new();
+    if assignments.is_empty()
+        || !assignments
+            .iter()
+            .all(|assignment| keys.insert(assignment.property_key.as_str()))
+    {
+        return Err(style_error("OPERATION_STYLE_KEY_UNSUPPORTED"));
+    }
+    assignments
+        .iter()
+        .try_for_each(|assignment| apply_assignment(xot, style, assignment, family))
+}
+
+/// LibreOffice also reads a paragraph's `fo:margin-left`, `fo:margin-right` and
+/// `fo:text-indent` from the `loext:` attribute of the same name (which it writes
+/// for font-relative units), and lays the paragraph out with whichever of the two
+/// comes later on the element. Updating the `fo:` attribute in place can leave a
+/// later `loext:` one in charge, so that counterpart is what an assignment removes.
+fn loext_indent_counterpart(
+    xot: &Xot,
+    props: Node,
+    props_local: &str,
+    namespace: &str,
+    local: &str,
+) -> Option<xot::NameId> {
+    if props_local != "paragraph-properties"
+        || namespace != FO_NAMESPACE
+        || !matches!(local, "margin-left" | "margin-right" | "text-indent")
+    {
+        return None;
+    }
+    xot.attributes(props)
+        .keys()
+        .find(|name| xot.name_ns_str(*name) == (local, LOEXT_NAMESPACE))
 }
 
 struct ParsedPart {
@@ -684,7 +737,7 @@ pub fn mutate_style_operation(
         StyleOperation::SetNodeProperty {
             paragraph_path,
             expected_style_name,
-            assignment,
+            assignments,
         } => {
             let node = navigate_paragraph(&content.xot, text_root, paragraph_path)?;
             let family = landing_family(&content.xot, node)
@@ -705,7 +758,7 @@ pub fn mutate_style_operation(
                 family,
             );
             if let (Some(style), 1) = (in_auto, users) {
-                apply_assignment(&mut content.xot, style, assignment, family)?;
+                apply_assignments(&mut content.xot, style, assignments, family)?;
                 report.mode = "in-place".to_owned();
             } else if !matches!(family, StyleFamily::Paragraph) {
                 // For `table-cell` (and, below, every non-paragraph family),
@@ -741,7 +794,7 @@ pub fn mutate_style_operation(
                     .append(auto_root, style)
                     .map_err(|_| style_error("XML_MUTATION_FAILED"))?;
                 set_attribute(&mut content.xot, style, STYLE_NAMESPACE, "name", &cow_name);
-                apply_assignment(&mut content.xot, style, assignment, family)?;
+                apply_assignments(&mut content.xot, style, assignments, family)?;
                 set_attribute(&mut content.xot, node, ref_namespace, ref_local, &cow_name);
                 report.mode = "copy-on-write".to_owned();
                 report.cow_style_name = Some(cow_name);
@@ -795,7 +848,7 @@ pub fn mutate_style_operation(
                     );
                     style
                 };
-                apply_assignment(&mut content.xot, style, assignment, family)?;
+                apply_assignments(&mut content.xot, style, assignments, family)?;
                 set_attribute(
                     &mut content.xot,
                     node,
@@ -819,18 +872,18 @@ pub fn mutate_style_operation(
         }
         StyleOperation::SetStyleProperty {
             style_name,
-            assignment,
+            assignments,
         } => {
             report.matched_target = format!("style:{style_name}");
             report.mode = "style-definition".to_owned();
             if let Some(style) = resolve_paragraph_style(&content.xot, auto_root, style_name)? {
-                apply_assignment(&mut content.xot, style, assignment, StyleFamily::Paragraph)?;
+                apply_assignments(&mut content.xot, style, assignments, StyleFamily::Paragraph)?;
                 report.changed_part = "content.xml".to_owned();
                 content_changed = true;
             } else if let Some(style) =
                 resolve_paragraph_style(&styles.xot, common_root, style_name)?
             {
-                apply_assignment(&mut styles.xot, style, assignment, StyleFamily::Paragraph)?;
+                apply_assignments(&mut styles.xot, style, assignments, StyleFamily::Paragraph)?;
                 report.changed_part = "styles.xml".to_owned();
                 styles_changed = true;
             } else {
@@ -997,13 +1050,15 @@ fn verify_postcondition(
             is_element(xot, child, STYLE_NAMESPACE, &props_local)
                 && attribute(xot, child, attr_namespace, &attr_local)
                     == Some(assignment.property_value.as_str())
+                && loext_indent_counterpart(xot, child, &props_local, attr_namespace, &attr_local)
+                    .is_none()
         })
     };
     let ok = match operation {
         StyleOperation::SetNodeProperty {
             paragraph_path,
             expected_style_name,
-            assignment,
+            assignments,
         } => {
             let Ok(node) = navigate_paragraph(&content.xot, text_root, paragraph_path) else {
                 return Err(style_error("OPERATION_POSTCONDITION_FAILED"));
@@ -1018,20 +1073,28 @@ fn verify_postcondition(
                 .as_deref()
                 .unwrap_or(expected_style_name);
             anchored == Some(style_name)
-                && resolve_family_style(&content.xot, auto_root, style_name, family)?
-                    .is_some_and(|style| assignment_present(&content.xot, style, assignment))
+                && resolve_family_style(&content.xot, auto_root, style_name, family)?.is_some_and(
+                    |style| {
+                        assignments
+                            .iter()
+                            .all(|assignment| assignment_present(&content.xot, style, assignment))
+                    },
+                )
         }
         StyleOperation::SetStyleProperty {
             style_name,
-            assignment,
+            assignments,
         } => {
             let (xot, container) = if report.changed_part == "content.xml" {
                 (&content.xot, auto_root)
             } else {
                 (&styles.xot, common_root)
             };
-            resolve_paragraph_style(xot, container, style_name)?
-                .is_some_and(|style| assignment_present(xot, style, assignment))
+            resolve_paragraph_style(xot, container, style_name)?.is_some_and(|style| {
+                assignments
+                    .iter()
+                    .all(|assignment| assignment_present(xot, style, assignment))
+            })
         }
         StyleOperation::CreateParagraphStyle {
             style_name,
@@ -1096,7 +1159,10 @@ mod tests {
         let outcome = run(&StyleOperation::SetNodeProperty {
             paragraph_path: vec![1],
             expected_style_name: "P1".to_owned(),
-            assignment: assignment("style:paragraph-properties/fo:text-align", "left"),
+            assignments: vec![assignment(
+                "style:paragraph-properties/fo:text-align",
+                "left",
+            )],
         });
         assert_eq!(outcome.report.mode, "in-place");
         assert!(outcome.styles_bytes.is_none());
@@ -1110,7 +1176,7 @@ mod tests {
         let outcome = run(&StyleOperation::SetNodeProperty {
             paragraph_path: vec![2],
             expected_style_name: "Standard".to_owned(),
-            assignment: assignment("style:text-properties/fo:font-weight", "bold"),
+            assignments: vec![assignment("style:text-properties/fo:font-weight", "bold")],
         });
         assert_eq!(outcome.report.mode, "copy-on-write");
         assert_eq!(outcome.report.cow_style_name.as_deref(), Some("P7OP1"));
@@ -1119,6 +1185,86 @@ mod tests {
         assert_eq!(content.matches(r#"text:style-name="P7OP1""#).count(), 1);
         // The other Standard user is unaffected.
         assert_eq!(content.matches(r#"text:style-name="Standard""#).count(), 1);
+    }
+
+    /// Every assignment of one change lands on the same style, so a
+    /// copy-on-write creates a single style carrying all of them.
+    #[test]
+    fn several_assignments_share_one_copy_on_write_style() {
+        let outcome = run(&StyleOperation::SetNodeProperty {
+            paragraph_path: vec![2],
+            expected_style_name: "Standard".to_owned(),
+            assignments: vec![
+                assignment("style:text-properties/fo:font-weight", "bold"),
+                assignment("style:paragraph-properties/fo:margin-left", "1cm"),
+            ],
+        });
+        assert_eq!(outcome.report.cow_style_name.as_deref(), Some("P7OP1"));
+        let content = changed_content(&outcome);
+        assert!(!content.contains("P7OP2"), "{content}");
+        assert!(content.contains(r#"fo:font-weight="bold""#), "{content}");
+        assert!(content.contains(r#"fo:margin-left="1cm""#), "{content}");
+        assert_eq!(content.matches(r#"text:style-name="P7OP1""#).count(), 1);
+    }
+
+    /// Setting a paragraph's `fo:` indent removes the `loext:` attribute of the
+    /// same name from that element.
+    ///
+    /// Red case: without the removal, `fo:margin-left` is updated in place
+    /// ahead of `loext:margin-left="2.08ic"`, and LibreOffice keeps laying the
+    /// paragraph out at 2.08ic, because the later of the two wins.
+    #[test]
+    fn an_fo_indent_assignment_removes_the_loext_attribute_of_the_same_name() {
+        let content = CONTENT
+            .replacen(
+                "<office:document-content ",
+                r#"<office:document-content xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" "#,
+                1,
+            )
+            .replacen(
+                r#"<style:paragraph-properties fo:text-align="center"/>"#,
+                r#"<style:paragraph-properties fo:margin-left="0cm" loext:margin-left="2.08ic" loext:text-indent="-2.08ic" fo:text-align="center"/>"#,
+                1,
+            );
+        let outcome = run_on(
+            &content,
+            STYLES,
+            &StyleOperation::SetNodeProperty {
+                paragraph_path: vec![1],
+                expected_style_name: "P1".to_owned(),
+                assignments: vec![assignment(
+                    "style:paragraph-properties/fo:margin-left",
+                    "-71.4pt",
+                )],
+            },
+        );
+        assert_eq!(outcome.report.mode, "in-place");
+        let after = changed_content(&outcome);
+        // Only the counterpart of the assigned attribute goes.
+        assert!(
+            after.contains(
+                r#"<style:paragraph-properties fo:margin-left="-71.4pt" loext:text-indent="-2.08ic" fo:text-align="center"/>"#
+            ),
+            "{after}"
+        );
+    }
+
+    #[test]
+    fn an_empty_or_repeated_assignment_list_is_rejected() {
+        for assignments in [
+            vec![],
+            vec![
+                assignment("style:paragraph-properties/fo:text-align", "left"),
+                assignment("style:paragraph-properties/fo:text-align", "right"),
+            ],
+        ] {
+            let code = code_of(&StyleOperation::SetNodeProperty {
+                paragraph_path: vec![1],
+                expected_style_name: "P1".to_owned(),
+                assignments,
+            });
+            assert_eq!(code, "OPERATION_STYLE_KEY_UNSUPPORTED");
+        }
     }
 
     /// A content automatic paragraph style shared by two paragraphs is
@@ -1142,7 +1288,10 @@ mod tests {
             &StyleOperation::SetNodeProperty {
                 paragraph_path: vec![2],
                 expected_style_name: "P1".to_owned(),
-                assignment: assignment("style:text-properties/fo:letter-spacing", "-0.03cm"),
+                assignments: vec![assignment(
+                    "style:text-properties/fo:letter-spacing",
+                    "-0.03cm",
+                )],
             },
         );
         assert_eq!(outcome.report.mode, "copy-on-write");
@@ -1171,7 +1320,10 @@ mod tests {
     fn style_mode_edits_common_definition_directly() {
         let outcome = run(&StyleOperation::SetStyleProperty {
             style_name: "Standard".to_owned(),
-            assignment: assignment("style:paragraph-properties/fo:margin-bottom", "0.3cm"),
+            assignments: vec![assignment(
+                "style:paragraph-properties/fo:margin-bottom",
+                "0.3cm",
+            )],
         });
         assert_eq!(outcome.report.mode, "style-definition");
         assert_eq!(outcome.report.changed_part, "styles.xml");
@@ -1233,20 +1385,26 @@ mod tests {
         let mismatch = StyleOperation::SetNodeProperty {
             paragraph_path: vec![2],
             expected_style_name: "P1".to_owned(),
-            assignment: assignment("style:paragraph-properties/fo:text-align", "left"),
+            assignments: vec![assignment(
+                "style:paragraph-properties/fo:text-align",
+                "left",
+            )],
         };
         assert_eq!(code_of(&mismatch), "OPERATION_STYLE_PRECONDITION_MISMATCH");
 
         let out_of_range = StyleOperation::SetNodeProperty {
             paragraph_path: vec![9],
             expected_style_name: "P1".to_owned(),
-            assignment: assignment("style:paragraph-properties/fo:text-align", "left"),
+            assignments: vec![assignment(
+                "style:paragraph-properties/fo:text-align",
+                "left",
+            )],
         };
         assert_eq!(code_of(&out_of_range), "OPERATION_STYLE_TARGET_INVALID");
 
         let bad_key = StyleOperation::SetStyleProperty {
             style_name: "Standard".to_owned(),
-            assignment: assignment("style:paragraph-properties/xlink:href", "x"),
+            assignments: vec![assignment("style:paragraph-properties/xlink:href", "x")],
         };
         assert_eq!(code_of(&bad_key), "OPERATION_STYLE_KEY_UNSUPPORTED");
     }
@@ -1468,7 +1626,7 @@ mod tests {
         StyleOperation::SetNodeProperty {
             paragraph_path: path,
             expected_style_name: expected.to_owned(),
-            assignment: assignment(key, value),
+            assignments: vec![assignment(key, value)],
         }
     }
 
@@ -1831,7 +1989,7 @@ mod tests {
                     &StyleOperation::SetNodeProperty {
                         paragraph_path: vec![1],
                         expected_style_name: "P1".to_owned(),
-                        assignment: assignment(key, "true"),
+                        assignments: vec![assignment(key, "true")],
                     }
                 )
                 .report
@@ -2065,7 +2223,10 @@ mod tests {
             &StyleOperation::SetNodeProperty {
                 paragraph_path: vec![1],
                 expected_style_name: "S1".to_owned(),
-                assignment: assignment("style:paragraph-properties/fo:margin-left", "2in"),
+                assignments: vec![assignment(
+                    "style:paragraph-properties/fo:margin-left",
+                    "2in",
+                )],
             },
         ));
         assert!(
@@ -2099,7 +2260,10 @@ mod tests {
         StyleOperation::SetNodeProperty {
             paragraph_path: vec![index],
             expected_style_name: expected.to_owned(),
-            assignment: assignment("style:paragraph-properties/fo:margin-left", margin),
+            assignments: vec![assignment(
+                "style:paragraph-properties/fo:margin-left",
+                margin,
+            )],
         }
     }
 
@@ -2216,7 +2380,10 @@ mod tests {
         let body = r#"<text:p text:style-name="S1">lead</text:p>"#;
         let operation = StyleOperation::SetStyleProperty {
             style_name: "S1".to_owned(),
-            assignment: assignment("style:paragraph-properties/fo:margin-left", "3in"),
+            assignments: vec![assignment(
+                "style:paragraph-properties/fo:margin-left",
+                "3in",
+            )],
         };
 
         let duplicated = paragraph_content(&format!("{s1}{s1_other}"), body);
@@ -2245,7 +2412,10 @@ mod tests {
         let content = paragraph_content(PARA_P1, LEAD);
         let operation = StyleOperation::SetStyleProperty {
             style_name: "S1".to_owned(),
-            assignment: assignment("style:paragraph-properties/fo:margin-left", "3in"),
+            assignments: vec![assignment(
+                "style:paragraph-properties/fo:margin-left",
+                "3in",
+            )],
         };
 
         let duplicated = cell_styles(&format!("{s1}{s1_other}"), "");
@@ -2423,7 +2593,10 @@ mod tests {
             &cell_styles(&common_s1, ""),
             &StyleOperation::SetStyleProperty {
                 style_name: "S1".to_owned(),
-                assignment: assignment("style:paragraph-properties/fo:margin-left", "3in"),
+                assignments: vec![assignment(
+                    "style:paragraph-properties/fo:margin-left",
+                    "3in",
+                )],
             },
         );
         assert_eq!(outcome.report.changed_part, "content.xml");
@@ -2562,7 +2735,7 @@ mod tests {
         StyleOperation::SetNodeProperty {
             paragraph_path: path,
             expected_style_name: expected.to_owned(),
-            assignment: assignment(key, value),
+            assignments: vec![assignment(key, value)],
         }
     }
 
@@ -2931,7 +3104,7 @@ mod tests {
         let at_paragraph = |key: &str, value: &str| StyleOperation::SetNodeProperty {
             paragraph_path: vec![1],
             expected_style_name: "P1".to_owned(),
-            assignment: assignment(key, value),
+            assignments: vec![assignment(key, value)],
         };
         for key in [
             "style:paragraph-properties/draw:fill",
@@ -3255,7 +3428,7 @@ mod tests {
             changed_content(&run(&StyleOperation::SetNodeProperty {
                 paragraph_path: vec![1],
                 expected_style_name: "P1".to_owned(),
-                assignment: assignment(paragraph_key, "end"),
+                assignments: vec![assignment(paragraph_key, "end")],
             })),
             V5_PARAGRAPH_IN_PLACE
         );
@@ -3263,14 +3436,14 @@ mod tests {
             changed_content(&run(&StyleOperation::SetNodeProperty {
                 paragraph_path: vec![2],
                 expected_style_name: "Standard".to_owned(),
-                assignment: assignment(paragraph_key, "end"),
+                assignments: vec![assignment(paragraph_key, "end")],
             })),
             V5_PARAGRAPH_COPY_ON_WRITE
         );
         assert_eq!(
             changed_content(&run(&StyleOperation::SetStyleProperty {
                 style_name: "P1".to_owned(),
-                assignment: assignment(paragraph_key, "end"),
+                assignments: vec![assignment(paragraph_key, "end")],
             })),
             V5_PARAGRAPH_STYLE_MODE
         );
@@ -3438,7 +3611,10 @@ mod tests {
             &StyleOperation::SetNodeProperty {
                 paragraph_path: vec![1],
                 expected_style_name: "GR1".to_owned(),
-                assignment: assignment("style:paragraph-properties/fo:margin-left", "2in"),
+                assignments: vec![assignment(
+                    "style:paragraph-properties/fo:margin-left",
+                    "2in",
+                )],
             },
         ));
         assert!(from_paragraph.contains(&gr1), "graphic GR1 was modified");
@@ -3718,7 +3894,7 @@ mod tests {
         StyleOperation::SetNodeProperty {
             paragraph_path: path,
             expected_style_name: expected.to_owned(),
-            assignment: assignment(key, value),
+            assignments: vec![assignment(key, value)],
         }
     }
 
@@ -4125,7 +4301,7 @@ mod tests {
             StyleOperation::SetNodeProperty {
                 paragraph_path: path,
                 expected_style_name: expected.to_owned(),
-                assignment: assignment(key, value),
+                assignments: vec![assignment(key, value)],
             }
         };
 
@@ -4528,7 +4704,7 @@ mod tests {
             changed_content(&run(&StyleOperation::SetNodeProperty {
                 paragraph_path: vec![1],
                 expected_style_name: "P1".to_owned(),
-                assignment: assignment(paragraph_key, "end"),
+                assignments: vec![assignment(paragraph_key, "end")],
             })),
             V6_PARAGRAPH_IN_PLACE
         );
@@ -4536,14 +4712,14 @@ mod tests {
             changed_content(&run(&StyleOperation::SetNodeProperty {
                 paragraph_path: vec![2],
                 expected_style_name: "Standard".to_owned(),
-                assignment: assignment(paragraph_key, "end"),
+                assignments: vec![assignment(paragraph_key, "end")],
             })),
             V6_PARAGRAPH_COPY_ON_WRITE
         );
         assert_eq!(
             changed_content(&run(&StyleOperation::SetStyleProperty {
                 style_name: "P1".to_owned(),
-                assignment: assignment(paragraph_key, "end"),
+                assignments: vec![assignment(paragraph_key, "end")],
             })),
             V6_PARAGRAPH_STYLE_MODE
         );

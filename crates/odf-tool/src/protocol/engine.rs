@@ -758,18 +758,23 @@ fn style_operation(
         .as_ref()
         .ok_or_else(ProtocolFailure::invalid_request);
     match (operation.name.as_str(), operation.operation_version) {
-        ("set_style_properties", 7) => {
+        ("set_style_properties", 8) => {
             let target: StyleOperationTarget = decode(&operation.target)?;
-            let arguments: StyleAssignmentArguments = decode(&operation.arguments)?;
+            let arguments: super::SetStylePropertiesArguments = decode(&operation.arguments)?;
             let precondition: StyleNamePreconditions = decode(preconditions?)?;
             if target.document_family != "text" {
                 return Err(ProtocolFailure::invalid_request());
             }
+            let assignments = arguments
+                .style_properties
+                .into_iter()
+                .map(style_assignment)
+                .collect();
             match target.anchor_type.as_str() {
                 "paragraph-path" => Ok(Some(StyleOperation::SetNodeProperty {
                     paragraph_path: paragraph_path_anchor(&target.anchor)?,
                     expected_style_name: precondition.expected_style_name,
-                    assignment: style_assignment(arguments),
+                    assignments,
                 })),
                 "style-name" => {
                     if precondition.expected_style_name != target.anchor {
@@ -777,7 +782,7 @@ fn style_operation(
                     }
                     Ok(Some(StyleOperation::SetStyleProperty {
                         style_name: target.anchor,
-                        assignment: style_assignment(arguments),
+                        assignments,
                     }))
                 }
                 _ => Err(ProtocolFailure::invalid_request()),
@@ -1078,7 +1083,7 @@ fn registered_operation(name: &str, version: u64) -> bool {
         (name, version),
         ("replace_text_block" | "set_cell_range_values", 3)
             | ("replace_text_frame_text", 4)
-            | ("set_style_properties", 7)
+            | ("set_style_properties", 8)
             | ("create_paragraph_style" | "reanchor_paragraph_style", 3)
     ) || (cfg!(feature = "protocol-test-operation")
         && name == "experimental_replace_text"
@@ -2043,7 +2048,7 @@ fn active_capabilities() -> Vec<Value> {
         json!({"name": "replace_text_block", "operationVersion": 3}),
         json!({"name": "set_cell_range_values", "operationVersion": 3}),
         json!({"name": "replace_text_frame_text", "operationVersion": 4}),
-        json!({"name": "set_style_properties", "operationVersion": 7}),
+        json!({"name": "set_style_properties", "operationVersion": 8}),
         json!({"name": "create_paragraph_style", "operationVersion": 3}),
         json!({"name": "reanchor_paragraph_style", "operationVersion": 3}),
     ];

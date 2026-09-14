@@ -62,6 +62,18 @@ assets are recorded here.
   `options.propertyKeys` keeps only those `computedProperties` entries.
   The result shape is unchanged, so the `project` read contract stays 4;
   `protocolSchemaSha256` rotates (the request schema changed).
+- **Breaking: `set_style_properties` v7 is replaced by v8.** `arguments` is
+  now `{"styleProperties": [{"propertyKey": …, "propertyValue": …}, …]}`
+  (1 to 32 distinct keys), applied to one target as one change, so several
+  properties of one paragraph land on a single copy-on-write style instead
+  of needing a request per property. Setting `fo:margin-left`,
+  `fo:margin-right` or `fo:text-indent` under `style:paragraph-properties`
+  also removes the `loext:` attribute of the same name from that element:
+  LibreOffice lays the paragraph out with whichever of the two comes later,
+  so updating an existing `fo:` attribute in place could leave the old
+  `loext:` value in charge. Requests naming v7 are rejected with
+  `OPERATION_UNSUPPORTED`. Rotated `operationRegistrySha256` and
+  `protocolSchemaSha256`.
 
 ### Fixes
 
@@ -116,7 +128,7 @@ Two changes bumped many operations at once:
 - v2 → v3: [header classification](#deflate-header).
 - v3 → v4: [version routing](#version-routing).
 
-#### `set_style_properties` (current: v7)
+#### `set_style_properties` (current: v8)
 
 - v1 → v2: [header classification](#deflate-header).
 - v2 → v3: [version routing](#version-routing).
@@ -135,6 +147,10 @@ Two changes bumped many operations at once:
   turning requests previously rejected with
   `OPERATION_STYLE_TARGET_INVALID` into the operation's own outcome
   (accepted-input surface expanded).
+- v7 → v8: `arguments` takes a list of assignments (`styleProperties`)
+  instead of one `propertyKey`/`propertyValue` pair (accepted-input
+  surface changed), and a paragraph `fo:` indent assignment removes the
+  `loext:` attribute of the same name, changing the written output.
 
 #### `create_paragraph_style` (current: v3)
 

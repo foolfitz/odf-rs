@@ -29,7 +29,7 @@ PRODUCTION_OPERATION_ASSETS = {
     ("replace_text_block", 3): "schemas/operations/replace_text_block-v3.schema.json",
     ("set_cell_range_values", 3): "schemas/operations/set_cell_range_values-v3.schema.json",
     ("replace_text_frame_text", 4): "schemas/operations/replace_text_frame_text-v4.schema.json",
-    ("set_style_properties", 7): "schemas/operations/set_style_properties-v7.schema.json",
+    ("set_style_properties", 8): "schemas/operations/set_style_properties-v8.schema.json",
     ("create_paragraph_style", 3): "schemas/operations/create_paragraph_style-v3.schema.json",
     ("reanchor_paragraph_style", 3): "schemas/operations/reanchor_paragraph_style-v3.schema.json",
 }

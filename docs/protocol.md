@@ -126,7 +126,7 @@ example, produced by running `odf-tool protocol` against the
         { "name": "replace_text_block", "operationVersion": 3 },
         { "name": "set_cell_range_values", "operationVersion": 3 },
         { "name": "replace_text_frame_text", "operationVersion": 4 },
-        { "name": "set_style_properties", "operationVersion": 7 },
+        { "name": "set_style_properties", "operationVersion": 8 },
         { "name": "create_paragraph_style", "operationVersion": 3 },
         { "name": "reanchor_paragraph_style", "operationVersion": 3 }
       ],
@@ -267,7 +267,7 @@ registry and the schema files cannot silently drift apart.
 | `replace_text_block` | 3 | text (ODT) | Replaces the text of a bookmarked text block. |
 | `set_cell_range_values` | 3 | spreadsheet (ODS) | Sets string/number/boolean values into a rectangular A1-style cell range. |
 | `replace_text_frame_text` | 4 | presentation (ODP) | Replaces the text of a named text frame on a named slide. |
-| `set_style_properties` | 7 | text (ODT) | Sets one style property, either by editing a specific node's style in place (with copy-on-write if the style is shared) or by editing a named style definition directly, affecting all of its users. The paragraph-path mode can land on a paragraph, a table cell, a graphic frame, or a table, depending on the addressed element. |
+| `set_style_properties` | 8 | text (ODT) | Sets one or more style properties as one change (setting a paragraph's `fo:margin-left`, `fo:margin-right` or `fo:text-indent` also removes the `loext:` attribute of the same name, which LibreOffice would otherwise honor if it came later), either by editing a specific node's style in place (with copy-on-write if the style is shared) or by editing a named style definition directly, affecting all of its users. The paragraph-path mode can land on a paragraph, a table cell, a graphic frame, or a table, depending on the addressed element. |
 | `create_paragraph_style` | 3 | text (ODT) | Creates a new named paragraph style with a set of properties and an optional parent style. |
 | `reanchor_paragraph_style` | 3 | text (ODT) | Changes which named style a specific paragraph refers to. |
 

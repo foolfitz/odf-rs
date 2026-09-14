@@ -160,15 +160,16 @@ class ProjectionProtocolTests(unittest.TestCase):
             "operations": [
                 {
                     "name": "set_style_properties",
-                    "operationVersion": 7,
+                    "operationVersion": 8,
                     "target": {
                         "documentFamily": "text",
                         "anchorType": "paragraph-path",
                         "anchor": address,
                     },
                     "arguments": {
-                        "propertyKey": "style:paragraph-properties/fo:text-align",
-                        "propertyValue": "center",
+                        "styleProperties": [
+                            {"propertyKey": "style:paragraph-properties/fo:text-align", "propertyValue": "center"}
+                        ],
                     },
                     "preconditions": {"expectedStyleName": expected_style_name},
                 }
@@ -440,12 +441,12 @@ class ProjectionProtocolTests(unittest.TestCase):
         anchor: str,
     ) -> dict:
         arguments = (
-            {"propertyKey": "style:paragraph-properties/fo:orphans", "propertyValue": "3"}
+            {"styleProperties": [{"propertyKey": "style:paragraph-properties/fo:orphans", "propertyValue": "3"}]}
             if operation == "set_style_properties"
             else {"styleName": "P1"}
         )
         operation_version = {
-            "set_style_properties": 7,
+            "set_style_properties": 8,
             "reanchor_paragraph_style": 3,
         }[operation]
         return {

@@ -168,15 +168,16 @@ class StyleOperationProtocolTests(unittest.TestCase):
     def test_c1_in_place_set_on_unshared_automatic_style(self) -> None:
         operation = {
             "name": "set_style_properties",
-            "operationVersion": 7,
+            "operationVersion": 8,
             "target": {
                 "documentFamily": "text",
                 "anchorType": "paragraph-path",
                 "anchor": "1",
             },
             "arguments": {
-                "propertyKey": "style:paragraph-properties/fo:text-align",
-                "propertyValue": "left",
+                "styleProperties": [
+                    {"propertyKey": "style:paragraph-properties/fo:text-align", "propertyValue": "left"}
+                ],
             },
             "preconditions": {"expectedStyleName": "P1"},
         }
@@ -193,15 +194,16 @@ class StyleOperationProtocolTests(unittest.TestCase):
     def test_c2_copy_on_write_on_shared_common_style(self) -> None:
         operation = {
             "name": "set_style_properties",
-            "operationVersion": 7,
+            "operationVersion": 8,
             "target": {
                 "documentFamily": "text",
                 "anchorType": "paragraph-path",
                 "anchor": "1",
             },
             "arguments": {
-                "propertyKey": "style:text-properties/fo:font-weight",
-                "propertyValue": "bold",
+                "styleProperties": [
+                    {"propertyKey": "style:text-properties/fo:font-weight", "propertyValue": "bold"}
+                ],
             },
             "preconditions": {"expectedStyleName": "Standard"},
         }
@@ -277,15 +279,16 @@ class StyleOperationProtocolTests(unittest.TestCase):
     def test_c5_style_mode_updates_all_users(self) -> None:
         operation = {
             "name": "set_style_properties",
-            "operationVersion": 7,
+            "operationVersion": 8,
             "target": {
                 "documentFamily": "text",
                 "anchorType": "style-name",
                 "anchor": "Quotation",
             },
             "arguments": {
-                "propertyKey": "style:paragraph-properties/fo:margin-left",
-                "propertyValue": "1.5cm",
+                "styleProperties": [
+                    {"propertyKey": "style:paragraph-properties/fo:margin-left", "propertyValue": "1.5cm"}
+                ],
             },
             "preconditions": {"expectedStyleName": "Quotation"},
         }
@@ -303,15 +306,16 @@ class StyleOperationProtocolTests(unittest.TestCase):
         source_sha256 = self.stage_fixture(fixture)
         operation = {
             "name": "set_style_properties",
-            "operationVersion": 7,
+            "operationVersion": 8,
             "target": {
                 "documentFamily": "text",
                 "anchorType": "paragraph-path",
                 "anchor": "1",
             },
             "arguments": {
-                "propertyKey": "style:paragraph-properties/fo:text-align",
-                "propertyValue": "left",
+                "styleProperties": [
+                    {"propertyKey": "style:paragraph-properties/fo:text-align", "propertyValue": "left"}
+                ],
             },
             "preconditions": {"expectedStyleName": "NotThisStyle"},
         }
@@ -404,15 +408,16 @@ class StyleOperationProtocolTests(unittest.TestCase):
         def operation(anchor: str, expected: str) -> dict:
             return {
                 "name": "set_style_properties",
-                "operationVersion": 7,
+                "operationVersion": 8,
                 "target": {
                     "documentFamily": "text",
                     "anchorType": "paragraph-path",
                     "anchor": anchor,
                 },
                 "arguments": {
-                    "propertyKey": "style:table-cell-properties/fo:background-color",
-                    "propertyValue": "#ffff00",
+                    "styleProperties": [
+                        {"propertyKey": "style:table-cell-properties/fo:background-color", "propertyValue": "#ffff00"}
+                    ],
                 },
                 "preconditions": {"expectedStyleName": expected},
             }
@@ -537,15 +542,16 @@ class StyleOperationProtocolTests(unittest.TestCase):
 
         operation = {
             "name": "set_style_properties",
-            "operationVersion": 7,
+            "operationVersion": 8,
             "target": {
                 "documentFamily": "text",
                 "anchorType": "paragraph-path",
                 "anchor": "2",
             },
             "arguments": {
-                "propertyKey": "style:text-properties/fo:letter-spacing",
-                "propertyValue": "-0.03cm",
+                "styleProperties": [
+                    {"propertyKey": "style:text-properties/fo:letter-spacing", "propertyValue": "-0.03cm"}
+                ],
             },
             "preconditions": {"expectedStyleName": "P1"},
         }
@@ -582,6 +588,112 @@ class StyleOperationProtocolTests(unittest.TestCase):
         self.assertEqual(
             paragraph_style_names(self.workspace / "output/result.odt"), ["P1", "P7OP1"]
         )
+
+    def test_several_properties_land_together_and_replace_a_loext_indent(self) -> None:
+        # One change sets a paragraph's letter spacing and left margin. The
+        # style also carries LibreOffice's `loext:margin-left` in `ic` after
+        # the `fo:` attribute; LibreOffice lays the paragraph out with the
+        # later of the two, so the assignment must remove it. The projection
+        # afterwards reports the margin from the `fo:` value. The fixture is a
+        # synthetic rewrite of `fixtures/corpus/CORPUS-ODT-MIN.odt`.
+        loext = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
+        automatic = (
+            '<style:style style:name="P1" style:family="paragraph">'
+            '<style:paragraph-properties fo:margin-left="0cm" loext:margin-left="2.08ic"'
+            ' loext:text-indent="-2.08ic"/>'
+            '<style:text-properties style:font-size-asian="12pt"/></style:style>'
+        )
+        base = ROOT / "fixtures/corpus/CORPUS-ODT-MIN.odt"
+        with zipfile.ZipFile(base) as archive:
+            original = archive.read("content.xml").decode("utf-8")
+        rewritten = original.replace(
+            "<office:document-content ", f'<office:document-content xmlns:loext="{loext}" ', 1
+        ).replace(
+            "<office:automatic-styles/>",
+            f"<office:automatic-styles>{automatic}</office:automatic-styles>",
+            1,
+        )
+        head = rewritten.index("</text:sequence-decls>") + len("</text:sequence-decls>")
+        tail = rewritten.index("</office:text>", head)
+        rewritten = rewritten[:head] + '<text:p text:style-name="P1">a</text:p>' + rewritten[tail:]
+
+        fixture = "SYN-LOEXT-SET-HOST.odt"
+        target = self.workspace / fixture
+        with zipfile.ZipFile(base) as source, zipfile.ZipFile(target, "w") as out:
+            for info in source.infolist():
+                payload = (
+                    rewritten.encode("utf-8")
+                    if info.filename == "content.xml"
+                    else source.read(info.filename)
+                )
+                written = zipfile.ZipInfo(info.filename, (1980, 1, 1, 0, 0, 0))
+                written.compress_type = info.compress_type
+                written.create_system = info.create_system
+                written.external_attr = info.external_attr
+                out.writestr(written, payload)
+        source_sha256 = sha256(target)
+
+        operation = {
+            "name": "set_style_properties",
+            "operationVersion": 8,
+            "target": {"documentFamily": "text", "anchorType": "paragraph-path", "anchor": "1"},
+            "arguments": {
+                "styleProperties": [
+                    {"propertyKey": "style:text-properties/fo:letter-spacing", "propertyValue": "-0.01cm"},
+                    {"propertyKey": "style:paragraph-properties/fo:margin-left", "propertyValue": "-1cm"},
+                ]
+            },
+            "preconditions": {"expectedStyleName": "P1"},
+        }
+        request = {
+            "protocolVersion": 1,
+            "requestId": "style-loext-plan",
+            "action": "apply",
+            "source": fixture,
+            "expectedSourceSha256": source_sha256,
+            "output": "output/result.odt",
+            "operations": [operation],
+            "options": {"validationProfile": "extended-odf", "mode": "plan"},
+        }
+        plan = self.host.invoke(request)
+        self.assertEqual(plan.exit_code, 0, plan.response)
+        request.update(
+            requestId="style-loext-commit",
+            options={"validationProfile": "extended-odf", "mode": "commit"},
+            expectedPlanSha256=plan.response["result"]["planSha256"],
+        )
+        commit = self.host.invoke(request)
+        self.assertEqual(commit.exit_code, 0, commit.response)
+        self.assertTrue(commit.response["result"]["output"]["validation"]["valid"])
+
+        output = self.workspace / "output/result.odt"
+        style = find_style(part_root(output, "content.xml"), "P1")
+        self.assertIsNone(find_style(part_root(output, "content.xml"), "P7OP1"))
+        paragraph = style.find(f"{{{NS_STYLE}}}paragraph-properties")
+        self.assertEqual(
+            dict(paragraph.attrib),
+            {f"{{{NS_FO}}}margin-left": "-1cm", f"{{{loext}}}text-indent": "-2.08ic"},
+        )
+        self.assertEqual(style_attr(style, "text-properties", "letter-spacing"), "-0.01cm")
+
+        projected = self.host.invoke(
+            {
+                "protocolVersion": 1,
+                "requestId": "style-loext-project",
+                "action": "project",
+                "source": "output/result.odt",
+                "expectedSourceSha256": sha256(output),
+                "options": {"addresses": ["1"]},
+            }
+        )
+        self.assertEqual(projected.exit_code, 0, projected.response)
+        (node,) = projected.response["result"]["nodes"]
+        indents = node["effectiveIndents"]
+        self.assertEqual(indents["marginLeft"]["pt"], -28.35)
+        self.assertEqual(
+            indents["marginLeft"]["source"]["attribute"], "style:paragraph-properties/fo:margin-left"
+        )
+        self.assertEqual(indents["textIndent"]["pt"], -24.96)
 
     def test_a_duplicate_named_cell_target_returns_operation_target_ambiguous(self) -> None:
         # This explanation is deliberately a comment, not a docstring, so
@@ -693,15 +805,16 @@ class StyleOperationProtocolTests(unittest.TestCase):
         def operation(anchor: str, expected: str) -> dict:
             return {
                 "name": "set_style_properties",
-                "operationVersion": 7,
+                "operationVersion": 8,
                 "target": {
                     "documentFamily": "text",
                     "anchorType": "paragraph-path",
                     "anchor": anchor,
                 },
                 "arguments": {
-                    "propertyKey": "style:table-cell-properties/fo:background-color",
-                    "propertyValue": "#ffff00",
+                    "styleProperties": [
+                        {"propertyKey": "style:table-cell-properties/fo:background-color", "propertyValue": "#ffff00"}
+                    ],
                 },
                 "preconditions": {"expectedStyleName": expected},
             }
@@ -852,7 +965,7 @@ class StyleOperationProtocolTests(unittest.TestCase):
         def operation(anchor: str, expected: str) -> dict:
             return {
                 "name": "set_style_properties",
-                "operationVersion": 7,
+                "operationVersion": 8,
                 "target": {
                     "documentFamily": "text",
                     "anchorType": "paragraph-path",
@@ -860,8 +973,9 @@ class StyleOperationProtocolTests(unittest.TestCase):
                 },
                 "arguments": {
                     # A wrap attribute with the `style:` prefix -- the headline capability rides on this key.
-                    "propertyKey": "style:graphic-properties/style:wrap",
-                    "propertyValue": "parallel",
+                    "styleProperties": [
+                        {"propertyKey": "style:graphic-properties/style:wrap", "propertyValue": "parallel"}
+                    ],
                 },
                 "preconditions": {"expectedStyleName": expected},
             }
@@ -1050,13 +1164,13 @@ class StyleOperationProtocolTests(unittest.TestCase):
         def operation(anchor: str, expected: str, key: str, value: str) -> dict:
             return {
                 "name": "set_style_properties",
-                "operationVersion": 7,
+                "operationVersion": 8,
                 "target": {
                     "documentFamily": "text",
                     "anchorType": "paragraph-path",
                     "anchor": anchor,
                 },
-                "arguments": {"propertyKey": key, "propertyValue": value},
+                "arguments": {"styleProperties": [{"propertyKey": key, "propertyValue": value}]},
                 "preconditions": {"expectedStyleName": expected},
             }
 

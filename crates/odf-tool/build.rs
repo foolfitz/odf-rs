@@ -36,7 +36,7 @@ fn main() {
     );
     let set_style_properties = asset(
         &root,
-        "schemas/operations/set_style_properties-v7.schema.json",
+        "schemas/operations/set_style_properties-v8.schema.json",
     );
     let create_paragraph_style = asset(
         &root,
