@@ -108,9 +108,7 @@ pub fn run_protocol_test_fault(assets_root: &Path, input: &[u8], fault: &str) ->
             "Processing exceeded the fixed deadline",
         ),
         "cancel" => {
-            let failure =
-                ProtocolFailure::new(ProtocolCode::ResourceCancelled, "Processing was cancelled");
-            failure
+            ProtocolFailure::new(ProtocolCode::ResourceCancelled, "Processing was cancelled")
         }
         "postcondition" => ProtocolFailure::new(
             ProtocolCode::OperationPostconditionFailed,
