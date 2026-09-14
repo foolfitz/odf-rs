@@ -566,6 +566,7 @@
    "properties": {
     "attribute": {
      "enum": [
+      "style:paragraph-properties/fo:margin",
       "style:paragraph-properties/fo:margin-left",
       "style:paragraph-properties/loext:margin-left",
       "style:paragraph-properties/fo:margin-right",

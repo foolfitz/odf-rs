@@ -50,8 +50,11 @@ assets are recorded here.
   with, and the attribute and style that decided it. This covers the
   `loext:margin-left`/`loext:margin-right`/`loext:text-indent` values
   LibreOffice writes in font-relative units (`ic`, `em`), which
-  `computedProperties` cannot list. A value that cannot be resolved without
-  guessing is `null` with an `unresolved` reason. Because the `project`
+  `computedProperties` cannot list. Declarations LibreOffice's import
+  ignores (an `fo:` indent in `ic` or `em`, a `style:auto-text-indent`
+  other than `true`/`false`) do not count, and the `fo:margin` shorthand
+  does. A value that cannot be resolved without guessing is `null` with an
+  `unresolved` reason. Because the `project`
   result shape changed, `capabilities.readContracts.project` and
   `project`'s `readContractVersion` are bumped from 3 to 4, and
   `protocolSchemaSha256` rotates.

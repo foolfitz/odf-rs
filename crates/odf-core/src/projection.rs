@@ -126,7 +126,10 @@ pub struct ComputedStyleProperty {
 ///   first-line indent `style:auto-text-indent` belongs to the same unit, so a
 ///   style declaring only that attribute resets the indent to zero.
 /// - Within one element, the later of the `fo:` and `loext:` attributes in
-///   document order wins.
+///   document order wins. What LibreOffice's import ignores (an `fo:` indent in
+///   `ic` or `em`, a `style:auto-text-indent` other than `true`/`false`) counts
+///   as absent, and `fo:margin` stands in for a missing `fo:margin-left` or
+///   `fo:margin-right`, taking precedence over `loext:`.
 /// - `ic` is the CJK font size (`style:font-size-asian`). `em` is the size of
 ///   the font at the start of the line, which depends on its script, so it is
 ///   converted only when the western, asian and complex sizes are equal.
@@ -245,8 +248,10 @@ struct StyleDef {
 /// An attribute of `style:paragraph-properties` that sets a paragraph indent.
 #[derive(Debug, Clone)]
 struct IndentDeclaration {
-    /// `margin-left`, `margin-right`, `text-indent` or `auto-text-indent`.
+    /// `margin`, `margin-left`, `margin-right`, `text-indent` or `auto-text-indent`.
     local: &'static str,
+    /// `fo`, `loext` or `style`.
+    prefix: &'static str,
     /// Shaped like `style:paragraph-properties/loext:margin-left`.
     attribute: String,
     value: String,
@@ -2078,9 +2083,11 @@ const COMPLEX_FONT_SIZE: (&str, &str) = (
 );
 
 /// Recognizes the attributes LibreOffice reads a paragraph indent from: the
-/// `fo:` and `loext:` spellings of the three indents, and `style:auto-text-indent`.
+/// `fo:` and `loext:` spellings of the three indents, the `fo:margin`
+/// shorthand, and `style:auto-text-indent`.
 fn indent_declaration(namespace: &str, local: &str, value: &str) -> Option<IndentDeclaration> {
     let (prefix, local) = match (namespace, local) {
+        (FO_NAMESPACE, "margin") => ("fo", "margin"),
         (FO_NAMESPACE, "margin-left") => ("fo", "margin-left"),
         (FO_NAMESPACE, "margin-right") => ("fo", "margin-right"),
         (FO_NAMESPACE, "text-indent") => ("fo", "text-indent"),
@@ -2092,6 +2099,7 @@ fn indent_declaration(namespace: &str, local: &str, value: &str) -> Option<Inden
     };
     Some(IndentDeclaration {
         local,
+        prefix,
         attribute: format!("style:paragraph-properties/{prefix}:{local}"),
         value: value.to_owned(),
     })
@@ -2133,18 +2141,10 @@ fn resolve_indent(
     local: &str,
     numbering: bool,
 ) -> EffectiveIndent {
-    // The later declaration wins within one element.
-    fn latest<'a>(level: &'a ChainLevel, local: &str) -> Option<&'a IndentDeclaration> {
-        level
-            .indents
-            .iter()
-            .rev()
-            .find(|declaration| declaration.local == local)
-    }
     let found = chain.iter().enumerate().find_map(|(index, level)| {
-        let value = latest(level, local);
+        let value = level_declaration(level, local);
         let auto = if local == "text-indent" {
-            latest(level, "auto-text-indent")
+            level_declaration(level, "auto-text-indent")
         } else {
             None
         };
@@ -2178,6 +2178,41 @@ fn resolve_indent(
             unresolved: Some(reason.to_owned()),
         },
     }
+}
+
+/// The declaration LibreOffice takes `local` from on one style, if any.
+///
+/// Its import ignores an `fo:` indent in a font-relative unit and a
+/// `style:auto-text-indent` other than `true`/`false`, as if they were absent.
+/// Among the rest, the later of `fo:` and `loext:` wins, except that `fo:margin`
+/// stands in for a missing `fo:margin-left`/`fo:margin-right` and then takes
+/// precedence over `loext:` in either order.
+fn level_declaration<'a>(level: &'a ChainLevel, local: &str) -> Option<&'a IndentDeclaration> {
+    fn imported(declaration: &IndentDeclaration) -> bool {
+        match declaration.prefix {
+            "fo" => !split_length(&declaration.value)
+                .is_some_and(|(_, unit)| matches!(unit, "ic" | "em")),
+            "style" => matches!(declaration.value.as_str(), "true" | "false"),
+            _ => true,
+        }
+    }
+    let specific: Vec<&IndentDeclaration> = level
+        .indents
+        .iter()
+        .filter(|declaration| declaration.local == local && imported(declaration))
+        .collect();
+    if matches!(local, "margin-left" | "margin-right")
+        && !specific
+            .iter()
+            .any(|declaration| declaration.prefix == "fo")
+        && let Some(shorthand) = level
+            .indents
+            .iter()
+            .find(|declaration| declaration.local == "margin" && imported(declaration))
+    {
+        return Some(shorthand);
+    }
+    specific.last().copied()
 }
 
 fn indent_centipoints(
@@ -2778,6 +2813,115 @@ mod tests {
         assert_eq!(indents_of(&nodes[9]).margin_left.centipoints, Some(2835));
         assert_eq!(nodes[11].kind, "span");
         assert_eq!(nodes[11].effective_indents, None);
+    }
+
+    /// What LibreOffice's import ignores, and the `fo:margin` shorthand,
+    /// decide which declaration counts. Each expectation is the rendered
+    /// offset of the same style.
+    #[test]
+    fn libreoffice_import_rules_decide_which_declaration_counts() {
+        fn left(indents: &EffectiveIndents) -> &EffectiveIndent {
+            &indents.margin_left
+        }
+        fn right(indents: &EffectiveIndents) -> &EffectiveIndent {
+            &indents.margin_right
+        }
+        fn first_line(indents: &EffectiveIndents) -> &EffectiveIndent {
+            &indents.text_indent
+        }
+        let projection = indent_projection(
+            concat!(
+                r#"<style:style style:name="ParentMargin" style:family="paragraph"><style:paragraph-properties fo:margin-left="1cm"/></style:style>"#,
+                r#"<style:style style:name="ParentIndent" style:family="paragraph"><style:paragraph-properties fo:text-indent="1cm"/></style:style>"#,
+                r#"<style:style style:name="ParentAuto" style:family="paragraph"><style:paragraph-properties fo:text-indent="1cm" style:auto-text-indent="true"/></style:style>"#,
+            ),
+            concat!(
+                r#"<style:style style:name="S0" style:family="paragraph"><style:paragraph-properties fo:margin="1cm"/></style:style>"#,
+                r#"<style:style style:name="S1" style:family="paragraph"><style:paragraph-properties fo:margin-left="2cm" fo:margin="1cm"/></style:style>"#,
+                r#"<style:style style:name="S2" style:family="paragraph"><style:paragraph-properties loext:margin-left="1ic" fo:margin="1cm"/></style:style>"#,
+                r#"<style:style style:name="S3" style:family="paragraph"><style:paragraph-properties fo:margin="1cm" loext:margin-left="1ic"/></style:style>"#,
+                r#"<style:style style:name="S4" style:family="paragraph"><style:paragraph-properties fo:margin-left="2ic" fo:margin="1cm"/></style:style>"#,
+                r#"<style:style style:name="S5" style:family="paragraph"><style:paragraph-properties loext:margin-left="1ic" fo:margin-left="2ic"/></style:style>"#,
+                r#"<style:style style:name="S6" style:family="paragraph"><style:paragraph-properties fo:margin-left="2cm" loext:margin-left="1ic" fo:margin="1cm"/></style:style>"#,
+                r#"<style:style style:name="S7" style:family="paragraph" style:parent-style-name="ParentMargin"><style:paragraph-properties fo:margin-left="2ic"/></style:style>"#,
+                r#"<style:style style:name="S8" style:family="paragraph" style:parent-style-name="ParentIndent"><style:paragraph-properties fo:text-indent="2em"/></style:style>"#,
+                r#"<style:style style:name="S9" style:family="paragraph" style:parent-style-name="ParentIndent"><style:paragraph-properties style:auto-text-indent="TRUE"/></style:style>"#,
+                r#"<style:style style:name="S10" style:family="paragraph" style:parent-style-name="ParentAuto"><style:paragraph-properties fo:text-indent="0.5cm"/></style:style>"#,
+                r#"<style:style style:name="S11" style:family="paragraph" style:parent-style-name="ParentMargin"><style:paragraph-properties fo:margin="0.5cm"/></style:style>"#,
+                r#"<style:style style:name="S12" style:family="paragraph"><style:paragraph-properties loext:margin-left="2cm"/></style:style>"#,
+                r#"<style:style style:name="S13" style:family="paragraph"><style:paragraph-properties loext:margin-left="2ic"/><style:text-properties fo:font-size="8pt" style:font-size-asian="20pt"/></style:style>"#,
+                r#"<style:style style:name="S14" style:family="paragraph"><style:paragraph-properties loext:text-indent="1ic" fo:text-indent="1cm"/></style:style>"#,
+            ),
+            concat!(
+                r#"<text:p text:style-name="S0">0</text:p><text:p text:style-name="S1">1</text:p>"#,
+                r#"<text:p text:style-name="S2">2</text:p><text:p text:style-name="S3">3</text:p>"#,
+                r#"<text:p text:style-name="S4">4</text:p><text:p text:style-name="S5">5</text:p>"#,
+                r#"<text:p text:style-name="S6">6</text:p><text:p text:style-name="S7">7</text:p>"#,
+                r#"<text:p text:style-name="S8">8</text:p><text:p text:style-name="S9">9</text:p>"#,
+                r#"<text:p text:style-name="S10">10</text:p><text:p text:style-name="S11">11</text:p>"#,
+                r#"<text:p text:style-name="S12">12</text:p><text:p text:style-name="S13">13</text:p>"#,
+                r#"<text:p text:style-name="S14">14</text:p>"#,
+                r#"<text:list><text:list-header><text:p text:style-name="S0">15</text:p></text:list-header></text:list>"#,
+                r#"<text:numbered-paragraph><text:p text:style-name="S0">16</text:p></text:numbered-paragraph>"#,
+            ),
+        );
+        let nodes = &projection.nodes;
+        let check = |index: usize,
+                     pick: fn(&EffectiveIndents) -> &EffectiveIndent,
+                     centipoints: i64,
+                     attribute: &str,
+                     level: usize| {
+            let indent = pick(indents_of(&nodes[index]));
+            let source = indent
+                .source
+                .as_ref()
+                .unwrap_or_else(|| panic!("node {index} has no source: {indent:?}"));
+            assert_eq!(
+                (indent.centipoints, source.attribute.as_str(), source.level),
+                (
+                    Some(centipoints),
+                    format!("style:paragraph-properties/{attribute}").as_str(),
+                    level
+                ),
+                "node {index}"
+            );
+        };
+        // The shorthand alone sets both side margins.
+        check(0, left, 2835, "fo:margin", 0);
+        check(0, right, 2835, "fo:margin", 0);
+        // A specific fo: attribute wins over the shorthand in either order;
+        // the shorthand still sets the other side.
+        check(1, left, 5669, "fo:margin-left", 0);
+        check(1, right, 2835, "fo:margin", 0);
+        // The shorthand wins over loext: in either order.
+        check(2, left, 2835, "fo:margin", 0);
+        check(3, left, 2835, "fo:margin", 0);
+        // A rejected fo: value leaves the shorthand, or loext:, in charge.
+        check(4, left, 2835, "fo:margin", 0);
+        check(5, left, 1200, "loext:margin-left", 0);
+        // With a specific fo: value, the later of fo: and loext: wins.
+        check(6, left, 1200, "loext:margin-left", 0);
+        // Rejected fo: indents and an auto-text-indent that is not a boolean
+        // are ignored, so the parent's value counts.
+        check(7, left, 2835, "fo:margin-left", 1);
+        check(8, first_line, 2835, "fo:text-indent", 1);
+        check(9, first_line, 2835, "fo:text-indent", 1);
+        // A child's own first-line indent does not inherit auto-text-indent.
+        check(10, first_line, 1417, "fo:text-indent", 0);
+        // The shorthand is a declaration at its own level.
+        check(11, left, 1417, "fo:margin", 0);
+        // loext: takes absolute units too, and ic is the asian size.
+        check(12, left, 5669, "loext:margin-left", 0);
+        check(13, left, 4000, "loext:margin-left", 0);
+        // The later of fo: and loext: wins for the first-line indent too.
+        check(14, first_line, 2835, "fo:text-indent", 0);
+        for index in [15, 16] {
+            assert_eq!(
+                unresolved_reason(&indents_of(&nodes[index]).margin_left),
+                Some("NUMBERING_MAY_APPLY"),
+                "node {index}"
+            );
+        }
     }
 
     /// **Same-part, same-key duplicates: the later definition in document

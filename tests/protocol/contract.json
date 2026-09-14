@@ -7,9 +7,9 @@
  },
  "responseSchema": {
   "path": "schemas/protocol/v1/response.schema.json",
-  "sha256": "83bc32d4121bba1bb3053d7d61f4a28195289fcbd5e4739d5d33325a50cbf76f"
+  "sha256": "27a1bb76015462d886f408bdae9fd7246e7a98dee70e03612f009f64bbae1881"
  },
- "protocolSchemaSha256": "1828287b9cb010fc2e43d3b884b7e4568e1395ae988d2d510d06ef3fa5c16743",
+ "protocolSchemaSha256": "ff04337ff7e642b689d11b3a4838e8523c555c7375864bf1a02d09c4b984ac82",
  "operationRegistry": {
   "path": "schemas/operations/registry.json",
   "sha256": "f1cb071b2594ae3d642c59c4ecf8e177571aaf73d18204a9a95b894d8ed48bc2"
