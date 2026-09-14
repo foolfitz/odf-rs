@@ -211,7 +211,6 @@ fn validate_lock_assets(
     let expected: BTreeSet<_> = OdfVersion::ALL
         .iter()
         .copied()
-        .into_iter()
         .flat_map(|version| {
             [SchemaRole::Document, SchemaRole::Manifest]
                 .into_iter()
@@ -258,13 +257,13 @@ fn read_and_verify_asset(
 }
 
 fn verify_asset_bytes(asset: &SchemaAsset, bytes: &[u8]) -> Result<(), AdapterError> {
-    if bytes.len() as u64 != asset.identity.bytes || sha256(&bytes) != asset.identity.sha256 {
+    if bytes.len() as u64 != asset.identity.bytes || sha256(bytes) != asset.identity.sha256 {
         return Err(AdapterError::tool_failure(
             DiagnosticCode::OdfSchemaHashMismatch,
             Some(&asset.identity.asset_id),
         ));
     }
-    let references = discover_schema_references(&bytes).map_err(|()| {
+    let references = discover_schema_references(bytes).map_err(|()| {
         AdapterError::tool_failure(
             DiagnosticCode::OdfValidatorFailure,
             Some(&asset.identity.asset_id),

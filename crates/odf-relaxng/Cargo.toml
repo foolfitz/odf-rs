@@ -20,3 +20,8 @@ zip = { version = "=8.6.0", default-features = false, features = ["deflate"] }
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[lints.clippy]
+# Error types carry structured diagnostics and are public API; boxing them
+# to shrink `Result` is a deliberate non-goal.
+result_large_err = "allow"
