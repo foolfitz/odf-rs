@@ -764,8 +764,8 @@ fn validate_request(request: &ProtocolRequest) -> Result<(), ProtocolFailure> {
     }
 }
 
-/// Mirrors the request schema's `projectOptions` filters: each list, when present, holds
-/// 1 to its maximum distinct, well-formed entries.
+/// Mirrors the request schema's `projectOptions`: `offset` is at most 1000000, and each
+/// filter list, when present, holds 1 to its maximum distinct, well-formed entries.
 fn valid_project_options(options: &ProjectOptions) -> bool {
     fn valid_list(values: Option<&Vec<String>>, max: usize, valid: fn(&str) -> bool) -> bool {
         values.is_none_or(|values| {
@@ -778,7 +778,8 @@ fn valid_project_options(options: &ProjectOptions) -> bool {
                     == values.len()
         })
     }
-    valid_list(options.addresses.as_ref(), 256, valid_paragraph_path)
+    options.offset <= 1_000_000
+        && valid_list(options.addresses.as_ref(), 256, valid_paragraph_path)
         && valid_list(options.property_keys.as_ref(), 64, valid_style_property_key)
 }
 
@@ -1389,10 +1390,16 @@ mod tests {
         let key = "style:paragraph-properties/fo:margin-left";
         assert!(validate_request(&request(options(Some(&["1", "2/0/3"]), Some(&[key])))).is_ok());
         assert!(validate_request(&request(options(None, None))).is_ok());
+        let at_offset = |offset| ProjectOptions {
+            offset,
+            ..options(None, None)
+        };
+        assert!(validate_request(&request(at_offset(1_000_000))).is_ok());
 
         let many: Vec<String> = (0..257).map(|index| index.to_string()).collect();
         let many: Vec<&str> = many.iter().map(String::as_str).collect();
         for rejected in [
+            at_offset(1_000_001),
             options(Some(&[]), None),
             options(Some(&["1", "1"]), None),
             options(Some(&["1/"]), None),
