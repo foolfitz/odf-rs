@@ -338,7 +338,7 @@
        "const": 2
       },
       "project": {
-       "const": 3
+       "const": 4
       },
       "validate": {
        "const": 3
@@ -490,6 +490,104 @@
      "items": {
       "$ref": "#/$defs/computedStyleProperty"
      }
+    },
+    "effectiveIndents": {
+     "$ref": "#/$defs/effectiveIndents"
+    }
+   }
+  },
+  "effectiveIndents": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "Present on paragraph and heading nodes only: the left margin, right margin and first-line indent LibreOffice lays the paragraph out with, including values stored in its loext namespace in font-relative units.",
+   "required": [
+    "marginLeft",
+    "marginRight",
+    "textIndent"
+   ],
+   "properties": {
+    "marginLeft": {
+     "$ref": "#/$defs/effectiveIndent"
+    },
+    "marginRight": {
+     "$ref": "#/$defs/effectiveIndent"
+    },
+    "textIndent": {
+     "$ref": "#/$defs/effectiveIndent"
+    }
+   }
+  },
+  "effectiveIndent": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "pt is null exactly when unresolved is present. source is the declaration that decided the value, or null when no style in the chain declares the indent.",
+   "required": [
+    "pt",
+    "source"
+   ],
+   "properties": {
+    "pt": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "source": {
+     "oneOf": [
+      {
+       "type": "null"
+      },
+      {
+       "$ref": "#/$defs/indentSource"
+      }
+     ]
+    },
+    "unresolved": {
+     "enum": [
+      "NUMBERING_MAY_APPLY",
+      "AUTO_TEXT_INDENT",
+      "RELATIVE_VALUE",
+      "FONT_SIZE_UNRESOLVED",
+      "SCRIPT_DEPENDENT",
+      "VALUE_UNSUPPORTED"
+     ]
+    }
+   }
+  },
+  "indentSource": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "attribute",
+    "value",
+    "style",
+    "level"
+   ],
+   "properties": {
+    "attribute": {
+     "enum": [
+      "style:paragraph-properties/fo:margin-left",
+      "style:paragraph-properties/loext:margin-left",
+      "style:paragraph-properties/fo:margin-right",
+      "style:paragraph-properties/loext:margin-right",
+      "style:paragraph-properties/fo:text-indent",
+      "style:paragraph-properties/loext:text-indent",
+      "style:paragraph-properties/style:auto-text-indent"
+     ]
+    },
+    "value": {
+     "type": "string",
+     "maxLength": 1024
+    },
+    "style": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "level": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 64
     }
    }
   },
@@ -610,7 +708,7 @@
      "$ref": "#/$defs/projectionStats"
     },
     "readContractVersion": {
-     "const": 3
+     "const": 4
     }
    }
   },

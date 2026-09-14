@@ -139,7 +139,7 @@ example, produced by running `odf-tool protocol` against the
       "odfVersions": ["1.1", "1.2", "1.3", "1.4"],
       "validationProfiles": ["strict-odf", "extended-odf"],
       "resourceProfile": "default-v1",
-      "readContracts": { "inspect": 2, "project": 3, "validate": 3 }
+      "readContracts": { "inspect": 2, "project": 4, "validate": 3 }
     }
   }
 }
@@ -172,6 +172,15 @@ too.
 - **`project`** — read-only. Returns a windowed slice of the computed-style
   projection (see `crates/odf-core/src/projection.rs`): an ordered outline
   of nodes with their resolved style and per-property provenance.
+  Paragraph and heading nodes also carry `effectiveIndents`: the left
+  margin, right margin and first-line indent in points, as LibreOffice lays
+  the paragraph out, each with the attribute and style that decided it.
+  This includes the `loext:margin-left`/`loext:margin-right`/`loext:text-indent`
+  values LibreOffice writes in font-relative units (`ic`, `em`), which
+  `computedProperties` does not list. A value that depends on something the
+  projection does not model — list numbering, `style:auto-text-indent`, a
+  percentage, a relative font size, or an `em` value whose script font sizes
+  differ — is `null` with an `unresolved` reason instead of a guess.
   `options.offset` selects where the window starts; the response's window
   carries a `nextOffset` when more nodes remain, so a caller pages through
   a large document by looping on it. If a single node's serialized JSON

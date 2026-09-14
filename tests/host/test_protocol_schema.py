@@ -153,8 +153,11 @@ class ProtocolSchemaTests(unittest.TestCase):
         #   renamed[] took the response from 49 to 51: repairOperationStatus
         #   (the plan side) is unchanged byte-for-byte, so this is a +2
         #   addition rather than a rewrite. The request side was untouched.
+        # - Adding effectiveIndents/effectiveIndent/indentSource for the
+        #   projection's effective paragraph indents took the response from 51
+        #   to 54. The request side was untouched.
         self.assertEqual(observed["request"], (58, []))
-        self.assertEqual(observed["response"], (51, []))
+        self.assertEqual(observed["response"], (54, []))
 
 
 if __name__ == "__main__":

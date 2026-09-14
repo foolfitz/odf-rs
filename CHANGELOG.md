@@ -42,6 +42,20 @@ assets are recorded here.
 - Rotated `protocolSchemaSha256` (the request and response schemas
   changed).
 
+### Additions
+
+- **`project` reports effective paragraph indents.** Paragraph and heading
+  nodes carry `effectiveIndents` (`marginLeft`, `marginRight`,
+  `textIndent`): the indent in points LibreOffice lays the paragraph out
+  with, and the attribute and style that decided it. This covers the
+  `loext:margin-left`/`loext:margin-right`/`loext:text-indent` values
+  LibreOffice writes in font-relative units (`ic`, `em`), which
+  `computedProperties` cannot list. A value that cannot be resolved without
+  guessing is `null` with an `unresolved` reason. Because the `project`
+  result shape changed, `capabilities.readContracts.project` and
+  `project`'s `readContractVersion` are bumped from 3 to 4, and
+  `protocolSchemaSha256` rotates.
+
 ### Fixes
 
 - **`set_style_properties` no longer gives a copy-on-write paragraph style

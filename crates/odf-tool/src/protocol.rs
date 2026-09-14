@@ -33,8 +33,11 @@ pub const PROTOCOL_VERSION: u64 = 1;
 /// Removing a validation profile together with the assertion field only it populated
 /// changed `validate`'s result shape, so the `validate` read contract was bumped again
 /// (2 → 3).
+///
+/// Adding `effectiveIndents` to paragraph and heading nodes changed `project`'s result
+/// shape, so the `project` read contract was bumped (3 → 4).
 pub const READ_CONTRACT_INSPECT: u64 = 2;
-pub const READ_CONTRACT_PROJECT: u64 = 3;
+pub const READ_CONTRACT_PROJECT: u64 = 4;
 pub const READ_CONTRACT_VALIDATE: u64 = 3;
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 pub const MAX_STDOUT_BYTES: usize = 4 * 1024 * 1024;

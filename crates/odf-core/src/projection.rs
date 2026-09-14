@@ -113,6 +113,80 @@ pub struct ComputedStyleProperty {
     pub origin: String,
 }
 
+/// A paragraph's effective left margin, right margin and first-line indent.
+///
+/// LibreOffice stores an indent given in font-relative units (`ic`, `em`) as
+/// `loext:margin-left`/`loext:margin-right`/`loext:text-indent`, which
+/// `computedProperties` cannot list, so a caller comparing layouts cannot see
+/// the indent the paragraph is actually laid out with. The resolution follows
+/// what LibreOffice 26.2 renders:
+///
+/// - Each of the three is inherited as a whole: the nearest style in the chain
+///   that declares it, in either namespace, supplies the value. For the
+///   first-line indent `style:auto-text-indent` belongs to the same unit, so a
+///   style declaring only that attribute resets the indent to zero.
+/// - Within one element, the later of the `fo:` and `loext:` attributes in
+///   document order wins.
+/// - `ic` is the CJK font size (`style:font-size-asian`). `em` is the size of
+///   the font at the start of the line, which depends on its script, so it is
+///   converted only when the western, asian and complex sizes are equal.
+///
+/// A value that depends on something the projection does not model is
+/// reported as unresolved rather than guessed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveIndents {
+    pub margin_left: EffectiveIndent,
+    pub margin_right: EffectiveIndent,
+    pub text_indent: EffectiveIndent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveIndent {
+    /// Hundredths of a point, serialized as a number of points; `None` when unresolved.
+    #[serde(rename = "pt", with = "centipoints")]
+    pub centipoints: Option<i64>,
+    /// The declaration that decided the value; `None` when no style declares it.
+    pub source: Option<IndentSource>,
+    /// Why the value is unresolved: `NUMBERING_MAY_APPLY`, `AUTO_TEXT_INDENT`,
+    /// `RELATIVE_VALUE`, `FONT_SIZE_UNRESOLVED`, `SCRIPT_DEPENDENT` or
+    /// `VALUE_UNSUPPORTED`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unresolved: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndentSource {
+    /// Shaped like `style:paragraph-properties/loext:margin-left`.
+    pub attribute: String,
+    pub value: String,
+    /// The style name, or `default-style:paragraph`.
+    pub style: String,
+    /// Level in the chain; 0 is the style the node specifies directly.
+    pub level: usize,
+}
+
+/// Hundredths of a point as a JSON number of points.
+mod centipoints {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    #[allow(clippy::ref_option)] // The signature `serde(with)` requires.
+    pub fn serialize<S: Serializer>(value: &Option<i64>, serializer: S) -> Result<S::Ok, S::Error> {
+        match value {
+            Some(centipoints) => serializer.serialize_f64(*centipoints as f64 / 100.0),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<i64>, D::Error> {
+        Ok(Option::<f64>::deserialize(deserializer)?.map(|points| (points * 100.0).round() as i64))
+    }
+}
+
 /// A node in the projection. `frame`/`table` are structural markers with no style.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -127,6 +201,9 @@ pub struct ProjectionNode {
     pub style_name: Option<String>,
     /// Sorted by `property_key` in lexicographic order (deterministic).
     pub computed_properties: Vec<ComputedStyleProperty>,
+    /// Present for `paragraph` and `heading` nodes only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_indents: Option<EffectiveIndents>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -155,10 +232,24 @@ pub struct DocumentProjection {
 struct StyleDef {
     file: &'static str,
     parent: Option<String>,
+    /// `style:list-style-name`; an empty value switches numbering off.
+    list_style_name: Option<String>,
     /// (props element canonical name, attribute canonical name, value).
     properties: Vec<(String, String, String)>,
+    /// Paragraph indent declarations, in document order.
+    indents: Vec<IndentDeclaration>,
     /// Number of attributes in this style definition skipped because their namespace couldn't be mapped.
     skipped: usize,
+}
+
+/// An attribute of `style:paragraph-properties` that sets a paragraph indent.
+#[derive(Debug, Clone)]
+struct IndentDeclaration {
+    /// `margin-left`, `margin-right`, `text-indent` or `auto-text-indent`.
+    local: &'static str,
+    /// Shaped like `style:paragraph-properties/loext:margin-left`.
+    attribute: String,
+    value: String,
 }
 
 #[derive(Debug, Default)]
@@ -173,7 +264,9 @@ struct ChainLevel {
     style: String,
     file: &'static str,
     origin: &'static str,
+    list_style_name: Option<String>,
     properties: Vec<(String, String, String)>,
+    indents: Vec<IndentDeclaration>,
 }
 
 #[derive(Default)]
@@ -226,6 +319,7 @@ fn collect_text(xot: &Xot, node: Node, out: &mut String) {
 /// Read the `*-properties` child element attributes of a `style:style`/`style:default-style`.
 fn read_style_def(xot: &Xot, node: Node, file: &'static str) -> StyleDef {
     let mut properties = Vec::new();
+    let mut indents = Vec::new();
     let mut skipped = 0usize;
     for child in element_children(xot, node) {
         let Some((child_namespace, child_local)) = element_name(xot, child) else {
@@ -233,6 +327,12 @@ fn read_style_def(xot: &Xot, node: Node, file: &'static str) -> StyleDef {
         };
         if !child_local.ends_with("-properties") {
             continue;
+        }
+        if child_namespace == STYLE_NAMESPACE && child_local == "paragraph-properties" {
+            indents.extend(xot.attributes(child).iter().filter_map(|(name, value)| {
+                let (attr_local, attr_namespace) = xot.name_ns_str(name);
+                indent_declaration(attr_namespace, attr_local, value)
+            }));
         }
         let Some(props_prefix) = canonical_prefix(&child_namespace) else {
             skipped += xot.attributes(child).len();
@@ -254,7 +354,10 @@ fn read_style_def(xot: &Xot, node: Node, file: &'static str) -> StyleDef {
     StyleDef {
         file,
         parent: attribute(xot, node, STYLE_NAMESPACE, "parent-style-name").map(str::to_owned),
+        list_style_name: attribute(xot, node, STYLE_NAMESPACE, "list-style-name")
+            .map(str::to_owned),
         properties,
+        indents,
         skipped,
     }
 }
@@ -350,7 +453,9 @@ fn resolve_chain(
                     style: name,
                     file: def.file,
                     origin: "style",
+                    list_style_name: def.list_style_name.clone(),
                     properties: def.properties.clone(),
+                    indents: def.indents.clone(),
                 });
                 current = def.parent.clone();
             }
@@ -368,7 +473,9 @@ fn resolve_chain(
             style: format!("default-style:{family}"),
             file: def.file,
             origin: "default-style",
+            list_style_name: def.list_style_name.clone(),
             properties: def.properties.clone(),
+            indents: def.indents.clone(),
         });
     }
     Ok(chain)
@@ -1957,6 +2064,194 @@ fn qualified(namespace: &str, local: &str) -> String {
     }
 }
 
+const WESTERN_FONT_SIZE: (&str, &str) = (
+    "style:text-properties/fo:font-size",
+    "style:text-properties/style:font-size-rel",
+);
+const ASIAN_FONT_SIZE: (&str, &str) = (
+    "style:text-properties/style:font-size-asian",
+    "style:text-properties/style:font-size-rel-asian",
+);
+const COMPLEX_FONT_SIZE: (&str, &str) = (
+    "style:text-properties/style:font-size-complex",
+    "style:text-properties/style:font-size-rel-complex",
+);
+
+/// Recognizes the attributes LibreOffice reads a paragraph indent from: the
+/// `fo:` and `loext:` spellings of the three indents, and `style:auto-text-indent`.
+fn indent_declaration(namespace: &str, local: &str, value: &str) -> Option<IndentDeclaration> {
+    let (prefix, local) = match (namespace, local) {
+        (FO_NAMESPACE, "margin-left") => ("fo", "margin-left"),
+        (FO_NAMESPACE, "margin-right") => ("fo", "margin-right"),
+        (FO_NAMESPACE, "text-indent") => ("fo", "text-indent"),
+        (LOEXT_NAMESPACE, "margin-left") => ("loext", "margin-left"),
+        (LOEXT_NAMESPACE, "margin-right") => ("loext", "margin-right"),
+        (LOEXT_NAMESPACE, "text-indent") => ("loext", "text-indent"),
+        (STYLE_NAMESPACE, "auto-text-indent") => ("style", "auto-text-indent"),
+        _ => return None,
+    };
+    Some(IndentDeclaration {
+        local,
+        attribute: format!("style:paragraph-properties/{prefix}:{local}"),
+        value: value.to_owned(),
+    })
+}
+
+/// Whether list-level indents may replace the style's: the paragraph sits in a
+/// list, is a heading with an outline level, or its style chain assigns a list style.
+fn numbering_may_apply(xot: &Xot, node: Node, chain: &[ChainLevel]) -> bool {
+    let in_list = xot.ancestors(node).any(|ancestor| {
+        is_element(xot, ancestor, TEXT_NAMESPACE, "list-item")
+            || is_element(xot, ancestor, TEXT_NAMESPACE, "list-header")
+            || is_element(xot, ancestor, TEXT_NAMESPACE, "numbered-paragraph")
+    });
+    let outline = is_element(xot, node, TEXT_NAMESPACE, "h")
+        && attribute(xot, node, TEXT_NAMESPACE, "outline-level").is_some();
+    let list_style = chain
+        .iter()
+        .find_map(|level| level.list_style_name.as_deref())
+        .is_some_and(|name| !name.is_empty());
+    in_list || outline || list_style
+}
+
+fn effective_indents(
+    chain: &[ChainLevel],
+    computed: &BTreeMap<String, ComputedStyleProperty>,
+    numbering: bool,
+) -> EffectiveIndents {
+    EffectiveIndents {
+        margin_left: resolve_indent(chain, computed, "margin-left", numbering),
+        // List levels never set the right margin.
+        margin_right: resolve_indent(chain, computed, "margin-right", false),
+        text_indent: resolve_indent(chain, computed, "text-indent", numbering),
+    }
+}
+
+fn resolve_indent(
+    chain: &[ChainLevel],
+    computed: &BTreeMap<String, ComputedStyleProperty>,
+    local: &str,
+    numbering: bool,
+) -> EffectiveIndent {
+    // The later declaration wins within one element.
+    fn latest<'a>(level: &'a ChainLevel, local: &str) -> Option<&'a IndentDeclaration> {
+        level
+            .indents
+            .iter()
+            .rev()
+            .find(|declaration| declaration.local == local)
+    }
+    let found = chain.iter().enumerate().find_map(|(index, level)| {
+        let value = latest(level, local);
+        let auto = if local == "text-indent" {
+            latest(level, "auto-text-indent")
+        } else {
+            None
+        };
+        (value.is_some() || auto.is_some()).then_some((index, level, value, auto))
+    });
+    let source = found.and_then(|(index, level, value, auto)| {
+        value.or(auto).map(|declaration| IndentSource {
+            attribute: declaration.attribute.clone(),
+            value: declaration.value.clone(),
+            style: level.style.clone(),
+            level: index,
+        })
+    });
+    let outcome = match found {
+        _ if numbering => Err("NUMBERING_MAY_APPLY"),
+        None => Ok(0),
+        Some((_, _, _, Some(auto))) if auto.value == "true" => Err("AUTO_TEXT_INDENT"),
+        Some((_, _, Some(value), _)) => indent_centipoints(&value.value, computed),
+        // Only `style:auto-text-indent="false"`: the indent is reset.
+        Some(_) => Ok(0),
+    };
+    match outcome {
+        Ok(centipoints) => EffectiveIndent {
+            centipoints: Some(centipoints),
+            source,
+            unresolved: None,
+        },
+        Err(reason) => EffectiveIndent {
+            centipoints: None,
+            source,
+            unresolved: Some(reason.to_owned()),
+        },
+    }
+}
+
+fn indent_centipoints(
+    value: &str,
+    computed: &BTreeMap<String, ComputedStyleProperty>,
+) -> std::result::Result<i64, &'static str> {
+    let (number, unit) = split_length(value).ok_or("VALUE_UNSUPPORTED")?;
+    let points = match unit {
+        "%" => return Err("RELATIVE_VALUE"),
+        "ic" => number * font_size(computed, ASIAN_FONT_SIZE)?,
+        "em" => {
+            let western = font_size(computed, WESTERN_FONT_SIZE)?;
+            let asian = font_size(computed, ASIAN_FONT_SIZE)?;
+            let complex = font_size(computed, COMPLEX_FONT_SIZE)?;
+            if to_centipoints(western) != to_centipoints(asian)
+                || to_centipoints(western) != to_centipoints(complex)
+            {
+                return Err("SCRIPT_DEPENDENT");
+            }
+            number * western
+        }
+        _ => absolute_points(number, unit).ok_or("VALUE_UNSUPPORTED")?,
+    };
+    Ok(to_centipoints(points))
+}
+
+/// An absolute font size from the computed chain. A percentage, or a
+/// `style:font-size-rel*` offset, is not resolved.
+fn font_size(
+    computed: &BTreeMap<String, ComputedStyleProperty>,
+    (size_key, relative_key): (&str, &str),
+) -> std::result::Result<f64, &'static str> {
+    if computed.contains_key(relative_key) {
+        return Err("FONT_SIZE_UNRESOLVED");
+    }
+    computed
+        .get(size_key)
+        .and_then(|property| split_length(&property.value))
+        .and_then(|(number, unit)| absolute_points(number, unit))
+        .ok_or("FONT_SIZE_UNRESOLVED")
+}
+
+/// Splits a value such as `-0.5cm`, `2.08ic` or `50%` into its number and unit.
+fn split_length(value: &str) -> Option<(f64, &str)> {
+    let at = value.find(|c: char| c.is_ascii_alphabetic() || c == '%')?;
+    let (number, unit) = value.split_at(at);
+    let digits = number.trim_start_matches(['-', '+']);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return None;
+    }
+    number
+        .parse::<f64>()
+        .ok()
+        .filter(|number| number.is_finite())
+        .map(|number| (number, unit))
+}
+
+fn absolute_points(number: f64, unit: &str) -> Option<f64> {
+    let factor = match unit {
+        "pt" => 1.0,
+        "pc" => 12.0,
+        "in" => 72.0,
+        "cm" => 72.0 / 2.54,
+        "mm" => 72.0 / 25.4,
+        "px" => 0.75,
+        _ => return None,
+    };
+    Some(number * factor)
+}
+
+fn to_centipoints(points: f64) -> i64 {
+    (points * 100.0).round() as i64
+}
+
 struct Walker<'a> {
     xot: &'a Xot,
     db: &'a StyleDb,
@@ -2029,6 +2324,11 @@ impl Walker<'_> {
             }
         }
 
+        let effective_indents = (spec.primary.family == "paragraph").then(|| {
+            let numbering = numbering_may_apply(self.xot, node, &chain);
+            effective_indents(&chain, &computed, numbering)
+        });
+
         Ok(ProjectionNode {
             address,
             kind: spec.kind.to_owned(),
@@ -2037,6 +2337,7 @@ impl Walker<'_> {
                 .map(str::to_owned),
             style_name,
             computed_properties: computed.into_values().collect(),
+            effective_indents,
         })
     }
 }
@@ -2267,6 +2568,216 @@ mod tests {
             .filter(|property| property.property_key.ends_with(":text-align"))
             .map(|property| property.value.as_str())
             .collect()
+    }
+
+    // ---- Effective indents ----
+    //
+    // The expected values mirror LibreOffice 26.2 renderings of the same styles.
+
+    const INDENT_NS: &str = concat!(
+        r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#,
+        r#" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0""#,
+        r#" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0""#,
+        r#" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0""#,
+        r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#,
+    );
+
+    /// The default paragraph style sets 12pt in all three scripts.
+    fn indent_projection(common: &str, automatic: &str, text: &str) -> DocumentProjection {
+        let ns = INDENT_NS;
+        let styles = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-styles{ns}><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="12pt" style:font-size-asian="12pt" style:font-size-complex="12pt"/></style:default-style>{common}</office:styles></office:document-styles>"#
+        );
+        let content = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content{ns}><office:automatic-styles>{automatic}</office:automatic-styles><office:body><office:text>{text}</office:text></office:body></office:document-content>"#
+        );
+        project_text_document(content.as_bytes(), styles.as_bytes(), &control()).unwrap()
+    }
+
+    fn indents_of(node: &ProjectionNode) -> &EffectiveIndents {
+        node.effective_indents
+            .as_ref()
+            .unwrap_or_else(|| panic!("{} carries no effective indents", node.address))
+    }
+
+    fn unresolved_reason(indent: &EffectiveIndent) -> Option<&str> {
+        assert_eq!(indent.centipoints, None, "{indent:?}");
+        indent.unresolved.as_deref()
+    }
+
+    #[test]
+    fn effective_indents_convert_loext_font_relative_units_to_points() {
+        let projection = indent_projection(
+            "",
+            r#"<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:line-height="0.423cm" style:auto-text-indent="false" loext:margin-left="2.08ic" loext:text-indent="-2.08ic"/></style:style>"#,
+            r#"<text:p text:style-name="P1">x</text:p>"#,
+        );
+        let node = &projection.nodes[0];
+        let indents = indents_of(node);
+        assert_eq!(indents.margin_left.centipoints, Some(2496));
+        assert_eq!(indents.text_indent.centipoints, Some(-2496));
+        assert_eq!(
+            indents.margin_left.source,
+            Some(IndentSource {
+                attribute: "style:paragraph-properties/loext:margin-left".to_owned(),
+                value: "2.08ic".to_owned(),
+                style: "P1".to_owned(),
+                level: 0,
+            })
+        );
+        assert_eq!(
+            indents.margin_right,
+            EffectiveIndent {
+                centipoints: Some(0),
+                source: None,
+                unresolved: None,
+            }
+        );
+        // The loext attributes themselves stay out of computedProperties and
+        // are still counted as skipped.
+        assert!(
+            node.computed_properties
+                .iter()
+                .all(|property| !property.property_key.contains("loext"))
+        );
+        assert_eq!(projection.stats.skipped_unmapped_properties, 2);
+
+        let json = serde_json::to_value(node).unwrap();
+        assert_eq!(
+            json["effectiveIndents"]["marginLeft"]["pt"],
+            serde_json::json!(24.96)
+        );
+        assert_eq!(
+            json["effectiveIndents"]["marginRight"],
+            serde_json::json!({"pt": 0.0, "source": null})
+        );
+        let round_trip: ProjectionNode = serde_json::from_value(json).unwrap();
+        assert_eq!(&round_trip, node);
+    }
+
+    #[test]
+    fn the_later_of_the_fo_and_loext_attributes_on_one_element_wins() {
+        let projection = indent_projection(
+            "",
+            concat!(
+                r#"<style:style style:name="A" style:family="paragraph"><style:paragraph-properties fo:margin-left="2cm" loext:margin-left="0ic"/></style:style>"#,
+                r#"<style:style style:name="B" style:family="paragraph"><style:paragraph-properties loext:margin-left="0ic" fo:margin-left="2cm"/></style:style>"#,
+            ),
+            r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
+        );
+        let first = &indents_of(&projection.nodes[0]).margin_left;
+        assert_eq!(first.centipoints, Some(0));
+        assert_eq!(
+            first.source.as_ref().unwrap().attribute,
+            "style:paragraph-properties/loext:margin-left"
+        );
+        let second = &indents_of(&projection.nodes[1]).margin_left;
+        assert_eq!(second.centipoints, Some(5669));
+        assert_eq!(
+            second.source.as_ref().unwrap().attribute,
+            "style:paragraph-properties/fo:margin-left"
+        );
+    }
+
+    #[test]
+    fn the_nearest_style_declaring_an_indent_supplies_all_of_it() {
+        let projection = indent_projection(
+            r#"<style:style style:name="Parent" style:family="paragraph"><style:paragraph-properties loext:margin-left="4ic" fo:text-indent="1cm" fo:margin-right="0.5in"/></style:style>"#,
+            r#"<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Parent"><style:paragraph-properties fo:margin-left="1cm" style:auto-text-indent="false"/></style:style>"#,
+            r#"<text:p text:style-name="P1">x</text:p>"#,
+        );
+        let indents = indents_of(&projection.nodes[0]);
+        // The child's fo value, not the parent's loext one.
+        assert_eq!(indents.margin_left.centipoints, Some(2835));
+        // The child declares only auto-text-indent, which resets the indent.
+        assert_eq!(indents.text_indent.centipoints, Some(0));
+        let source = indents.text_indent.source.as_ref().unwrap();
+        assert_eq!(
+            (
+                source.attribute.as_str(),
+                source.value.as_str(),
+                source.level
+            ),
+            (
+                "style:paragraph-properties/style:auto-text-indent",
+                "false",
+                0
+            )
+        );
+        // Inherited from the parent.
+        assert_eq!(indents.margin_right.centipoints, Some(3600));
+        assert_eq!(indents.margin_right.source.as_ref().unwrap().level, 1);
+    }
+
+    #[test]
+    fn indents_that_cannot_be_resolved_report_why() {
+        let projection = indent_projection(
+            r#"<style:style style:name="WithList" style:family="paragraph" style:list-style-name="L1"><style:paragraph-properties fo:margin-left="1cm"/></style:style>"#,
+            concat!(
+                r#"<style:style style:name="Pct" style:family="paragraph"><style:paragraph-properties fo:margin-left="50%"/></style:style>"#,
+                r#"<style:style style:name="Auto" style:family="paragraph"><style:paragraph-properties fo:text-indent="1cm" style:auto-text-indent="true"/></style:style>"#,
+                r#"<style:style style:name="Em" style:family="paragraph"><style:paragraph-properties loext:margin-left="2em"/><style:text-properties style:font-size-asian="20pt"/></style:style>"#,
+                r#"<style:style style:name="EmEqual" style:family="paragraph"><style:paragraph-properties loext:margin-left="2em"/></style:style>"#,
+                r#"<style:style style:name="IcRelative" style:family="paragraph"><style:paragraph-properties loext:margin-left="2ic"/><style:text-properties style:font-size-asian="150%"/></style:style>"#,
+                r#"<style:style style:name="Unparsed" style:family="paragraph"><style:paragraph-properties fo:margin-left="1e2pt"/></style:style>"#,
+                r#"<style:style style:name="Plain" style:family="paragraph"><style:paragraph-properties fo:margin-left="1cm" fo:margin-right="1cm"/></style:style>"#,
+                r#"<style:style style:name="NoList" style:family="paragraph" style:parent-style-name="WithList" style:list-style-name=""/>"#,
+            ),
+            concat!(
+                r#"<text:p text:style-name="Pct">0</text:p>"#,
+                r#"<text:p text:style-name="Auto">1</text:p>"#,
+                r#"<text:p text:style-name="Em">2</text:p>"#,
+                r#"<text:p text:style-name="EmEqual">3</text:p>"#,
+                r#"<text:p text:style-name="IcRelative">4</text:p>"#,
+                r#"<text:p text:style-name="Unparsed">5</text:p>"#,
+                r#"<text:list><text:list-item><text:p text:style-name="Plain">6</text:p></text:list-item></text:list>"#,
+                r#"<text:h text:style-name="Plain" text:outline-level="1">7</text:h>"#,
+                r#"<text:p text:style-name="WithList">8</text:p>"#,
+                r#"<text:p text:style-name="NoList">9</text:p>"#,
+                r#"<text:p text:style-name="Plain"><text:span>10</text:span></text:p>"#,
+            ),
+        );
+        let nodes = &projection.nodes;
+        assert_eq!(
+            unresolved_reason(&indents_of(&nodes[0]).margin_left),
+            Some("RELATIVE_VALUE")
+        );
+        assert_eq!(
+            unresolved_reason(&indents_of(&nodes[1]).text_indent),
+            Some("AUTO_TEXT_INDENT")
+        );
+        assert_eq!(
+            unresolved_reason(&indents_of(&nodes[2]).margin_left),
+            Some("SCRIPT_DEPENDENT")
+        );
+        assert_eq!(indents_of(&nodes[3]).margin_left.centipoints, Some(2400));
+        assert_eq!(
+            unresolved_reason(&indents_of(&nodes[4]).margin_left),
+            Some("FONT_SIZE_UNRESOLVED")
+        );
+        assert_eq!(
+            unresolved_reason(&indents_of(&nodes[5]).margin_left),
+            Some("VALUE_UNSUPPORTED")
+        );
+        for index in [6, 7, 8] {
+            let indents = indents_of(&nodes[index]);
+            assert_eq!(
+                unresolved_reason(&indents.margin_left),
+                Some("NUMBERING_MAY_APPLY")
+            );
+            assert_eq!(
+                unresolved_reason(&indents.text_indent),
+                Some("NUMBERING_MAY_APPLY")
+            );
+        }
+        // Numbering never sets the right margin.
+        assert_eq!(indents_of(&nodes[6]).margin_right.centipoints, Some(2835));
+        // An empty list style name nearer in the chain switches numbering off.
+        assert_eq!(indents_of(&nodes[9]).margin_left.centipoints, Some(2835));
+        assert_eq!(nodes[11].kind, "span");
+        assert_eq!(nodes[11].effective_indents, None);
     }
 
     /// **Same-part, same-key duplicates: the later definition in document

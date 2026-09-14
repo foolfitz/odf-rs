@@ -3610,6 +3610,7 @@ mod tests {
                     origin: "style".to_owned(),
                 })
                 .collect(),
+            effective_indents: None,
         }
     }
 

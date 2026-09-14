@@ -325,6 +325,79 @@ class ProjectionProtocolTests(unittest.TestCase):
         self.assertNotEqual(result.exit_code, 0, result.response)
         self.assertEqual(result.response["error"]["code"], "SOURCE_HASH_MISMATCH")
 
+    def test_effective_indents_include_loext_font_relative_indents(self) -> None:
+        # LibreOffice writes an indent given in character units as
+        # `loext:margin-left`/`loext:text-indent` in `ic`, which
+        # computedProperties cannot list; effectiveIndents reports it in
+        # points. The fixture is a synthetic rewrite of
+        # `fixtures/corpus/CORPUS-ODT-MIN.odt`.
+        automatic = (
+            '<style:style style:name="P1" style:family="paragraph">'
+            '<style:paragraph-properties fo:margin-left="2cm" style:auto-text-indent="false"'
+            ' loext:margin-left="2.08ic" loext:text-indent="-2.08ic"/>'
+            '<style:text-properties style:font-size-asian="12pt"/></style:style>'
+        )
+        body = '<text:p text:style-name="P1">a</text:p>'
+
+        base = ROOT / "fixtures/corpus/CORPUS-ODT-MIN.odt"
+        with zipfile.ZipFile(base) as archive:
+            original = archive.read("content.xml").decode("utf-8")
+        self.assertNotIn("xmlns:loext=", original)
+        self.assertIn("<office:automatic-styles/>", original)
+        rewritten = original.replace(
+            "<office:document-content ",
+            '<office:document-content xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" ',
+            1,
+        ).replace(
+            "<office:automatic-styles/>",
+            f"<office:automatic-styles>{automatic}</office:automatic-styles>",
+            1,
+        )
+        head = rewritten.index("</text:sequence-decls>") + len("</text:sequence-decls>")
+        tail = rewritten.index("</office:text>", head)
+        rewritten = rewritten[:head] + body + rewritten[tail:]
+
+        fixture = "SYN-LOEXT-INDENT-HOST.odt"
+        target = self.workspace / fixture
+        with zipfile.ZipFile(base) as source, zipfile.ZipFile(target, "w") as out:
+            for info in source.infolist():
+                payload = (
+                    rewritten.encode("utf-8")
+                    if info.filename == "content.xml"
+                    else source.read(info.filename)
+                )
+                written = zipfile.ZipInfo(info.filename, (1980, 1, 1, 0, 0, 0))
+                written.compress_type = info.compress_type
+                written.create_system = info.create_system
+                written.external_attr = info.external_attr
+                out.writestr(written, payload)
+
+        result = self.host.invoke(self.project_request(fixture, sha256(target), "projection-indents"))
+        self.assertEqual(result.exit_code, 0, result.response)
+        projection = result.response["result"]
+        self.assertEqual(projection["readContractVersion"], 4)
+        (node,) = [node for node in projection["nodes"] if node["kind"] == "paragraph"]
+        indents = node["effectiveIndents"]
+        # Both spellings sit on one element; the later one (loext) is what
+        # LibreOffice lays the paragraph out with.
+        self.assertEqual(
+            indents["marginLeft"],
+            {
+                "pt": 24.96,
+                "source": {
+                    "attribute": "style:paragraph-properties/loext:margin-left",
+                    "value": "2.08ic",
+                    "style": "P1",
+                    "level": 0,
+                },
+            },
+        )
+        self.assertEqual(indents["textIndent"]["pt"], -24.96)
+        self.assertNotIn("unresolved", indents["marginRight"])
+        computed = {item["propertyKey"]: item["value"] for item in node["computedProperties"]}
+        self.assertEqual(computed["style:paragraph-properties/fo:margin-left"], "2cm")
+        self.assertFalse(any("loext:" in key for key in computed))
+
     def fence_request(
         self,
         fixture: str,
