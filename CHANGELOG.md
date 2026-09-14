@@ -42,6 +42,21 @@ assets are recorded here.
 - Rotated `protocolSchemaSha256` (the request and response schemas
   changed).
 
+### Fixes
+
+- **`set_style_properties` no longer gives a copy-on-write paragraph style
+  an automatic parent.** When the target paragraph's style is a
+  `content.xml` automatic style shared with other paragraphs, the new
+  `P7OP<n>` style is now a clone of it (every attribute and child except
+  `style:name`, including its own `style:parent-style-name`), as for the
+  other families. Previously it was an empty style whose
+  `style:parent-style-name` named the automatic style; LibreOffice does not
+  resolve such a parent, so every inherited property (for example a fixed
+  `fo:line-height`) was lost when the output was opened. A shared common
+  style still gets an empty style with a parent link. The operation version
+  stays 7: the accepted input and the response are unchanged, only the
+  written `content.xml` differs.
+
 ## Operation version history
 
 Each entry says why a version was replaced by the next one. The protocol

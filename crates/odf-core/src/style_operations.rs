@@ -720,7 +720,8 @@ pub fn mutate_style_operation(
                 // `style:parent-style-name`, when present, survives the deep
                 // copy unchanged, and this branch does **not** add a new parent
                 // link pointing at the original automatic style. The paragraph
-                // `else` branch (empty shell plus a parent link) is untouched.
+                // `else` branch clones an automatic original the same way, and
+                // keeps an empty shell plus a parent link for a common one.
                 let original = in_auto.ok_or_else(|| style_error("OPERATION_STYLE_NOT_FOUND"))?;
                 let cow_name = (1..=COW_LIMIT)
                     .map(|index| format!("{COW_PREFIX}{index}"))
@@ -745,9 +746,8 @@ pub fn mutate_style_operation(
                 report.mode = "copy-on-write".to_owned();
                 report.cow_style_name = Some(cow_name);
             } else {
-                // Copy-on-write for paragraph: clone into a new automatic style
-                // whose parent points at the original, and reanchor only the
-                // target node.
+                // Copy-on-write for paragraph: a new automatic style, and only
+                // the target node is reanchored to it.
                 let cow_name = (1..=COW_LIMIT)
                     .map(|index| format!("{COW_PREFIX}{index}"))
                     .find(|candidate| {
@@ -755,28 +755,46 @@ pub fn mutate_style_operation(
                             && find_paragraph_style(&styles.xot, common_root, candidate).is_none()
                     })
                     .ok_or_else(|| style_error("OPERATION_STYLE_COW_EXHAUSTED"))?;
-                let ns = content.xot.add_namespace(STYLE_NAMESPACE);
-                let style_name_id = content.xot.add_name_ns("style", ns);
-                let style = content.xot.new_element(style_name_id);
-                content
-                    .xot
-                    .append(auto_root, style)
-                    .map_err(|_| style_error("XML_MUTATION_FAILED"))?;
-                set_attribute(&mut content.xot, style, STYLE_NAMESPACE, "name", &cow_name);
-                set_attribute(
-                    &mut content.xot,
-                    style,
-                    STYLE_NAMESPACE,
-                    "family",
-                    "paragraph",
-                );
-                set_attribute(
-                    &mut content.xot,
-                    style,
-                    STYLE_NAMESPACE,
-                    "parent-style-name",
-                    expected_style_name,
-                );
+                let style = if let Some(original) = in_auto {
+                    // A shared content automatic style is cloned like the other
+                    // families: every attribute and child except `style:name`,
+                    // including the original's own `style:parent-style-name`.
+                    // A parent link naming an automatic style is not resolved
+                    // by LibreOffice (26.2 drops every inherited property), so
+                    // the new style must not depend on one.
+                    let style = content.xot.clone_node(original);
+                    content
+                        .xot
+                        .append(auto_root, style)
+                        .map_err(|_| style_error("XML_MUTATION_FAILED"))?;
+                    set_attribute(&mut content.xot, style, STYLE_NAMESPACE, "name", &cow_name);
+                    style
+                } else {
+                    // A common style: an empty shell whose parent points at it.
+                    let ns = content.xot.add_namespace(STYLE_NAMESPACE);
+                    let style_name_id = content.xot.add_name_ns("style", ns);
+                    let style = content.xot.new_element(style_name_id);
+                    content
+                        .xot
+                        .append(auto_root, style)
+                        .map_err(|_| style_error("XML_MUTATION_FAILED"))?;
+                    set_attribute(&mut content.xot, style, STYLE_NAMESPACE, "name", &cow_name);
+                    set_attribute(
+                        &mut content.xot,
+                        style,
+                        STYLE_NAMESPACE,
+                        "family",
+                        "paragraph",
+                    );
+                    set_attribute(
+                        &mut content.xot,
+                        style,
+                        STYLE_NAMESPACE,
+                        "parent-style-name",
+                        expected_style_name,
+                    );
+                    style
+                };
                 apply_assignment(&mut content.xot, style, assignment, family)?;
                 set_attribute(
                     &mut content.xot,
@@ -1101,6 +1119,52 @@ mod tests {
         assert_eq!(content.matches(r#"text:style-name="P7OP1""#).count(), 1);
         // The other Standard user is unaffected.
         assert_eq!(content.matches(r#"text:style-name="Standard""#).count(), 1);
+    }
+
+    /// A content automatic paragraph style shared by two paragraphs is
+    /// cloned: the new style carries the original's properties and its own
+    /// `style:parent-style-name`, and never names the automatic original as
+    /// its parent, because LibreOffice does not resolve that link.
+    ///
+    /// Red case: routing this through the common-style branch (empty shell
+    /// plus a parent link) writes `style:parent-style-name="P1"` and drops
+    /// `fo:text-align="center"` from the new style.
+    #[test]
+    fn shared_automatic_paragraph_style_is_cloned_without_an_automatic_parent() {
+        let content = CONTENT.replacen(
+            r#"<text:p text:style-name="Standard">共用一</text:p>"#,
+            r#"<text:p text:style-name="P1">共用一</text:p>"#,
+            1,
+        );
+        let outcome = run_on(
+            &content,
+            STYLES,
+            &StyleOperation::SetNodeProperty {
+                paragraph_path: vec![2],
+                expected_style_name: "P1".to_owned(),
+                assignment: assignment("style:text-properties/fo:letter-spacing", "-0.03cm"),
+            },
+        );
+        assert_eq!(outcome.report.mode, "copy-on-write");
+        assert_eq!(outcome.report.cow_style_name.as_deref(), Some("P7OP1"));
+        assert!(outcome.styles_bytes.is_none());
+        let after = changed_content(&outcome);
+        assert!(
+            after.contains(concat!(
+                r#"<style:style style:name="P7OP1" style:family="paragraph" style:parent-style-name="Standard">"#,
+                r#"<style:paragraph-properties fo:text-align="center"/>"#,
+                r#"<style:text-properties fo:letter-spacing="-0.03cm"/></style:style>"#,
+            )),
+            "{after}"
+        );
+        assert!(!after.contains(r#"style:parent-style-name="P1""#));
+        // The original definition is unchanged, and only the target is reanchored.
+        assert!(after.contains(concat!(
+            r#"<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Standard">"#,
+            r#"<style:paragraph-properties fo:text-align="center"/></style:style>"#,
+        )));
+        assert_eq!(after.matches(r#"text:style-name="P1""#).count(), 1);
+        assert_eq!(after.matches(r#"text:style-name="P7OP1""#).count(), 1);
     }
 
     #[test]
@@ -3172,10 +3236,10 @@ mod tests {
     /// this one pins the exact bytes.
     ///
     /// Five cases: paragraph node mode in-place, paragraph node mode
-    /// copy-on-write (the frozen `else` branch), paragraph `style-name`
-    /// mode, `table-cell` clone, `table-cell` in-place.
+    /// copy-on-write of a common style (the empty-shell branch), paragraph
+    /// `style-name` mode, `table-cell` clone, `table-cell` in-place.
     ///
-    /// Red case: any change to paragraph's `else` branch, `table-cell`'s
+    /// Red case: any change to paragraph's empty-shell branch, `table-cell`'s
     /// clone branch, or `parse_property_key()`'s mapping for the existing
     /// four prefixes, would flip this test red at the byte level.
     #[test]

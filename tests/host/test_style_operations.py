@@ -488,6 +488,101 @@ class StyleOperationProtocolTests(unittest.TestCase):
             ["P7OP1", "CE1", "CE2", None],
         )
 
+    def test_a_shared_automatic_paragraph_style_is_cloned(self) -> None:
+        # Copy-on-write of a shared content automatic paragraph style must
+        # clone it rather than create a style whose parent is the automatic
+        # style: LibreOffice does not resolve such a parent, so the inherited
+        # properties would be lost. The fixture is a synthetic rewrite of
+        # `fixtures/corpus/CORPUS-ODT-MIN.odt`, as in the cell test above.
+        automatic = (
+            '<style:style style:name="P1" style:family="paragraph"'
+            ' style:parent-style-name="Standard">'
+            '<style:paragraph-properties fo:line-height="0.847cm"/></style:style>'
+        )
+        # `office:text`'s element children: 0 is `text:sequence-decls`, and
+        # 1/2 are the two paragraphs sharing P1.
+        body = (
+            '<text:p text:style-name="P1">a</text:p>'
+            '<text:p text:style-name="P1">b</text:p>'
+        )
+
+        base = ROOT / "fixtures/corpus/CORPUS-ODT-MIN.odt"
+        with zipfile.ZipFile(base) as archive:
+            original = archive.read("content.xml").decode("utf-8")
+        self.assertIn("<office:automatic-styles/>", original)
+        rewritten = original.replace(
+            "<office:automatic-styles/>",
+            f"<office:automatic-styles>{automatic}</office:automatic-styles>",
+            1,
+        )
+        head = rewritten.index("</text:sequence-decls>") + len("</text:sequence-decls>")
+        tail = rewritten.index("</office:text>", head)
+        rewritten = rewritten[:head] + body + rewritten[tail:]
+
+        fixture = "SYN-PARAGRAPH-HOST.odt"
+        target = self.workspace / fixture
+        with zipfile.ZipFile(base) as source, zipfile.ZipFile(target, "w") as out:
+            for info in source.infolist():
+                payload = (
+                    rewritten.encode("utf-8")
+                    if info.filename == "content.xml"
+                    else source.read(info.filename)
+                )
+                written = zipfile.ZipInfo(info.filename, (1980, 1, 1, 0, 0, 0))
+                written.compress_type = info.compress_type
+                written.create_system = info.create_system
+                written.external_attr = info.external_attr
+                out.writestr(written, payload)
+        source_sha256 = sha256(target)
+
+        operation = {
+            "name": "set_style_properties",
+            "operationVersion": 7,
+            "target": {
+                "documentFamily": "text",
+                "anchorType": "paragraph-path",
+                "anchor": "2",
+            },
+            "arguments": {
+                "propertyKey": "style:text-properties/fo:letter-spacing",
+                "propertyValue": "-0.03cm",
+            },
+            "preconditions": {"expectedStyleName": "P1"},
+        }
+        plan = self.host.invoke(
+            self.apply_request(fixture, source_sha256, operation, "plan")
+        )
+        self.assertEqual(plan.exit_code, 0, plan.response)
+        status = plan.response["result"]["operations"][0]
+        self.assertEqual(
+            status["replacementValueSha256"],
+            hashlib.sha256(b"copy-on-write:P7OP1").hexdigest(),
+        )
+        commit = self.host.invoke(
+            self.apply_request(
+                fixture,
+                source_sha256,
+                operation,
+                "commit",
+                plan.response["result"]["planSha256"],
+            )
+        )
+        self.assertEqual(commit.exit_code, 0, commit.response)
+        self.assertTrue(commit.response["result"]["output"]["validation"]["valid"])
+
+        content = part_root(self.workspace / "output/result.odt", "content.xml")
+        cow = find_style(content, "P7OP1")
+        self.assertIsNotNone(cow)
+        self.assertEqual(cow.get(f"{{{NS_STYLE}}}family"), "paragraph")
+        # The clone keeps the original's own parent and properties.
+        self.assertEqual(cow.get(f"{{{NS_STYLE}}}parent-style-name"), "Standard")
+        self.assertEqual(style_attr(cow, "paragraph-properties", "line-height"), "0.847cm")
+        self.assertEqual(style_attr(cow, "text-properties", "letter-spacing"), "-0.03cm")
+        self.assertIsNone(style_attr(find_style(content, "P1"), "text-properties", "letter-spacing"))
+        self.assertEqual(
+            paragraph_style_names(self.workspace / "output/result.odt"), ["P1", "P7OP1"]
+        )
+
     def test_a_duplicate_named_cell_target_returns_operation_target_ambiguous(self) -> None:
         # This explanation is deliberately a comment, not a docstring, so
         # that a verbose-output presence check still sees ` ... ok` on the
