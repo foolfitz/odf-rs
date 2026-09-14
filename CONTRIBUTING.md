@@ -25,6 +25,13 @@ cargo build -p odf-tool --features protocol-test-operation
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s tests/host -t .
 ```
 
+There is no CI. `scripts/check.sh` runs the whole local gate in the right
+order — `cargo fmt --check`, `cargo clippy -D warnings` (with and without
+the `protocol-test-operation` feature), the three commands above — and
+`scripts/check.sh --msrv` also runs the Rust tests on the MSRV toolchain.
+Run it before committing a change to dependencies, the protocol, or
+anything you intend to release.
+
 The order matters because of the second command. `tests/host/` drives the
 compiled `target/debug/odf-tool` binary as a subprocess (directly, or via
 `ODF_RS_TOOL_BINARY` if you point it elsewhere), and some of those tests

@@ -17,6 +17,10 @@ cargo build -p odf-tool --features protocol-test-operation
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s tests/host -t .
 ```
 
+- Everything at once (there is no CI): `scripts/check.sh` runs fmt, clippy
+  (with and without the test feature), the Rust tests, the feature build and
+  the host suite in the right order; `scripts/check.sh --msrv` adds the MSRV
+  run. It takes over ten minutes.
 - Single Rust test: `cargo test -p odf-core <test_name>`.
 - Single host test: `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest tests.host.test_repair -v`
   (after the feature build).
