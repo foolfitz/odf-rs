@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the Phase 3 three-version matrix and single-mutation cases from a fixed minimal LibreOffice ODF 1.4 document."""
+"""Generate the three-version validation matrix and single-mutation cases from a fixed minimal LibreOffice ODF 1.4 document."""
 
 from __future__ import annotations
 
@@ -250,7 +250,7 @@ def main() -> None:
         "provenance": {
             "baseCorpusRevision": BASE_CORPUS_REVISION,
             "baseCorpusLockSha256": BASE_LOCK_SHA256,
-            "method": "A fixed minimal LibreOffice 1.4 document, with the standard root version declaration replaced; for 1.2, precisely remove the newer style constructs listed in ADR-0012; repackage with fixed ZIP metadata.",
+            "method": "A fixed minimal LibreOffice 1.4 document, with the standard root version declaration replaced; for 1.2, precisely remove the newer style constructs (`style:contextual-spacing`, `number:min-decimal-places`, empty `style:header-first`/`style:footer-first`); repackage with fixed ZIP metadata.",
             "baseCases": [
                 {"family": family.code, "path": family.source, "sha256": family.source_sha256}
                 for family in FAMILIES

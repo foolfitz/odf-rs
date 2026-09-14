@@ -7209,8 +7209,8 @@ mod tests {
     /// eventually grow to cover any real triple whose value could
     /// plausibly be a style name, so no real triple can serve as
     /// "permanently unclassified" indefinitely; the same workaround is
-    /// used by `unclassified_reference()` in
-    /// `tools/build_projection_fixtures.py`.
+    /// used by the `PROJECTION-UNCLASSIFIED-REF.odt` projection
+    /// fixture.
     #[test]
     fn t9_unclassified_carrier_rejected_at_projection_layer() {
         // An attribute in a foreign namespace is not part of any ODF spec,

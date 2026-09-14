@@ -7,7 +7,7 @@
     "runtimeNetworkAccess": false,
     "unlistedAssetsAllowed": false,
     "mathmlIncluded": false,
-    "mathmlDeferral": "The Phase 0 corpus contains no MathML; a new lock revision will be created before it is first included."
+    "mathmlDeferral": "The fixture corpus contains no MathML; a new lock revision will be created before it is first included."
   },
   "assets": [
     {

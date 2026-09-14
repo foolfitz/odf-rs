@@ -2,7 +2,6 @@
   "schemaVersion": 1,
   "fixtureRevision": "2026-08-03.2-odp",
   "generatedAt": "2026-08-03T21:05:00+08:00",
-  "generatedBy": "experiments/EXP-P2-008-odp-anchor-correction/probe/build.py",
   "license": "MIT OR Apache-2.0",
   "baseCorpusRevision": "2026-08-03.4",
   "baseCorpusManifestSha256": "60fc2bd307922f345741454e4f27c45261a4bbb43cd2c1730840b2761aebc61f",
@@ -91,7 +90,7 @@
         "existing LibreOffice-native named frame",
         "single direct text paragraph",
         "no injected bookmark",
-        "byte-identical to Phase 0 ODP base"
+        "byte-identical to the base corpus ODP"
       ],
       "qnameAssertions": [],
       "selectorFacts": {
@@ -110,7 +109,6 @@
       "source": {
         "baseId": "CORPUS-ODP-MIN",
         "baseSha256": "546ae1e0634181586b15f1f5583e2da9a691056fb727ddfa6e44a0508b44fe36",
-        "builder": "experiments/EXP-P2-008-odp-anchor-correction/probe/build.py",
         "transformation": "byte-identical copy"
       },
       "casePath": "fixtures/preservation-odp-v2/cases/PRESERVATION-ODP-v2.json",

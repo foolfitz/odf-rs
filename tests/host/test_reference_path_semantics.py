@@ -177,7 +177,7 @@ class ReferencePathSemanticsTests(unittest.TestCase):
         """ODF Packages §3.7 step 12: "a file **or directory** name within the package".
 
         `./Object 1` is LibreOffice's standard serialization form for an
-        embedded object; the M0 baseline corpus's
+        embedded object; an external baseline corpus's
         `calc-department-budget/artifact.ots` writes it verbatim.
         """
         digest = build(

@@ -16,7 +16,7 @@
  },
  "schemaLock": {
   "path": "schemas/schema-lock.json",
-  "sha256": "9f8a02ffb6588543bdca9955029ad50dade1a2ac0e0f5718c48e139c902751e6"
+  "sha256": "7e15ecc4a164bd00837c77d600357e562bc21a6f14f8c0785a204545af18ad56"
  },
  "formalDenominators": {
   "requestCases": 36,

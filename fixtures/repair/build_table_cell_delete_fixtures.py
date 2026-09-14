@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Build the synthetic ADR-0098 section 2.6 table-cell delete fixtures.
+"""Build the synthetic table-cell delete repair fixtures.
 
 Each fixture replaces only ``content.xml`` in the pinned repair-fixture base.
 All other entries and their ZIP metadata, including ``create_system``, are

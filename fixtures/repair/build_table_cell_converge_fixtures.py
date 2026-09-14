@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Build the synthetic ADR-0097 section 2.6 table-cell repair fixtures.
+"""Build the synthetic table-cell converge repair fixtures.
 
 Each fixture replaces only ``content.xml`` in the pinned repair-fixture base.
 All other entries and their ZIP metadata, including ``create_system``, are

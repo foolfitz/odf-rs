@@ -2,7 +2,6 @@
   "schemaVersion": 1,
   "fixtureRevision": "2026-08-04.1",
   "generatedAt": "2026-08-04T00:00:56+08:00",
-  "generatedBy": "experiments/EXP-P3-010-alien-profile-correction/probe/generate.py",
   "license": "MIT OR Apache-2.0",
   "base": {
     "path": "fixtures/validation/corpus/VALIDATION-ODT-1.4.odt",

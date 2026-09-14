@@ -1,4 +1,4 @@
-# Development toolchain (ADR-0021): keeps contributor environments consistent; it is
+# Development toolchain: keeps contributor environments consistent; it is
 # **not** a reproducibility pin, and it is not the MSRV. The MSRV is declared in
 # Cargo.toml's rust-version (1.88) and verified with
 # `cargo +1.88.0 test --workspace --all-targets --locked`.

@@ -221,7 +221,6 @@
    }
   }
  },
- "generatedBy": "tools/build_p7_fixtures.py",
  "license": "MIT OR Apache-2.0",
  "provenance": {
   "baseFixture": {

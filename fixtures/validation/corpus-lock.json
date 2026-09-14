@@ -7,7 +7,7 @@
   "provenance": {
     "baseCorpusRevision": "2026-08-03.4",
     "baseCorpusLockSha256": "60fc2bd307922f345741454e4f27c45261a4bbb43cd2c1730840b2761aebc61f",
-    "method": "A fixed minimal LibreOffice 1.4 document, with the standard root version declaration replaced; for 1.2, precisely remove the newer style constructs listed in ADR-0012; repackage with fixed ZIP metadata.",
+    "method": "A fixed minimal LibreOffice 1.4 document, with the standard root version declaration replaced; for 1.2, precisely remove the newer style constructs (`style:contextual-spacing`, `number:min-decimal-places`, empty `style:header-first`/`style:footer-first`); repackage with fixed ZIP metadata.",
     "baseCases": [
       {
         "family": "ODT",

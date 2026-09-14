@@ -60,13 +60,9 @@ class ValidatedPartsTests(unittest.TestCase):
         self.assertEqual(parts, sorted(parts))
 
     def test_validated_parts_is_empty_array_when_version_cannot_be_determined(self) -> None:
-        # This source is an archived package-crosschecks experiment fixture. The
-        # test only reads the original file; it is copied into a temporary
-        # workspace first, so the tool itself never touches the archived copy.
-        # This is the first host test to depend on experiments/: fixtures/ has
-        # no equivalent version-conflict file, and copying the identical bytes
-        # into fixtures/ would just duplicate them, so referencing the archived
-        # source directly is more honest.
+        # The source is copied into a temporary workspace first, so the tool
+        # itself never touches the checked-in copy under tests/host/data/.
+        # fixtures/ has no equivalent version-conflict file.
         result = self.validate(VERSION_CONFLICT, "validated-parts-empty")
         self.assertNotEqual(result.exit_code, 0, result.response)
         validation = result.response["result"]["validation"]

@@ -2,7 +2,6 @@
   "schemaVersion": 1,
   "corpusRevision": "2026-08-03.4",
   "generatedAt": "2026-08-03T04:29:17.380374Z",
-  "generatedBy": "experiments/EXP-P1-000-corpus-readiness/probe/advance_revision4.py",
   "license": "MIT OR Apache-2.0",
   "oracles": {
     "jing": {
@@ -28,8 +27,6 @@
       "path": "corpus/CORPUS-ODT-MIN.odt",
       "source": {
         "kind": "LibreOffice UNO headless",
-        "generationCommand": "python3 experiments/EXP-P0-005-corpus-baseline/probe/generate_fixture.py --case CORPUS-ODT-MIN --output-dir fixtures/corpus",
-        "generationRecord": "experiments/EXP-P0-005-corpus-baseline/raw/generation/CORPUS-ODT-MIN.json",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false,
         "libreOfficeVersion": "26.2.4.2 620(Build:2)",
@@ -176,8 +173,6 @@
       "path": "corpus/CORPUS-ODS-MIN.ods",
       "source": {
         "kind": "LibreOffice UNO headless",
-        "generationCommand": "python3 experiments/EXP-P0-005-corpus-baseline/probe/generate_fixture.py --case CORPUS-ODS-MIN --output-dir fixtures/corpus",
-        "generationRecord": "experiments/EXP-P0-005-corpus-baseline/raw/generation/CORPUS-ODS-MIN.json",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false,
         "libreOfficeVersion": "26.2.4.2 620(Build:2)",
@@ -260,7 +255,7 @@
       ],
       "knownFeatures": {
         "sheetCount": 2,
-        "p0HeaderStyleCount": 1,
+        "baseHeaderStyleCount": 1,
         "namedRangeCount": 1,
         "requiredFeaturesPresent": true
       },
@@ -324,8 +319,6 @@
       "path": "corpus/CORPUS-ODP-MIN.odp",
       "source": {
         "kind": "LibreOffice UNO headless",
-        "generationCommand": "python3 experiments/EXP-P0-005-corpus-baseline/probe/generate_fixture.py --case CORPUS-ODP-MIN --output-dir fixtures/corpus",
-        "generationRecord": "experiments/EXP-P0-005-corpus-baseline/raw/generation/CORPUS-ODP-MIN.json",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false,
         "libreOfficeVersion": "26.2.4.2 620(Build:2)",
@@ -465,8 +458,6 @@
       "path": "corpus/CORPUS-MEDIA.odt",
       "source": {
         "kind": "LibreOffice UNO headless",
-        "generationCommand": "python3 experiments/EXP-P0-005-corpus-baseline/probe/generate_fixture.py --case CORPUS-MEDIA --output-dir fixtures/corpus",
-        "generationRecord": "experiments/EXP-P0-005-corpus-baseline/raw/generation/CORPUS-MEDIA.json",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false,
         "libreOfficeVersion": "26.2.4.2 620(Build:2)",
@@ -627,9 +618,6 @@
       "path": "corpus/CORPUS-ALIEN-v2.odt",
       "source": {
         "kind": "Python standard-library zipfile manual assembly",
-        "generationCommand": "python3 experiments/EXP-P0-005-corpus-baseline/probe/build_alien.py --output fixtures/corpus/CORPUS-ALIEN-v2.odt",
-        "generationRecord": "experiments/EXP-P0-005-corpus-baseline/raw/generation-revision-02/CORPUS-ALIEN.json",
-        "factsRecord": "experiments/EXP-P0-005-corpus-baseline/raw/facts-revision-02/CORPUS-ALIEN.json",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false,
         "libreOfficeVersion": null,
@@ -749,7 +737,6 @@
       "path": "corpus/CORPUS-LARGE.ods",
       "source": {
         "kind": "deterministic derivation from self-generated LibreOffice ODS",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
         "baseFixture": "CORPUS-ODS-MIN",
         "baseSha256": "194d2186b0371137470d238ab7bdd5f59c67aaebfafe6b41ccb7e1f1391ceb05",
         "license": "MIT OR Apache-2.0",
@@ -70832,8 +70819,7 @@
       "category": "SCHEMA",
       "path": "invalid/INVALID-SCHEMA-ODT.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -70842,8 +70828,8 @@
       "expectedValidatorVerdict": "INVALID",
       "expectedPackageVerdict": "NOT_APPLICABLE_PHASE1",
       "phaseApplicability": {
-        "phase1Package": "control: package layer must accept package invariants without parsing content.xml",
-        "phase3Validation": "negative: canonical schema validator must return INVALID"
+        "roundTripPackage": "control: package layer must accept package invariants without parsing content.xml",
+        "schemaValidation": "negative: canonical schema validator must return INVALID"
       }
     },
     {
@@ -70852,8 +70838,7 @@
       "category": "SCHEMA",
       "path": "invalid/INVALID-SCHEMA-ODS.ods",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -70862,8 +70847,8 @@
       "expectedValidatorVerdict": "INVALID",
       "expectedPackageVerdict": "NOT_APPLICABLE_PHASE1",
       "phaseApplicability": {
-        "phase1Package": "control: package layer must accept package invariants without parsing content.xml",
-        "phase3Validation": "negative: canonical schema validator must return INVALID"
+        "roundTripPackage": "control: package layer must accept package invariants without parsing content.xml",
+        "schemaValidation": "negative: canonical schema validator must return INVALID"
       }
     },
     {
@@ -70872,8 +70857,7 @@
       "category": "SCHEMA",
       "path": "invalid/INVALID-SCHEMA-ODP.odp",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -70882,8 +70866,8 @@
       "expectedValidatorVerdict": "INVALID",
       "expectedPackageVerdict": "NOT_APPLICABLE_PHASE1",
       "phaseApplicability": {
-        "phase1Package": "control: package layer must accept package invariants without parsing content.xml",
-        "phase3Validation": "negative: canonical schema validator must return INVALID"
+        "roundTripPackage": "control: package layer must accept package invariants without parsing content.xml",
+        "schemaValidation": "negative: canonical schema validator must return INVALID"
       }
     },
     {
@@ -70892,8 +70876,7 @@
       "category": "MANIFEST",
       "path": "invalid/INVALID-MANIFEST-ROOT-MISSING.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -70902,8 +70885,8 @@
       "expectedValidatorVerdict": "INVALID",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -70912,8 +70895,7 @@
       "category": "MANIFEST",
       "path": "invalid/INVALID-MANIFEST-ROOT-MIME-CONFLICT.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -70922,8 +70904,8 @@
       "expectedValidatorVerdict": "INVALID",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -70932,8 +70914,7 @@
       "category": "MANIFEST",
       "path": "invalid/INVALID-MANIFEST-DUPLICATE-PATH.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -70942,8 +70923,8 @@
       "expectedValidatorVerdict": "INVALID",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -70952,8 +70933,7 @@
       "category": "MANIFEST",
       "path": "invalid/INVALID-MANIFEST-MISSING-RESOURCE.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -70962,8 +70942,8 @@
       "expectedValidatorVerdict": "INVALID",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -70972,8 +70952,7 @@
       "category": "PATH",
       "path": "invalid/INVALID-PATH-TRAVERSAL.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -70982,8 +70961,8 @@
       "expectedValidatorVerdict": "REJECT",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -70992,8 +70971,7 @@
       "category": "PATH",
       "path": "invalid/INVALID-PATH-ABSOLUTE.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -71002,8 +70980,8 @@
       "expectedValidatorVerdict": "REJECT",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -71012,8 +70990,7 @@
       "category": "PATH",
       "path": "invalid/INVALID-PATH-BACKSLASH.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -71022,8 +70999,8 @@
       "expectedValidatorVerdict": "REJECT",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -71032,8 +71009,7 @@
       "category": "PATH",
       "path": "invalid/INVALID-PATH-NFC-COLLISION.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -71042,8 +71018,8 @@
       "expectedValidatorVerdict": "REJECT",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -71052,8 +71028,7 @@
       "category": "PATH",
       "path": "invalid/INVALID-PATH-SYMLINK.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -71062,8 +71037,8 @@
       "expectedValidatorVerdict": "REJECT",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -71072,8 +71047,7 @@
       "category": "PATH",
       "path": "invalid/INVALID-PATH-FILE-DIR-COLLISION.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -71082,8 +71056,8 @@
       "expectedValidatorVerdict": "REJECT",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -71092,8 +71066,7 @@
       "category": "PATH",
       "path": "invalid/INVALID-PATH-EXACT-DUPLICATE.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -71102,8 +71075,8 @@
       "expectedValidatorVerdict": "REJECT",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -71112,8 +71085,7 @@
       "category": "CORRUPTION",
       "path": "invalid/INVALID-CORRUPT-CRC.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -71122,8 +71094,8 @@
       "expectedValidatorVerdict": "REJECT",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -71132,8 +71104,7 @@
       "category": "CORRUPTION",
       "path": "invalid/INVALID-CORRUPT-TRUNCATED-LOCAL-HEADER.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -71142,8 +71113,8 @@
       "expectedValidatorVerdict": "REJECT",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -71152,8 +71123,7 @@
       "category": "CORRUPTION",
       "path": "invalid/INVALID-CORRUPT-TRUNCATED-PAYLOAD.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -71162,8 +71132,8 @@
       "expectedValidatorVerdict": "REJECT",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     },
     {
@@ -71172,8 +71142,7 @@
       "category": "CORRUPTION",
       "path": "invalid/INVALID-CORRUPT-TRUNCATED-CENTRAL.odt",
       "source": {
-        "kind": "deterministic Phase 1 counterexample builder",
-        "generationCommand": "python3 experiments/EXP-P1-000-corpus-readiness/probe/build.py",
+        "kind": "deterministic round-trip counterexample builder",
         "license": "MIT OR Apache-2.0",
         "thirdPartyContent": false
       },
@@ -71182,15 +71151,14 @@
       "expectedValidatorVerdict": "REJECT",
       "expectedPackageVerdict": "REJECT",
       "phaseApplicability": {
-        "phase1Package": "negative: package layer must reject",
-        "phase3Validation": "not a schema-conformance primary case"
+        "roundTripPackage": "negative: package layer must reject",
+        "schemaValidation": "not a schema-conformance primary case"
       }
     }
   ],
   "supersedesCorpusRevision": {
     "revision": "2026-08-03.3",
     "sha256": "5277c95d89c175ae6b5e4716bb35b00bc32cc62f8d30487094ab78e836102c81",
-    "reason": "Corrects the applicability scope of schema-invalid for Phase 1 / Phase 3; fixture bytes are unchanged.",
-    "record": "experiments/EXP-P1-000-corpus-readiness/correction.md"
+    "reason": "Corrects the applicability scope of schema-invalid for the round-trip and validation suites; fixture bytes are unchanged."
   }
 }

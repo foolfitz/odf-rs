@@ -2,10 +2,9 @@
   "schemaVersion": 1,
   "corpusRevision": "2026-08-05.2",
   "generatedAt": "2026-08-05T00:00:00+08:00",
-  "generatedBy": "tools/build_phase5_fixtures.py",
   "license": "MIT OR Apache-2.0",
   "provenance": {
-    "method": "Derived from fixed Phase 2 ODF 1.4 assets, via precise fragment replacement and fixed ZIP metadata.",
+    "method": "Derived from the fixed ODF 1.4 preservation fixtures, via precise fragment replacement and fixed ZIP metadata.",
     "baseFixtures": [
       {
         "path": "fixtures/preservation/PRESERVATION-ODT.odt",

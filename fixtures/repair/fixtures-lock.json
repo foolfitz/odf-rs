@@ -122,7 +122,6 @@
    "sha256": "778aa1a712c9f8bff7a724b150c6d4f3cf9e544c7820635489edc4ab3b37c47c"
   }
  },
- "generatedBy": "tools/build_repair_fixtures.py",
  "license": "MIT OR Apache-2.0",
  "provenance": {
   "baseFixture": {

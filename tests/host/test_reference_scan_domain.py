@@ -158,7 +158,7 @@ class ReferenceScanDomainTests(unittest.TestCase):
         widening a different domain (the well-formedness diagnostic
         surface) — that is a separate domain requiring its own decision.
         Across three populations this path has **zero witnesses** (106 in
-        `fixtures/`, 3 in the M0 baseline, 1 newly saved by LibreOffice
+        `fixtures/`, 3 in an external baseline corpus, 1 newly saved by LibreOffice
         26.2), so the boundary can only be pinned with this synthetic
         fixture.
         """

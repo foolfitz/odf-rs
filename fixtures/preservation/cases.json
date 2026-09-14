@@ -2,7 +2,6 @@
   "schemaVersion": 1,
   "fixtureRevision": "2026-08-03.1",
   "generatedAt": "2026-08-03T20:00:00+08:00",
-  "generatedBy": "tools/build_phase2_fixtures.py",
   "license": "MIT OR Apache-2.0",
   "baseCorpusRevision": "2026-08-03.4",
   "baseCorpusManifestSha256": "60fc2bd307922f345741454e4f27c45261a4bbb43cd2c1730840b2761aebc61f",
@@ -91,8 +90,7 @@
       },
       "source": {
         "baseId": "CORPUS-ALIEN",
-        "baseSha256": "3acfcc30b5e1cee9df997d500b1a541cb5fb25c40e15a76e5a5fad43daaa81a7",
-        "builder": "tools/build_phase2_fixtures.py"
+        "baseSha256": "3acfcc30b5e1cee9df997d500b1a541cb5fb25c40e15a76e5a5fad43daaa81a7"
       },
       "casePath": "fixtures/preservation/cases/PRESERVATION-ALIEN.json",
       "caseSha256": "94907a4af504d59cba05901606d4ccd180c8a5d03984f74559600f1a9ef72b36"
@@ -196,8 +194,7 @@
       },
       "source": {
         "baseId": "CORPUS-ODT-MIN",
-        "baseSha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa",
-        "builder": "tools/build_phase2_fixtures.py"
+        "baseSha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa"
       },
       "casePath": "fixtures/preservation/cases/PRESERVATION-LARGE-CONTENT.json",
       "caseSha256": "c66d8aa166cc454047b8ead0b787659b6e629a5c487b489ee12a264fe8f78cd6"
@@ -308,8 +305,7 @@
       },
       "source": {
         "baseId": "CORPUS-MEDIA",
-        "baseSha256": "b00f1a7b4f57afe980665924f4685ba824e8f4b4fdcd7228957ceb5fbfe79a5c",
-        "builder": "tools/build_phase2_fixtures.py"
+        "baseSha256": "b00f1a7b4f57afe980665924f4685ba824e8f4b4fdcd7228957ceb5fbfe79a5c"
       },
       "casePath": "fixtures/preservation/cases/PRESERVATION-MEDIA.json",
       "caseSha256": "ffea58fe5256a0063a3f2f08350592151fe08d3d1d8f211591449a5c922b9615"
@@ -406,8 +402,7 @@
       },
       "source": {
         "baseId": "CORPUS-ODP-MIN",
-        "baseSha256": "546ae1e0634181586b15f1f5583e2da9a691056fb727ddfa6e44a0508b44fe36",
-        "builder": "tools/build_phase2_fixtures.py"
+        "baseSha256": "546ae1e0634181586b15f1f5583e2da9a691056fb727ddfa6e44a0508b44fe36"
       },
       "casePath": "fixtures/preservation/cases/PRESERVATION-ODP.json",
       "caseSha256": "4ca12ba700587ece85440561d4be40b9d5ebb0c2bd427e382c87681e5b7d682f"
@@ -511,8 +506,7 @@
       },
       "source": {
         "baseId": "CORPUS-ODS-MIN",
-        "baseSha256": "194d2186b0371137470d238ab7bdd5f59c67aaebfafe6b41ccb7e1f1391ceb05",
-        "builder": "tools/build_phase2_fixtures.py"
+        "baseSha256": "194d2186b0371137470d238ab7bdd5f59c67aaebfafe6b41ccb7e1f1391ceb05"
       },
       "casePath": "fixtures/preservation/cases/PRESERVATION-ODS.json",
       "caseSha256": "3f2f5a0c04294d382bcaf321bf6b6ba25c3f3f395db8d045ab5541edbd7c0098"
@@ -616,8 +610,7 @@
       },
       "source": {
         "baseId": "CORPUS-ODT-MIN",
-        "baseSha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa",
-        "builder": "tools/build_phase2_fixtures.py"
+        "baseSha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa"
       },
       "casePath": "fixtures/preservation/cases/PRESERVATION-ODT.json",
       "caseSha256": "081487fe5b4891c9c7b34411e42c3370835add87a7b6e3fee8d93077d657f653"
@@ -723,8 +716,7 @@
       },
       "source": {
         "baseId": "CORPUS-ODT-MIN",
-        "baseSha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa",
-        "builder": "tools/build_phase2_fixtures.py"
+        "baseSha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa"
       },
       "casePath": "fixtures/preservation/cases/PRESERVATION-UNICODE.json",
       "caseSha256": "97c304c353c26a8534abf74bd2f9f680a938f2fea910d8c151fa45258a552131"
