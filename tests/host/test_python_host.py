@@ -8,7 +8,7 @@ import threading
 import time
 import unittest
 
-from odf_rs_lab import ProtocolError, RustToolHost, ToolConfig
+from odf_rs_host import ProtocolError, RustToolHost, ToolConfig
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]

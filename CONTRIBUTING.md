@@ -8,8 +8,8 @@
   **minimum supported Rust version** is declared separately, in the
   workspace `Cargo.toml`'s `rust-version = "1.88"`.
 - **Python 3.10+, standard library only.** The host-level test suite
-  under `tests/host/` and its `odf_rs_lab` support package
-  (`from odf_rs_lab import RustToolHost, ToolConfig`) import nothing
+  under `tests/host/` and its `odf_rs_host` support package
+  (`from odf_rs_host import RustToolHost, ToolConfig`) import nothing
   outside the Python standard library (`hashlib`, `json`, `os`,
   `pathlib`, `selectors`, `signal`, `stat`, `subprocess`, `threading`,
   `time`, `dataclasses`, `typing`, `re`). No `pip install` is needed to

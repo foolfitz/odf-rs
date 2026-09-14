@@ -2,7 +2,7 @@ import json
 import pathlib
 import unittest
 
-from odf_rs_lab.schema import SchemaViolation, StrictSchema, audit_closed_objects
+from odf_rs_host.schema import SchemaViolation, StrictSchema, audit_closed_objects
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]

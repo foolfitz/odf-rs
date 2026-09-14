@@ -52,7 +52,7 @@ const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 2] = [
         // `RepairOperation::version()`, the odf-core version constant, the two tables in
         // this file plus `valid_*_operation_request()`, the capabilities/parse
         // arm/`registered_operation()` in `engine.rs`, `PRODUCTION_OPERATION_ASSETS` in
-        // `odf_rs_lab/protocol.py`, and the README.
+        // `odf_rs_host/protocol.py`, and the README.
         "schemas/operations/delete_unused_automatic_styles-v9.schema.json",
         env!("ODF_RS_DELETE_UNUSED_AUTOMATIC_STYLES_SCHEMA_SHA256"),
         9,
@@ -1323,7 +1323,7 @@ mod tests {
 
     #[test]
     fn protocol_category_derives_fixed_exit_per_cell() {
-        // Reconciles against the Host's hard-coded mapping in odf_rs_lab/protocol.py.
+        // Reconciles against the Host's hard-coded mapping in odf_rs_host/protocol.py.
         let expected = [
             (ErrorCategory::Protocol, 2),
             (ErrorCategory::Policy, 2),
@@ -1526,7 +1526,7 @@ mod tests {
     /// actual assets.**
     ///
     /// This is the same comparison a Python-side gate performs
-    /// (`python3 -m odf_rs_lab verify-protocol --fixtures tests/protocol`). It was moved
+    /// (`python3 -m odf_rs_host verify-protocol --fixtures tests/protocol`). It was moved
     /// into `cargo test --workspace` because that gate had a measured history of
     /// silently rotting: it only runs before each phase's acceptance, and after the
     /// check was added to that gate's list it ran exactly once, went red the same day,

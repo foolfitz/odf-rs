@@ -31,7 +31,7 @@ measuring the instrument, not the object.
 **Why the host is the enforcer, not the tool**: the `required` keyword by
 itself makes nothing turn red — the tool does not validate its own
 response. What actually turns red is the reference host
-(`odf_rs_lab/protocol.py` validates every response against
+(`odf_rs_host/protocol.py` validates every response against
 `response.schema.json`, raising `HOST_RESPONSE_SCHEMA_INVALID` on a
 mismatch). So every successful return from `invoke()` in this file
 already exercises response-schema validation.
@@ -72,7 +72,7 @@ import unittest
 import xml.etree.ElementTree as ET
 import zipfile
 
-from odf_rs_lab import RustToolHost, ToolConfig
+from odf_rs_host import RustToolHost, ToolConfig
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))

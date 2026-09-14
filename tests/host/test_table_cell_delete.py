@@ -12,7 +12,7 @@ import tempfile
 import unittest
 import zipfile
 
-from odf_rs_lab import RustToolHost, ToolConfig
+from odf_rs_host import RustToolHost, ToolConfig
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]

@@ -28,7 +28,7 @@ import shutil
 import tempfile
 import unittest
 
-from odf_rs_lab import RustToolHost, ToolConfig
+from odf_rs_host import RustToolHost, ToolConfig
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
