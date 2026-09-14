@@ -181,6 +181,13 @@ too.
   projection does not model — list numbering, `style:auto-text-indent`, a
   percentage, a relative font size, or an `em` value whose script font sizes
   differ — is `null` with an `unresolved` reason instead of a guess.
+  `options.addresses` (1–256 element paths) keeps only the nodes at those
+  addresses, in document order, and fails with
+  `PROJECTION_ADDRESS_NOT_FOUND` if any of them names no projected node;
+  `options.propertyKeys` (1–64 keys) keeps only those entries of each
+  node's `computedProperties` and leaves `effectiveIndents` alone. The
+  window pages through the filtered nodes, and `stats.nodeCount` stays the
+  document's total.
   `options.offset` selects where the window starts; the response's window
   carries a `nextOffset` when more nodes remain, so a caller pages through
   a large document by looping on it. If a single node's serialized JSON
@@ -316,7 +323,7 @@ maps them onto the `ValidationCode` table above where they surface in a
 | `ODF_SCHEMA_HASH_MISMATCH` | The schema lock or asset bytes do not match the values pinned in the executable. |
 | `ODF_VALIDATOR_FAILURE` | The schema lock's format, paths, routing, or include policy are invalid. |
 
-### `ProtocolCode` (`crates/odf-tool/src/protocol.rs`) — 40 codes
+### `ProtocolCode` (`crates/odf-tool/src/protocol.rs`) — 41 codes
 
 These are the protocol-level `error.code` values an `odf-tool protocol`
 error response can carry. Each has a fixed `category` (which in turn
@@ -347,6 +354,7 @@ Exit code by category: `protocol` → 2, `policy` → 2, `document` → 3,
 | `PLAN_HASH_MISMATCH` | document | Commit does not match the approved canonical plan. |
 | `PLAN_PRECONDITION_MISMATCH` | document | The provided plan fingerprint does not match the recomputed plan. |
 | `POLICY_PATH_REJECTED` | policy | A request path was rejected by policy. |
+| `PROJECTION_ADDRESS_NOT_FOUND` | document | An address in `project`'s `options.addresses` names no projected node. |
 | `PROJECTION_NODE_EXCEEDS_WINDOW_BUDGET` | resource | A single projection node exceeds the window byte budget. |
 | `PROJECTION_SOURCE_UNSUPPORTED` | document | The source document contains a construct the projection cannot represent (for example an unsupported document family, an unclassified style reference, or a table default-cell-style source). |
 | `PROTOCOL_ACTION_UNSUPPORTED` | protocol | Protocol action is not supported. |

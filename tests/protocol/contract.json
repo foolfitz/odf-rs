@@ -3,13 +3,13 @@
  "protocolVersion": 1,
  "requestSchema": {
   "path": "schemas/protocol/v1/request.schema.json",
-  "sha256": "81102f1e8cd16d576403b1b30cd5e8d46929b491a51459c1fe5f424d375a6284"
+  "sha256": "4b558be1dd89e26d2d4e95edea5248390be1e219980d9f8a068edbaba99fa7f5"
  },
  "responseSchema": {
   "path": "schemas/protocol/v1/response.schema.json",
   "sha256": "83bc32d4121bba1bb3053d7d61f4a28195289fcbd5e4739d5d33325a50cbf76f"
  },
- "protocolSchemaSha256": "fd3f8a1bc563b0579e8569767a17f18f91735b86fc6de7c3cd0fd88c6d2a93cb",
+ "protocolSchemaSha256": "3a829944f8f63e82c655de370df0b374357d0a046c03393d45f6b51ae03f622c",
  "operationRegistry": {
   "path": "schemas/operations/registry.json",
   "sha256": "7173698b3ff7abe52a6878df54669783938f2c57aaa69a09215f092407d59d46"

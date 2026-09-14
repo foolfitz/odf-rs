@@ -318,6 +318,40 @@ class ProjectionProtocolTests(unittest.TestCase):
         # The total is still reported faithfully, so the caller cannot mistake the document for empty.
         self.assertGreater(projection["stats"]["nodeCount"], 0)
 
+    def test_addresses_and_property_keys_narrow_the_projection(self) -> None:
+        fixture = "STYLES-ODT-CONVERTED-LIKE.odt"
+        source_sha256 = self.stage(STYLE_CORPUS / fixture)
+        full = self.host.invoke(self.project_request(fixture, source_sha256, "projection-full"))
+        self.assertEqual(full.exit_code, 0, full.response)
+        nodes = full.response["result"]["nodes"]
+        styled = [node for node in nodes if node["computedProperties"]]
+        self.assertGreaterEqual(len(styled), 2)
+        first, last = styled[0], styled[-1]
+        key = first["computedProperties"][0]["propertyKey"]
+
+        request = self.project_request(fixture, source_sha256, "projection-filtered")
+        request["options"] = {"addresses": [last["address"], first["address"]], "propertyKeys": [key]}
+        filtered = self.host.invoke(request)
+        self.assertEqual(filtered.exit_code, 0, filtered.response)
+        result = filtered.response["result"]
+        # Document order, not request order.
+        self.assertEqual([node["address"] for node in result["nodes"]], [first["address"], last["address"]])
+        for node in result["nodes"]:
+            original = next(item for item in nodes if item["address"] == node["address"])
+            self.assertEqual(
+                node["computedProperties"],
+                [item for item in original["computedProperties"] if item["propertyKey"] == key],
+            )
+            self.assertEqual(node.get("effectiveIndents"), original.get("effectiveIndents"))
+        self.assertEqual(result["window"]["returnedNodeCount"], 2)
+        self.assertEqual(result["stats"]["nodeCount"], len(nodes))
+
+        request["requestId"] = "projection-missing"
+        request["options"] = {"addresses": [first["address"], "9999"]}
+        missing = self.host.invoke(request)
+        self.assertNotEqual(missing.exit_code, 0)
+        self.assertEqual(missing.response["error"]["code"], "PROJECTION_ADDRESS_NOT_FOUND")
+
     def test_a_mismatched_source_fingerprint_is_rejected(self) -> None:
         fixture = "STYLES-ODT-AUTOMATIC.odt"
         self.stage(STYLE_CORPUS / fixture)

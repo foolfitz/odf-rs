@@ -55,6 +55,13 @@ assets are recorded here.
   result shape changed, `capabilities.readContracts.project` and
   `project`'s `readContractVersion` are bumped from 3 to 4, and
   `protocolSchemaSha256` rotates.
+- **`project` can be narrowed to the nodes and properties a caller needs.**
+  `options.addresses` keeps only the nodes at those element paths, in
+  document order; an address that names no projected node fails with the
+  new `PROJECTION_ADDRESS_NOT_FOUND` code (category `document`).
+  `options.propertyKeys` keeps only those `computedProperties` entries.
+  The result shape is unchanged, so the `project` read contract stays 4;
+  `protocolSchemaSha256` rotates (the request schema changed).
 
 ### Fixes
 

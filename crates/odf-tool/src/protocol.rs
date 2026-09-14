@@ -183,7 +183,7 @@ pub struct InspectRequest {
 #[serde(deny_unknown_fields)]
 pub struct InspectOptions {}
 
-/// A `project` request. Read-only, no options besides pagination.
+/// A `project` request. Read-only; its options page and filter the projection.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectRequest {
@@ -195,12 +195,18 @@ pub struct ProjectRequest {
 }
 
 /// `offset` is the starting point of the returned window; the window size is chosen by
-/// the tool according to its byte budget.
+/// the tool according to its byte budget. `addresses` keeps only the nodes at those
+/// addresses, and `property_keys` only those computed properties; the window pages
+/// through what remains.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectOptions {
     #[serde(default)]
     pub offset: usize,
+    #[serde(default)]
+    pub addresses: Option<Vec<String>>,
+    #[serde(default)]
+    pub property_keys: Option<Vec<String>>,
 }
 
 /// A `repair` request. Its shape mirrors `apply`, but at most one operation is allowed,
@@ -476,6 +482,7 @@ protocol_codes! {
     PlanHashMismatch => ("PLAN_HASH_MISMATCH", Document, false),
     PlanPreconditionMismatch => ("PLAN_PRECONDITION_MISMATCH", Document, false),
     PolicyPathRejected => ("POLICY_PATH_REJECTED", Policy, false),
+    ProjectionAddressNotFound => ("PROJECTION_ADDRESS_NOT_FOUND", Document, false),
     ProjectionNodeExceedsWindowBudget => ("PROJECTION_NODE_EXCEEDS_WINDOW_BUDGET", Resource, false),
     ProjectionSourceUnsupported => ("PROJECTION_SOURCE_UNSUPPORTED", Document, false),
     ProtocolActionUnsupported => ("PROTOCOL_ACTION_UNSUPPORTED", Protocol, false),
@@ -700,7 +707,13 @@ fn validate_request(request: &ProtocolRequest) -> Result<(), ProtocolFailure> {
     }
     match request {
         ProtocolRequest::Inspect(request) if request.protocol_version == PROTOCOL_VERSION => Ok(()),
-        ProtocolRequest::Project(request) if request.protocol_version == PROTOCOL_VERSION => Ok(()),
+        ProtocolRequest::Project(request) if request.protocol_version == PROTOCOL_VERSION => {
+            if valid_project_options(&request.options) {
+                Ok(())
+            } else {
+                Err(context(ProtocolFailure::invalid_request()))
+            }
+        }
         ProtocolRequest::Repair(request) if request.protocol_version == PROTOCOL_VERSION => {
             validate_odf_version(request.options.odf_version.as_deref()).map_err(&context)?;
             if request.source == request.output
@@ -743,6 +756,24 @@ fn validate_request(request: &ProtocolRequest) -> Result<(), ProtocolFailure> {
         }
         _ => Err(context(ProtocolFailure::invalid_request())),
     }
+}
+
+/// Mirrors the request schema's `projectOptions` filters: each list, when present, holds
+/// 1 to its maximum distinct, well-formed entries.
+fn valid_project_options(options: &ProjectOptions) -> bool {
+    fn valid_list(values: Option<&Vec<String>>, max: usize, valid: fn(&str) -> bool) -> bool {
+        values.is_none_or(|values| {
+            (1..=max).contains(&values.len())
+                && values.iter().all(|value| valid(value))
+                && values
+                    .iter()
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+                    == values.len()
+        })
+    }
+    valid_list(options.addresses.as_ref(), 256, valid_paragraph_path)
+        && valid_list(options.property_keys.as_ref(), 64, valid_style_property_key)
 }
 
 /// `repair` only accepts vocabulary from `repairOperations`.
@@ -1318,8 +1349,47 @@ mod tests {
     }
 
     #[test]
+    fn project_filters_are_validated_like_the_request_schema() {
+        let request = |options: ProjectOptions| {
+            ProtocolRequest::Project(ProjectRequest {
+                protocol_version: PROTOCOL_VERSION,
+                request_id: "project-filter".to_owned(),
+                source: "source.odt".to_owned(),
+                expected_source_sha256: "0".repeat(64),
+                options,
+            })
+        };
+        let owned = |values: &[&str]| -> Vec<String> {
+            values.iter().map(|value| (*value).to_owned()).collect()
+        };
+        let options = |addresses: Option<&[&str]>, keys: Option<&[&str]>| ProjectOptions {
+            offset: 0,
+            addresses: addresses.map(owned),
+            property_keys: keys.map(owned),
+        };
+        let key = "style:paragraph-properties/fo:margin-left";
+        assert!(validate_request(&request(options(Some(&["1", "2/0/3"]), Some(&[key])))).is_ok());
+        assert!(validate_request(&request(options(None, None))).is_ok());
+
+        let many: Vec<String> = (0..257).map(|index| index.to_string()).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        for rejected in [
+            options(Some(&[]), None),
+            options(Some(&["1", "1"]), None),
+            options(Some(&["1/"]), None),
+            options(Some(&many), None),
+            options(None, Some(&[])),
+            options(None, Some(&[key, key])),
+            options(None, Some(&["fo:margin-left"])),
+        ] {
+            let error = validate_request(&request(rejected.clone())).unwrap_err();
+            assert_eq!(error.code, "PROTOCOL_INVALID_REQUEST", "{rejected:?}");
+        }
+    }
+
+    #[test]
     fn protocol_code_all_is_complete_and_has_unique_literal_codes() {
-        assert_eq!(ProtocolCode::ALL.len(), 40);
+        assert_eq!(ProtocolCode::ALL.len(), 41);
         let codes: BTreeSet<&str> = ProtocolCode::ALL.iter().map(ProtocolCode::as_str).collect();
         assert_eq!(codes.len(), ProtocolCode::ALL.len());
     }

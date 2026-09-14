@@ -54,6 +54,24 @@
      "type": "integer",
      "minimum": 0,
      "maximum": 1000000
+    },
+    "addresses": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 256,
+     "uniqueItems": true,
+     "items": {
+      "$ref": "#/$defs/paragraphPath"
+     }
+    },
+    "propertyKeys": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 64,
+     "uniqueItems": true,
+     "items": {
+      "$ref": "#/$defs/stylePropertyKey"
+     }
     }
    }
   },

@@ -296,7 +296,7 @@ fn execute(
             &mut source.file,
             &source_path,
             inspection.as_ref().expect(INSPECTION_PRESENT),
-            request.options.offset,
+            &request.options,
             &limits,
             &control,
         ),
@@ -1134,6 +1134,34 @@ fn inspect_success(
 /// envelope (`source`/`provenance`/`stats`/`window`/`diagnostics`).
 const PROJECTION_WINDOW_BUDGET_BYTES: usize = 3 * 1024 * 1024;
 
+/// Applies `project`'s `addresses` and `propertyKeys` filters. Nodes stay in document
+/// order. An address that names no projected node fails closed, so a caller cannot
+/// mistake a node it asked for but did not get for one the document lacks.
+fn filter_projection(
+    mut nodes: Vec<odf_core::ProjectionNode>,
+    options: &super::ProjectOptions,
+) -> Result<Vec<odf_core::ProjectionNode>, ProtocolFailure> {
+    if let Some(addresses) = &options.addresses {
+        let wanted: std::collections::BTreeSet<&str> =
+            addresses.iter().map(String::as_str).collect();
+        nodes.retain(|node| wanted.contains(node.address.as_str()));
+        if nodes.len() != wanted.len() {
+            return Err(ProtocolFailure::new(
+                ProtocolCode::ProjectionAddressNotFound,
+                "A requested projection address names no projected node",
+            ));
+        }
+    }
+    if let Some(keys) = &options.property_keys {
+        let wanted: std::collections::BTreeSet<&str> = keys.iter().map(String::as_str).collect();
+        for node in &mut nodes {
+            node.computed_properties
+                .retain(|property| wanted.contains(property.property_key.as_str()));
+        }
+    }
+    Ok(nodes)
+}
+
 /// Cuts a window out of the projection starting at `offset`, within the byte budget.
 ///
 /// Returns (the window's nodes as JSON, the window's serialized byte count,
@@ -1604,14 +1632,14 @@ fn resource_failure(condition: ResourceCondition, error: &PackageError) -> Proto
 }
 
 /// Read-only projection. Builds no staging and writes no part.
-/// Returns a byte-budgeted window starting at `offset`.
+/// Returns a byte-budgeted window of the filtered nodes, starting at `offset`.
 #[allow(clippy::too_many_arguments)]
 fn project_success(
     workspace: &Workspace,
     source: &mut std::fs::File,
     source_path: &RequestPath,
     inspection: &InspectReport,
-    offset: usize,
+    options: &super::ProjectOptions,
     limits: &ResourceLimits,
     control: &ExecutionControl,
 ) -> Result<ExecutionSuccess, ProtocolFailure> {
@@ -1624,8 +1652,9 @@ fn project_success(
     let projection = project_source_document(workspace, source_path, limits, control)
         .map_err(|error| core_failure(&error))?;
 
+    let nodes = filter_projection(projection.nodes, options)?;
     let (window, projection_bytes, next_offset) =
-        projection_window(&projection.nodes, offset, PROJECTION_WINDOW_BUDGET_BYTES)?;
+        projection_window(&nodes, options.offset, PROJECTION_WINDOW_BUDGET_BYTES)?;
 
     // `projectionBytes` is the serialized byte count of **this window's** nodes array;
     // `stats.nodeCount` remains the document's total node count.
@@ -1638,7 +1667,7 @@ fn project_success(
         "readContractVersion": READ_CONTRACT_PROJECT,
         "documentFamily": "text",
         "window": {
-            "offset": offset,
+            "offset": options.offset,
             "returnedNodeCount": window.len(),
             "nextOffset": next_offset
         },
@@ -3680,6 +3709,57 @@ mod tests {
         let (window, _, next) = projection_window(&nodes, 99, 1024 * 1024).unwrap();
         assert!(window.is_empty());
         assert_eq!(next, None);
+    }
+
+    fn filter_options(
+        addresses: Option<&[&str]>,
+        property_keys: Option<&[&str]>,
+    ) -> super::super::ProjectOptions {
+        let owned = |values: &[&str]| -> Vec<String> {
+            values.iter().map(|value| (*value).to_owned()).collect()
+        };
+        super::super::ProjectOptions {
+            offset: 0,
+            addresses: addresses.map(owned),
+            property_keys: property_keys.map(owned),
+        }
+    }
+
+    #[test]
+    fn address_and_property_key_filters_keep_document_order() {
+        let nodes = all_nodes(6, 3);
+        let filtered = filter_projection(
+            nodes.clone(),
+            &filter_options(
+                Some(&["4", "1"]),
+                Some(&[
+                    "style:paragraph-properties/fo:margin-2",
+                    "style:text-properties/fo:color",
+                ]),
+            ),
+        )
+        .unwrap();
+        let addresses: Vec<&str> = filtered.iter().map(|node| node.address.as_str()).collect();
+        assert_eq!(addresses, ["1", "4"]);
+        for node in &filtered {
+            let keys: Vec<&str> = node
+                .computed_properties
+                .iter()
+                .map(|property| property.property_key.as_str())
+                .collect();
+            assert_eq!(keys, ["style:paragraph-properties/fo:margin-2"]);
+        }
+        assert_eq!(
+            filter_projection(nodes.clone(), &filter_options(None, None)).unwrap(),
+            nodes
+        );
+    }
+
+    #[test]
+    fn an_address_that_names_no_projected_node_fails_closed() {
+        let error = filter_projection(all_nodes(3, 1), &filter_options(Some(&["1", "7"]), None))
+            .unwrap_err();
+        assert_eq!(error.code, "PROJECTION_ADDRESS_NOT_FOUND");
     }
 
     /// `repair_failure()`'s resource/control arms.
