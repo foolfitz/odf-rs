@@ -324,9 +324,9 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "oxixml-dom"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06c87403ae3caf4c1f14d8132a7168882601bcc8f858310b9e8ee94e932cca7f"
+checksum = "47d32e82201e0bc59027a1a512279fec6496117e4555c14b65c25e5aa938df0d"
 dependencies = [
  "oxixml-qname",
  "oxixml-xml",
@@ -334,9 +334,9 @@ dependencies = [
 
 [[package]]
 name = "oxixml-iri"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46a383626d2d6ab1b616ac00c3ad8efc2175be5afbda2ad9a110004986003eae"
+checksum = "876520f85a4d66ccdbf499d8c9c501a60543ed091eefc7b475141ff1d159d94e"
 dependencies = [
  "oxixml-support",
  "oxixml-text",
@@ -344,27 +344,27 @@ dependencies = [
 
 [[package]]
 name = "oxixml-qname"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de5ef22400d6d5da6a0b3266a0f4db46a84a366d4f86fd4e89aeec7aa7bf99a4"
+checksum = "9caf21e5676e02e6c7953180af5bff88049a4f6426ffd754702d5753cae8ad8b"
 dependencies = [
  "oxixml-unicode",
 ]
 
 [[package]]
 name = "oxixml-regex"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd085b0060d77c9d07264604bf59c022177dcdea11921dce4de1d5436109761c"
+checksum = "e765f73cac537d1a8462bc368cfed614e444748f9d856369c4a7c68f9b0c8420"
 dependencies = [
  "oxixml-unicode",
 ]
 
 [[package]]
 name = "oxixml-relaxng"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "66d37cce549e3892436fd86c58f0a74f93aebadd08e0a2ca3c3c5752f803f031"
+checksum = "84cb7a517f0c8694ef255a38d9cc2e2d81e79b4b07fe6263772e326aec3df1d5"
 dependencies = [
  "oxixml-dom",
  "oxixml-iri",
@@ -377,39 +377,39 @@ dependencies = [
 
 [[package]]
 name = "oxixml-support"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6343f8f44e2782093e201e3edd12c527eb7ac801db484b0795da687e825b974a"
+checksum = "822ab227407d022b23cba7e0f58d9dcb31851636983f6b9852c69fa2b658bd52"
 
 [[package]]
 name = "oxixml-text"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad947d6c131f13652d3d2ddcb2fba175dde80980585d6d9734b31048ca28075b"
+checksum = "758208d48bd16d75ce434bbbeea2afa2054cb7b500b8ecfe552add148f1509a0"
 dependencies = [
  "oxixml-support",
 ]
 
 [[package]]
 name = "oxixml-unicode"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49b491c24139591940f4e6bfb2b2d761dae24ac63497d38ba619177cc8588c24"
+checksum = "6f4fe405939d195999b5e957038d6c66e14ee766c94a98b08309afa04548bdb6"
 
 [[package]]
 name = "oxixml-xml"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1bacf0d2b6dd18be17f12cb51bd3250d224a10dade988f503942d8cd3e7aab42"
+checksum = "0397a4a82dc1e65bc2392afdac9a4a134f2a7d1acedf461ecfeee3464a6ea52c"
 dependencies = [
  "oxixml-support",
 ]
 
 [[package]]
 name = "oxixml-xsd"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c505f9afd02550c577c3482d6922dae6f140cdac903739356a5de6edf1fdb46"
+checksum = "e8ea470c30c6cefe7aa62ef4e2f09178f9042b70fc7a9a13b201f6e523a9550f"
 
 [[package]]
 name = "proc-macro-error"
