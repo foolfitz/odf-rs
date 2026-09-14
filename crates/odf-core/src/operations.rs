@@ -1366,7 +1366,9 @@ mod tests {
 
     #[test]
     fn replace_text_frame_text_rejects_unsupported_frame_structures() {
-        let source = String::from_utf8(content("fixtures/operations/corpus/OPERATIONS-ODP-MIN.odp")).unwrap();
+        let source =
+            String::from_utf8(content("fixtures/operations/corpus/OPERATIONS-ODP-MIN.odp"))
+                .unwrap();
         let operation = RepresentativeOperation::ReplaceTextFrameText(PresentationTextOperation {
             slide_name: "summary-slide".to_owned(),
             frame_name: "summary-text".to_owned(),
@@ -1468,7 +1470,9 @@ mod tests {
     /// A frame that does not directly declare `auto-grow-height="false"` must fail closed.
     #[test]
     fn replace_text_frame_text_requires_auto_grow_height_disabled() {
-        let source = String::from_utf8(content("fixtures/operations/corpus/OPERATIONS-ODP-MIN.odp")).unwrap();
+        let source =
+            String::from_utf8(content("fixtures/operations/corpus/OPERATIONS-ODP-MIN.odp"))
+                .unwrap();
         let declaration = " draw:auto-grow-height=\"false\"";
         assert!(source.contains(declaration));
         let variants = [

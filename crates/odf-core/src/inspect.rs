@@ -888,7 +888,8 @@ mod tests {
     #[test]
     fn literal_percent_in_manifest_is_no_longer_treated_as_encoding() {
         let package = package_with_entries(&["Pictures/100%.png"], &["Pictures/100%.png"]);
-        let report = inspect(package).expect("a legal ZIP filename with a literal % must not be rejected");
+        let report =
+            inspect(package).expect("a legal ZIP filename with a literal % must not be rejected");
         assert!(
             report
                 .entries
@@ -1030,7 +1031,10 @@ mod tests {
         }
         let mut archive = ZipArchive::new(Cursor::new(cursor.into_inner())).unwrap();
         let listed: Vec<String> = archive.file_names().map(str::to_owned).collect();
-        assert_eq!(listed, names, "file_names() must be the **write order**, not hash order");
+        assert_eq!(
+            listed, names,
+            "file_names() must be the **write order**, not hash order"
+        );
         for (index, expected) in listed.iter().enumerate() {
             let entry = archive.by_index(index).unwrap();
             assert_eq!(
@@ -1078,7 +1082,11 @@ mod tests {
                 } else {
                     format!("META-INF/manifest.XQ{i}")
                 };
-                assert_eq!(name.len(), MANIFEST_PATH.len(), "placeholder name must be the same length");
+                assert_eq!(
+                    name.len(),
+                    MANIFEST_PATH.len(),
+                    "placeholder name must be the same length"
+                );
                 writer
                     .start_file(name, SimpleFileOptions::default())
                     .unwrap();
@@ -1096,15 +1104,17 @@ mod tests {
                 .position(|window| window == placeholder.as_slice())
             {
                 let start = at + found;
-                bytes[start..start + placeholder.len()]
-                    .copy_from_slice(MANIFEST_PATH.as_bytes());
+                bytes[start..start + placeholder.len()].copy_from_slice(MANIFEST_PATH.as_bytes());
                 at = start + placeholder.len();
                 replaced += 1;
             }
             // A failed anchor match here would silently do nothing, so
             // this asserts that exactly two occurrences were replaced
             // (one in the local header, one in the central directory).
-            assert_eq!(replaced, 2, "placeholder name should appear in exactly two places");
+            assert_eq!(
+                replaced, 2,
+                "placeholder name should appear in exactly two places"
+            );
         }
         bytes
     }

@@ -260,7 +260,9 @@ enum RoutedVersion {
     /// accepted version (this includes an empty string, one with leading or
     /// trailing whitespace, `1.0`, and `1.5`). This does **not** fall back
     /// to `1.1` for an unrecognized value.
-    Unsupported { part: XmlPart },
+    Unsupported {
+        part: XmlPart,
+    },
 }
 
 /// Apply the routing rules to a package view queryable by [`XmlPart`].
@@ -1916,7 +1918,12 @@ mod tests {
             ("styles.xml".to_owned(), "1.4".to_owned()),
         ];
         assert_eq!(
-            select_version(&declarations, RoutedVersion::Version(OdfVersion::V1_3), None, &mut diagnostics),
+            select_version(
+                &declarations,
+                RoutedVersion::Version(OdfVersion::V1_3),
+                None,
+                &mut diagnostics
+            ),
             None
         );
         assert_eq!(diagnostics[0].code, ValidationCode::OdfVersionConflict);
@@ -1948,9 +1955,13 @@ mod tests {
                 continue;
             }
             let version_text = asset["odfVersion"].as_str().unwrap();
-            let version = parse_version(version_text)
-                .unwrap_or_else(|| panic!("schema lock has an unsupported version: {version_text}"));
-            assert!(versions.insert(version), "duplicate document schema version");
+            let version = parse_version(version_text).unwrap_or_else(|| {
+                panic!("schema lock has an unsupported version: {version_text}")
+            });
+            assert!(
+                versions.insert(version),
+                "duplicate document schema version"
+            );
             let identity = catalog
                 .asset(version, odf_relaxng::SchemaRole::Document)
                 .unwrap();
@@ -1969,7 +1980,10 @@ mod tests {
                     "element-level classification drift for ODF {version_text}: {key:?}"
                 );
                 if let Some(previous) = union.insert(key.clone(), *classification) {
-                    assert_eq!(previous, *classification, "cross-version classification conflict: {key:?}");
+                    assert_eq!(
+                        previous, *classification,
+                        "cross-version classification conflict: {key:?}"
+                    );
                 }
             }
         }
@@ -1977,7 +1991,10 @@ mod tests {
             !versions.is_empty(),
             "the schema lock must have at least one document schema"
         );
-        assert_eq!(union, expected, "the runtime table must equal the union derived from every pinned document schema");
+        assert_eq!(
+            union, expected,
+            "the runtime table must equal the union derived from every pinned document schema"
+        );
     }
 
     #[test]
@@ -2496,7 +2513,9 @@ mod tests {
             "PROJECTION_UNCLASSIFIED_STYLE_REFERENCE:draw:rect@draw:style-name"
         );
         // How a consumer recovers the parts: split on the first `:`.
-        let (code, locator) = cause.split_once(':').expect("the grammar is <code>:<locator>");
+        let (code, locator) = cause
+            .split_once(':')
+            .expect("the grammar is <code>:<locator>");
         assert_eq!(code, "PROJECTION_UNCLASSIFIED_STYLE_REFERENCE");
         assert_eq!(locator, "draw:rect@draw:style-name");
 
@@ -2577,9 +2596,8 @@ mod tests {
     /// (which declares 1.4). `styles.xml` is not in the routing order.
     #[test]
     fn version_summary_reads_meta_by_part_order_when_content_is_absent() {
-        let bytes = include_bytes!(
-            "../../../fixtures/package-crosschecks/REQUIRED-CONTENT-MISSING.odt"
-        );
+        let bytes =
+            include_bytes!("../../../fixtures/package-crosschecks/REQUIRED-CONTENT-MISSING.odt");
         let version = detect_content_odf_version(
             &mut Cursor::new(bytes.as_slice()),
             &ResourceLimits::default(),
@@ -2595,9 +2613,8 @@ mod tests {
     /// (asserted here too).
     #[test]
     fn malformed_content_does_not_affect_routing_to_an_earlier_part() {
-        let bytes = include_bytes!(
-            "../../../fixtures/resource-failures/fixtures/TRUNCATED-XML.odt"
-        );
+        let bytes =
+            include_bytes!("../../../fixtures/resource-failures/fixtures/TRUNCATED-XML.odt");
         let version = detect_content_odf_version(
             &mut Cursor::new(bytes.as_slice()),
             &ResourceLimits::default(),
@@ -2614,9 +2631,15 @@ mod tests {
             &ExecutionControl::default(),
         );
         let report = response.report.expect("validate completes");
-        assert_eq!(report.odf_version, "1.4", "the routed value is unaffected by content.xml being malformed");
+        assert_eq!(
+            report.odf_version, "1.4",
+            "the routed value is unaffected by content.xml being malformed"
+        );
         assert!(
-            report.diagnostics.iter().any(|d| d.code == ValidationCode::OdfXmlMalformed),
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == ValidationCode::OdfXmlMalformed),
             "content.xml's malformed content is reported by domain 2: {:?}",
             report.diagnostics
         );
@@ -2644,7 +2667,10 @@ mod tests {
     fn validate_never_emits_source_part_absent_for_any_fixture() {
         let mut fixtures = Vec::new();
         collect_odf_fixtures(&Path::new(REPOSITORY_ROOT).join("fixtures"), &mut fixtures);
-        assert!(!fixtures.is_empty(), "the fixture population must not be empty");
+        assert!(
+            !fixtures.is_empty(),
+            "the fixture population must not be empty"
+        );
 
         for path in fixtures {
             let mut source = std::fs::File::open(&path).unwrap();
@@ -2910,8 +2936,12 @@ mod odf_version_core_parsing {
     use super::*;
     #[test]
     fn core_parse_version_accepts_exactly_all_members() {
-        for v in OdfVersion::ALL { assert_eq!(parse_version(v.as_str()), Some(*v)); }
-        for bad in ["1.0", "1.5", "", "1.4 "] { assert_eq!(parse_version(bad), None, "{bad:?}"); }
+        for v in OdfVersion::ALL {
+            assert_eq!(parse_version(v.as_str()), Some(*v));
+        }
+        for bad in ["1.0", "1.5", "", "1.4 "] {
+            assert_eq!(parse_version(bad), None, "{bad:?}");
+        }
     }
 }
 
@@ -2934,11 +2964,20 @@ mod odf_version_core_detection {
                 &ExecutionControl::default(),
             )
             .expect_err(&format!("{value:?} must be rejected"));
-            assert_eq!(err.diagnostic().code, "ODF_VERSION_UNSUPPORTED", "{value:?}: wrong code");
+            assert_eq!(
+                err.diagnostic().code,
+                "ODF_VERSION_UNSUPPORTED",
+                "{value:?}: wrong code"
+            );
         }
         let package = rewrite_versions(base, "1.2");
         assert_eq!(
-            detect_content_odf_version(&mut Cursor::new(package.as_slice()), &ResourceLimits::default(), &ExecutionControl::default()).unwrap(),
+            detect_content_odf_version(
+                &mut Cursor::new(package.as_slice()),
+                &ResourceLimits::default(),
+                &ExecutionControl::default()
+            )
+            .unwrap(),
             "1.2",
             "green control: a member value routes"
         );
@@ -2956,9 +2995,18 @@ mod odf_version_core_detection {
             }
             let mut bytes = Vec::new();
             entry.read_to_end(&mut bytes).unwrap();
-            if matches!(name.as_str(), "content.xml" | "styles.xml" | "meta.xml" | "settings.xml") {
+            if matches!(
+                name.as_str(),
+                "content.xml" | "styles.xml" | "meta.xml" | "settings.xml"
+            ) {
                 let text = String::from_utf8(bytes).unwrap();
-                bytes = text.replacen("office:version=\"1.4\"", &format!("office:version=\"{value}\""), 1).into_bytes();
+                bytes = text
+                    .replacen(
+                        "office:version=\"1.4\"",
+                        &format!("office:version=\"{value}\""),
+                        1,
+                    )
+                    .into_bytes();
             }
             let options = if name == "mimetype" {
                 SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)

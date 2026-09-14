@@ -2033,18 +2033,36 @@ mod tests {
     /// tested separately.
     #[test]
     fn delete_style_family_has_exactly_three_entries_and_accepts_table_cell() {
-        use super::{parse_repair_operation, DELETE_STYLE_FAMILIES, CONVERGE_STYLE_FAMILIES};
+        use super::{CONVERGE_STYLE_FAMILIES, DELETE_STYLE_FAMILIES, parse_repair_operation};
         use serde_json::json;
-        let names: Vec<&str> = DELETE_STYLE_FAMILIES.iter().map(|(name, _)| *name).collect();
-        assert_eq!(names, ["paragraph", "text", "table-cell"], "delete accepts exactly these three");
+        let names: Vec<&str> = DELETE_STYLE_FAMILIES
+            .iter()
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(
+            names,
+            ["paragraph", "text", "table-cell"],
+            "delete accepts exactly these three"
+        );
         let delete = json!({"name": "delete_unused_automatic_styles", "target": {"styleFamily": "table-cell"}});
-        assert!(parse_repair_operation(&delete).is_ok(), "delete × table-cell is accepted by the parser");
+        assert!(
+            parse_repair_operation(&delete).is_ok(),
+            "delete × table-cell is accepted by the parser"
+        );
         for outside in ["table-row", "table-column", "table", "graphic"] {
             let request = json!({"name": "delete_unused_automatic_styles", "target": {"styleFamily": outside}});
-            assert!(parse_repair_operation(&request).is_err(), "{outside} stays outside the fence");
+            assert!(
+                parse_repair_operation(&request).is_err(),
+                "{outside} stays outside the fence"
+            );
         }
         let converge = json!({"name": "converge_duplicate_automatic_styles", "target": {"styleFamily": "table-cell"}});
-        assert_eq!(parse_repair_operation(&converge).is_ok(), CONVERGE_STYLE_FAMILIES.iter().any(|(name, _)| *name == "table-cell"));
+        assert_eq!(
+            parse_repair_operation(&converge).is_ok(),
+            CONVERGE_STYLE_FAMILIES
+                .iter()
+                .any(|(name, _)| *name == "table-cell")
+        );
     }
 
     use super::*;
@@ -2284,9 +2302,8 @@ mod tests {
 
     #[test]
     fn inspect_succeeds_for_a_single_part_compliant_document() {
-        let (root, source) = fixture_workspace(
-            "fixtures/package-crosschecks/REQUIRED-CONTENT-MISSING.odt",
-        );
+        let (root, source) =
+            fixture_workspace("fixtures/package-crosschecks/REQUIRED-CONTENT-MISSING.odt");
         let request = simple_action_request("inspect", &sha256_hex(&source));
         let (exit, stdout) = run_protocol(
             &root,
@@ -2328,9 +2345,8 @@ mod tests {
 
     #[test]
     fn apply_style_operation_missing_styles_fails_closed_with_honest_code() {
-        let (root, source) = fixture_workspace(
-            "fixtures/package-crosschecks/REQUIRED-STYLES-MISSING.odt",
-        );
+        let (root, source) =
+            fixture_workspace("fixtures/package-crosschecks/REQUIRED-STYLES-MISSING.odt");
         let request = production_apply_request(
             "source.odt",
             &sha256_hex(&source),
@@ -2367,9 +2383,8 @@ mod tests {
 
     #[test]
     fn apply_content_only_operation_does_not_wrongly_require_styles() {
-        let (root, source) = fixture_workspace(
-            "fixtures/package-crosschecks/REQUIRED-STYLES-MISSING.odt",
-        );
+        let (root, source) =
+            fixture_workspace("fixtures/package-crosschecks/REQUIRED-STYLES-MISSING.odt");
         let current = serde_json::to_vec(&json!({"text": "Phase 0 最小標題"})).unwrap();
         let request = production_apply_request(
             "source.odt",
@@ -2583,7 +2598,10 @@ mod tests {
             assert_eq!(failure.exit, 5, "{code}");
             assert_eq!(failure.category, ErrorCategory::Operation, "{code}");
             assert!(failure.diagnostics.is_empty(), "{code}");
-            assert!(seen.insert(failure.message), "messages must be pairwise distinct: {code}");
+            assert!(
+                seen.insert(failure.message),
+                "messages must be pairwise distinct: {code}"
+            );
         }
     }
 
@@ -2633,7 +2651,10 @@ mod tests {
                 assert_eq!(failure.message, message, "{detail}");
                 assert!(failure.diagnostics.is_empty(), "{detail}");
             }
-            assert!(seen.insert(message), "messages must be pairwise distinct: {nested}");
+            assert!(
+                seen.insert(message),
+                "messages must be pairwise distinct: {nested}"
+            );
         }
     }
 
@@ -2849,7 +2870,6 @@ mod tests {
         );
     }
 
-
     /// A version bump to the six `apply`-side production operations once missed updating
     /// `registered_operation()`: the request schema, `valid_operation_request()`, the
     /// parse arm, and capabilities were all bumped while this table stayed on the old
@@ -2878,7 +2898,10 @@ mod tests {
             })
             .collect();
         expected.sort();
-        assert!(!expected.is_empty(), "an empty scan domain would make this check vacuous");
+        assert!(
+            !expected.is_empty(),
+            "an empty scan domain would make this check vacuous"
+        );
         let mut advertised: Vec<(String, u64)> = active_capabilities()
             .iter()
             .filter(|entry| entry["name"] != "experimental_replace_text")
@@ -2948,7 +2971,9 @@ mod tests {
     fn advertised_pairs(entries: &Value, label: &str) -> BTreeSet<(String, u64)> {
         entries
             .as_array()
-            .unwrap_or_else(|| panic!("response's `result.capabilities.{label}` is not an array: {entries}"))
+            .unwrap_or_else(|| {
+                panic!("response's `result.capabilities.{label}` is not an array: {entries}")
+            })
             .iter()
             .map(|entry| {
                 (
@@ -3002,8 +3027,14 @@ mod tests {
             .collect();
         let expected_repair = registry_production_pairs(&registry, "repairOperations");
         let expected_apply = registry_production_pairs(&registry, "productionOperations");
-        assert!(!expected_repair.is_empty(), "an empty scan domain would make this check vacuous");
-        assert!(!expected_apply.is_empty(), "an empty scan domain would make this check vacuous");
+        assert!(
+            !expected_repair.is_empty(),
+            "an empty scan domain would make this check vacuous"
+        );
+        assert!(
+            !expected_apply.is_empty(),
+            "an empty scan domain would make this check vacuous"
+        );
 
         let (root, source) = fixture_workspace(CAPABILITY_BINDING_FIXTURE);
         let capabilities = inspect_capabilities_via_protocol(&root, &source);
@@ -3054,18 +3085,21 @@ mod tests {
         let (root, source) = fixture_workspace(CAPABILITY_BINDING_FIXTURE);
         let capabilities = inspect_capabilities_via_protocol(&root, &source);
         let advertised = advertised_pairs(&capabilities["repairOperations"], "repairOperations");
-        assert!(!advertised.is_empty(), "an empty scan domain would make this check vacuous");
+        assert!(
+            !advertised.is_empty(),
+            "an empty scan domain would make this check vacuous"
+        );
         let source_sha256 = sha256_hex(&source);
         for (name, version) in &advertised {
             let label = format!("{name} v{version}");
             let schema_path = repository_root()
                 .join("schemas/operations")
                 .join(format!("{name}-v{version}.schema.json"));
-            let schema: Value = serde_json::from_slice(
-                &fs::read(&schema_path)
-                    .unwrap_or_else(|error| panic!("{label}: an advertised pair must have a request schema ({error})")),
-            )
-            .unwrap();
+            let schema: Value =
+                serde_json::from_slice(&fs::read(&schema_path).unwrap_or_else(|error| {
+                    panic!("{label}: an advertised pair must have a request schema ({error})")
+                }))
+                .unwrap();
             let target_schema = &schema["properties"]["target"];
             let mut target = serde_json::Map::new();
             for key in target_schema["required"]
@@ -3408,9 +3442,9 @@ mod tests {
         ));
         fs::create_dir(&root).unwrap();
         fs::create_dir(root.join("output")).unwrap();
-        let source = fs::read(repository_root().join(
-            "fixtures/package-crosschecks/REQUIRED-CONTENT-MISSING.odt",
-        ))
+        let source = fs::read(
+            repository_root().join("fixtures/package-crosschecks/REQUIRED-CONTENT-MISSING.odt"),
+        )
         .unwrap();
         fs::write(root.join("source.odt"), &source).unwrap();
         let request = production_apply_request(
@@ -3707,8 +3741,7 @@ mod tests {
     #[test]
     fn a_named_code_is_not_absorbed_by_the_prefix_catch_all_arm() {
         let failure = repair_failure(&PackageError::new(
-            odf_core::Diagnostic::error("REPAIR_XML_PART_UNREADABLE")
-                .detail("UTF-16LE (BOM)"),
+            odf_core::Diagnostic::error("REPAIR_XML_PART_UNREADABLE").detail("UTF-16LE (BOM)"),
         ));
         assert_eq!(
             failure.code,
@@ -3719,7 +3752,10 @@ mod tests {
         // Control case in the other direction: every other `REPAIR_*` code still goes
         // through the catch-all arm.
         let other = repair_failure(&PackageError::code("REPAIR_CONDITIONAL_STYLE_UNSUPPORTED"));
-        assert_eq!(other.code, ProtocolCode::RepairPreconditionUnsupported.as_str());
+        assert_eq!(
+            other.code,
+            ProtocolCode::RepairPreconditionUnsupported.as_str()
+        );
     }
 
     /// **Ordering guard** within one `match`: the `REPAIR_` catch-all arm comes before
@@ -3796,19 +3832,21 @@ mod tests {
     fn verified_renamed_projection_checks_every_field_and_returns_the_original_value() {
         let renamed = vec![
             RenamedStyle {
-                site: "styles.xml|{urn:oasis:names:tc:opendocument:xmlns:style:1.0}style|paragraph|10".to_owned(),
+                site:
+                    "styles.xml|{urn:oasis:names:tc:opendocument:xmlns:style:1.0}style|paragraph|10"
+                        .to_owned(),
                 old_name: "WW_ISOLATING".to_owned(),
                 new_name: "ConvertedStyle1".to_owned(),
             },
             RenamedStyle {
-                site: "styles.xml|{urn:oasis:names:tc:opendocument:xmlns:style:1.0}style|paragraph|11".to_owned(),
+                site:
+                    "styles.xml|{urn:oasis:names:tc:opendocument:xmlns:style:1.0}style|paragraph|11"
+                        .to_owned(),
                 old_name: "WW_A2".to_owned(),
                 new_name: "Readable_20_WW_20_2".to_owned(),
             },
         ];
-        let pair = |style: &RenamedStyle| {
-            json!({"site": style.site, "oldName": style.old_name, "newName": style.new_name})
-        };
+        let pair = |style: &RenamedStyle| json!({"site": style.site, "oldName": style.old_name, "newName": style.new_name});
         let faithful = json!({
             "kind": "repair",
             "mode": "commit",
@@ -3856,11 +3894,23 @@ mod tests {
     fn inspect_advertises_odf_versions_equal_to_all() {
         let (root, source) = fixture_workspace("fixtures/corpus/CORPUS-ODT-MIN.odt");
         let request = simple_action_request("inspect", &sha256_hex(&source));
-        let (exit, stdout) = run_protocol(&root, &repository_root(), &serde_json::to_vec(&request).unwrap());
+        let (exit, stdout) = run_protocol(
+            &root,
+            &repository_root(),
+            &serde_json::to_vec(&request).unwrap(),
+        );
         assert_eq!(exit, 0, "{}", String::from_utf8_lossy(&stdout));
         let response: Value = serde_json::from_slice(&stdout).unwrap();
-        let advertised: Vec<&str> = response["result"]["capabilities"]["odfVersions"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        let all: Vec<&str> = odf_core::ValidationOdfVersion::ALL.iter().map(|v| v.as_str()).collect();
+        let advertised: Vec<&str> = response["result"]["capabilities"]["odfVersions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        let all: Vec<&str> = odf_core::ValidationOdfVersion::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect();
         assert_eq!(advertised, all);
         fs::remove_dir_all(root).unwrap();
     }
@@ -3870,7 +3920,12 @@ mod tests {
     #[test]
     fn engine_parse_odf_version_accepts_exactly_all() {
         for v in odf_core::ValidationOdfVersion::ALL {
-            assert_eq!(parse_odf_version(Some(v.as_str())), Some(*v), "{}", v.as_str());
+            assert_eq!(
+                parse_odf_version(Some(v.as_str())),
+                Some(*v),
+                "{}",
+                v.as_str()
+            );
         }
         assert_eq!(parse_odf_version(None), None);
     }

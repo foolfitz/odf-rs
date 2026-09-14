@@ -506,7 +506,9 @@ mod tests {
     #[test]
     #[cfg(feature = "protocol-test-operation")]
     fn experimental_case_parses_the_fixed_case() {
-        let path = temp_file(include_bytes!("../../../fixtures/preservation/cases/PRESERVATION-ODT.json"));
+        let path = temp_file(include_bytes!(
+            "../../../fixtures/preservation/cases/PRESERVATION-ODT.json"
+        ));
         let case = read_case(path.to_str().unwrap()).unwrap();
         assert_eq!(case.source, "PRESERVATION-ODT.odt");
         assert_eq!(case.output, "output/PRESERVATION-ODT.odt");
@@ -650,9 +652,16 @@ mod odf_version_cli_parity {
     use super::*;
     #[test]
     fn cli_accepted_set_and_usage_text_equal_all() {
-        let all: Vec<&str> = ValidationOdfVersion::ALL.iter().map(|v| v.as_str()).collect();
-        for v in &all { assert!(parse_expected_version(v).is_ok(), "{v}"); }
-        for bad in ["1.0", "1.5", ""] { assert!(parse_expected_version(bad).is_err(), "{bad:?}"); }
+        let all: Vec<&str> = ValidationOdfVersion::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect();
+        for v in &all {
+            assert!(parse_expected_version(v).is_ok(), "{v}");
+        }
+        for bad in ["1.0", "1.5", ""] {
+            assert!(parse_expected_version(bad).is_err(), "{bad:?}");
+        }
         let needle = format!("--expected-version <{}>", all.join("|"));
         assert!(USAGE.contains(&needle), "USAGE lacks {needle:?}");
     }

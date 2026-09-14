@@ -134,6 +134,8 @@ other and will fail if only some of them are updated.
 
 ## Code conventions
 
+- Rust code is formatted with `cargo fmt --all`; `cargo fmt --all --check`
+  must pass before a change is committed.
 - `unsafe_code = "forbid"` is set in every crate's `[lints.rust]`
   (`odf-relaxng` additionally has `#![forbid(unsafe_code)]` at its crate
   root). New code must not need to lift this.

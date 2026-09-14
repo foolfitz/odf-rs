@@ -823,7 +823,10 @@ mod tests {
         let source = r#"<r xmlns:t="urn:t" t:v="a&#10;b">c&#13;d</r>"#;
         let once = serialize_roundtrip(source);
         let twice = serialize_roundtrip(&once);
-        assert_eq!(once, twice, "the second serialization must be byte-identical");
+        assert_eq!(
+            once, twice,
+            "the second serialization must be byte-identical"
+        );
     }
 
     /// Multiple nodes / mixed content — **every** occurrence must be rewritten, not

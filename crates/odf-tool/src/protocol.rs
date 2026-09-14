@@ -1432,8 +1432,7 @@ mod tests {
     #[test]
     fn schema_kind_enum_matches_node_specs() {
         let schema: Value = serde_json::from_slice(
-            &fs::read(repository_root().join(RESPONSE_SCHEMA_PATH))
-                .expect("read response schema"),
+            &fs::read(repository_root().join(RESPONSE_SCHEMA_PATH)).expect("read response schema"),
         )
         .expect("response schema must be valid JSON");
 
@@ -1442,7 +1441,12 @@ mod tests {
             .as_array()
             .expect("projectionNode.kind must be an enum")
             .iter()
-            .map(|value| value.as_str().expect("enum value must be a string").to_owned())
+            .map(|value| {
+                value
+                    .as_str()
+                    .expect("enum value must be a string")
+                    .to_owned()
+            })
             .collect();
         let mut spec_kinds: Vec<String> = odf_core::projection::NODE_SPECS
             .iter()
@@ -1766,12 +1770,14 @@ mod tests {
             ("project", "projectResult", READ_CONTRACT_PROJECT),
             ("validate", "validateResult", READ_CONTRACT_VALIDATE),
         ] {
-            let from_capabilities = advertised[kind]["const"]
-                .as_u64()
-                .unwrap_or_else(|| panic!("capabilities.readContracts.{kind} is not a const integer"));
+            let from_capabilities = advertised[kind]["const"].as_u64().unwrap_or_else(|| {
+                panic!("capabilities.readContracts.{kind} is not a const integer")
+            });
             let from_result = defs[result_def]["properties"]["readContractVersion"]["const"]
                 .as_u64()
-                .unwrap_or_else(|| panic!("{result_def}.readContractVersion is not a const integer"));
+                .unwrap_or_else(|| {
+                    panic!("{result_def}.readContractVersion is not a const integer")
+                });
             assert_eq!(
                 from_capabilities, from_result,
                 "{kind}: capabilities advertises {from_capabilities}, {result_def} declares {from_result}"
@@ -2051,8 +2057,7 @@ mod tests {
     }
 
     fn real_registry() -> Value {
-        serde_json::from_slice(&fs::read(repository_root().join(REGISTRY_PATH)).unwrap())
-            .unwrap()
+        serde_json::from_slice(&fs::read(repository_root().join(REGISTRY_PATH)).unwrap()).unwrap()
     }
 
     /// Index of the first entry in `section` whose `production` equals `flag`.
@@ -2163,7 +2168,10 @@ mod tests {
         let index = first_index_with_production(&mutated, "repairOperations", true);
         let mut previous = mutated["repairOperations"][index].clone();
         let version = previous["operationVersion"].as_u64().unwrap();
-        assert!(version > 0, "the live repair row must have a previous version");
+        assert!(
+            version > 0,
+            "the live repair row must have a previous version"
+        );
         previous["operationVersion"] = json!(version - 1);
         mutated["repairOperations"]
             .as_array_mut()
@@ -2183,7 +2191,11 @@ mod tests {
         // else, so flipping it violates rule 3 alone.
         let mut mutated = real_registry();
         mutated["testOperations"][0]["production"] = json!(true);
-        assert_exactly_rule(&mutated, "rule 3", "testOperations row is `production: true`");
+        assert_exactly_rule(
+            &mutated,
+            "rule 3",
+            "testOperations row is `production: true`",
+        );
 
         // A newly added testOperations row with a fresh name, so that exactly rule 3 is
         // violated.
@@ -2210,8 +2222,7 @@ mod tests {
     /// rules, this test goes red under a mutation of either rule 2 or rule 3; the four
     /// per-rule tests above each depend on exactly one.
     #[test]
-    fn registry_invariants_live_name_marked_production_in_test_section_reports_rule2_and_rule3()
-    {
+    fn registry_invariants_live_name_marked_production_in_test_section_reports_rule2_and_rule3() {
         let mut mutated = real_registry();
         let mut stray = mutated["productionOperations"][0].clone();
         let version = stray["operationVersion"].as_u64().unwrap();
@@ -2459,11 +2470,26 @@ mod odf_version_schema_and_request_parity {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    fn root() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("../..") }
-    fn all() -> BTreeSet<String> { OdfVersion::ALL.iter().map(|v| v.as_str().to_owned()).collect() }
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+    fn all() -> BTreeSet<String> {
+        OdfVersion::ALL
+            .iter()
+            .map(|v| v.as_str().to_owned())
+            .collect()
+    }
     fn enum_set(node: &Value, at: &str) -> BTreeSet<String> {
-        node["enum"].as_array().unwrap_or_else(|| panic!("{at}: not an enum node"))
-            .iter().map(|v| v.as_str().unwrap_or_else(|| panic!("{at}: non-string enum member")).to_owned()).collect()
+        node["enum"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{at}: not an enum node"))
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .unwrap_or_else(|| panic!("{at}: non-string enum member"))
+                    .to_owned()
+            })
+            .collect()
     }
     /// Total walk: every property named `odfVersion` must be an enum equal to ALL; every property
     /// named `odfVersions` must be an array whose items enum equals ALL with minItems==maxItems==|ALL|.
@@ -2487,36 +2513,62 @@ mod odf_version_schema_and_request_parity {
                     walk(v, &at, found);
                 }
             }
-            Value::Array(items) => for (i, v) in items.iter().enumerate() { walk(v, &format!("{path}/{i}"), found); },
+            Value::Array(items) => {
+                for (i, v) in items.iter().enumerate() {
+                    walk(v, &format!("{path}/{i}"), found);
+                }
+            }
             _ => {}
         }
     }
     #[test]
     fn both_protocol_schemas_every_version_field_equals_all() {
         let mut found = (0, 0);
-        for rel in ["schemas/protocol/v1/request.schema.json", "schemas/protocol/v1/response.schema.json"] {
+        for rel in [
+            "schemas/protocol/v1/request.schema.json",
+            "schemas/protocol/v1/response.schema.json",
+        ] {
             let v: Value = serde_json::from_slice(&fs::read(root().join(rel)).unwrap()).unwrap();
             walk(&v, rel, &mut found);
         }
         assert!(found.0 >= 1 && found.1 >= 1, "vacuous walk: {found:?}");
-        eprintln!("odfVersion enums: {}, odfVersions arrays: {}", found.0, found.1);
+        eprintln!(
+            "odfVersion enums: {}, odfVersions arrays: {}",
+            found.0, found.1
+        );
     }
     #[test]
     fn schema_lock_version_set_equals_all_with_both_roles() {
-        let lock: Value = serde_json::from_slice(&fs::read(root().join("schemas/schema-lock.json")).unwrap()).unwrap();
+        let lock: Value =
+            serde_json::from_slice(&fs::read(root().join("schemas/schema-lock.json")).unwrap())
+                .unwrap();
         let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
         for a in lock["assets"].as_array().unwrap() {
-            seen.insert((a["odfVersion"].as_str().unwrap().to_owned(), a["role"].as_str().unwrap().to_owned()));
+            seen.insert((
+                a["odfVersion"].as_str().unwrap().to_owned(),
+                a["role"].as_str().unwrap().to_owned(),
+            ));
         }
-        let expected: BTreeSet<(String, String)> = all().into_iter()
-            .flat_map(|v| ["document", "manifest"].map(|r| (v.clone(), r.to_owned()))).collect();
+        let expected: BTreeSet<(String, String)> = all()
+            .into_iter()
+            .flat_map(|v| ["document", "manifest"].map(|r| (v.clone(), r.to_owned())))
+            .collect();
         assert_eq!(seen, expected);
     }
     #[test]
     fn request_validation_accepted_set_equals_all() {
-        for v in OdfVersion::ALL { assert!(validate_odf_version(Some(v.as_str())).is_ok(), "{}", v.as_str()); }
+        for v in OdfVersion::ALL {
+            assert!(
+                validate_odf_version(Some(v.as_str())).is_ok(),
+                "{}",
+                v.as_str()
+            );
+        }
         for bad in ["1.0", "1.5", "", "1.4 ", "1"] {
-            assert!(validate_odf_version(Some(bad)).is_err(), "{bad:?} must be rejected");
+            assert!(
+                validate_odf_version(Some(bad)).is_err(),
+                "{bad:?} must be rejected"
+            );
         }
         assert!(validate_odf_version(None).is_ok());
     }
@@ -2529,33 +2581,59 @@ mod odf_1_1_asset_identity {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    fn root() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("../..") }
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
 
     /// The two ODF 1.1 assets are bound by asset id, role, OASIS source URL, landing path and
     /// bytes.
     #[test]
     fn odf_1_1_assets_match_locked_source_url_path_and_bytes() {
         const EXPECTED: [(&str, &str, &str, &str, &str); 2] = [
-            ("odf-1.1-document-rng", "document",
-             "https://docs.oasis-open.org/office/v1.1/OS/OpenDocument-schema-v1.1.rng",
-             "schemas/odf/1.1/OpenDocument-v1.1-schema.rng",
-             "430edbfbae1b61d4e68d6c7e637547d048b1a0f6cadb4b071188122a6200ed40"),
-            ("odf-1.1-manifest-rng", "manifest",
-             "https://docs.oasis-open.org/office/v1.1/OS/OpenDocument-manifest-schema-v1.1.rng",
-             "schemas/odf/1.1/OpenDocument-v1.1-manifest-schema.rng",
-             "3c815c222e3969aaf5a23f2e412818710382459ce3e4ea31235a66871a921e08"),
+            (
+                "odf-1.1-document-rng",
+                "document",
+                "https://docs.oasis-open.org/office/v1.1/OS/OpenDocument-schema-v1.1.rng",
+                "schemas/odf/1.1/OpenDocument-v1.1-schema.rng",
+                "430edbfbae1b61d4e68d6c7e637547d048b1a0f6cadb4b071188122a6200ed40",
+            ),
+            (
+                "odf-1.1-manifest-rng",
+                "manifest",
+                "https://docs.oasis-open.org/office/v1.1/OS/OpenDocument-manifest-schema-v1.1.rng",
+                "schemas/odf/1.1/OpenDocument-v1.1-manifest-schema.rng",
+                "3c815c222e3969aaf5a23f2e412818710382459ce3e4ea31235a66871a921e08",
+            ),
         ];
-        let lock: Value = serde_json::from_slice(&fs::read(root().join("schemas/schema-lock.json")).unwrap()).unwrap();
-        let assets: Vec<&Value> = lock["assets"].as_array().unwrap().iter().filter(|a| a["odfVersion"] == "1.1").collect();
-        assert_eq!(assets.len(), EXPECTED.len(), "exactly two ODF 1.1 assets in the lock");
+        let lock: Value =
+            serde_json::from_slice(&fs::read(root().join("schemas/schema-lock.json")).unwrap())
+                .unwrap();
+        let assets: Vec<&Value> = lock["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|a| a["odfVersion"] == "1.1")
+            .collect();
+        assert_eq!(
+            assets.len(),
+            EXPECTED.len(),
+            "exactly two ODF 1.1 assets in the lock"
+        );
         for (id, role, url, path, sha) in EXPECTED {
-            let a = assets.iter().find(|a| a["assetId"] == id).unwrap_or_else(|| panic!("asset {id} absent"));
+            let a = assets
+                .iter()
+                .find(|a| a["assetId"] == id)
+                .unwrap_or_else(|| panic!("asset {id} absent"));
             assert_eq!(a["role"], role, "{id} role");
             assert_eq!(a["sourceUrl"], url, "{id} sourceUrl");
             assert_eq!(a["localPath"], path, "{id} localPath");
             assert_eq!(a["sha256"], sha, "{id} sha256 field");
-            let bytes = fs::read(root().join(path)).unwrap_or_else(|e| panic!("{id}: {path} unreadable: {e}"));
-            let digest: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+            let bytes = fs::read(root().join(path))
+                .unwrap_or_else(|e| panic!("{id}: {path} unreadable: {e}"));
+            let digest: String = Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
             assert_eq!(digest, sha, "{id} bytes at {path}");
         }
     }

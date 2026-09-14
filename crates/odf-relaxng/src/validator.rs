@@ -287,7 +287,8 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/relaxng-qname-adversarial"
     );
-    const VALIDATION_CORPUS_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/validation");
+    const VALIDATION_CORPUS_ROOT: &str =
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/validation");
     const DIFFERENTIAL_ROOT: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/relaxng-mathml-differential"

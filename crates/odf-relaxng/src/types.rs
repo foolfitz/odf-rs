@@ -137,15 +137,23 @@ mod odf_version_enum_closure {
             .collect();
         let variants = body
             .lines()
-            .filter(|l| { let t = l.trim(); t.starts_with('V') && t.ends_with(',') })
+            .filter(|l| {
+                let t = l.trim();
+                t.starts_with('V') && t.ends_with(',')
+            })
             .count();
-        assert_eq!(renames.len(), variants, "every variant carries a serde rename");
+        assert_eq!(
+            renames.len(),
+            variants,
+            "every variant carries a serde rename"
+        );
         assert_eq!(OdfVersion::ALL.len(), variants, "ALL lists every variant");
         let from_all: BTreeSet<&str> = OdfVersion::ALL.iter().map(|v| v.as_str()).collect();
         let from_text: BTreeSet<&str> = renames.iter().copied().collect();
         assert_eq!(from_all, from_text);
         for r in &renames {
-            let v: OdfVersion = serde_json::from_value(serde_json::Value::String((*r).to_owned())).unwrap();
+            let v: OdfVersion =
+                serde_json::from_value(serde_json::Value::String((*r).to_owned())).unwrap();
             assert_eq!(v.as_str(), *r);
         }
     }

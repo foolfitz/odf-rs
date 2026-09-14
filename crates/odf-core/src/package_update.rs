@@ -54,8 +54,7 @@ fn classify_header_normalizations(
     }
 
     let deflate_level_hint = delta & 0x0006 != 0;
-    if deflate_level_hint
-        && (after_flags & 0x0006 != 0 || before_method != 8 || after_method != 8)
+    if deflate_level_hint && (after_flags & 0x0006 != 0 || before_method != 8 || after_method != 8)
     {
         return None;
     }
@@ -1577,7 +1576,9 @@ fn collect_extra_xml_parts(
             .nth(index)
             .map(str::to_owned)
             .unwrap_or_default();
-        let is_declared_xml = declared.get(name.as_str()).is_some_and(|m| is_xml_media_type(m));
+        let is_declared_xml = declared
+            .get(name.as_str())
+            .is_some_and(|m| is_xml_media_type(m));
 
         // ---- Every entry is classified the same way; `content.xml` and
         // `styles.xml` are the only exception.
@@ -1642,7 +1643,8 @@ fn collect_extra_xml_parts(
             // is hard to reach — but hard to reach is not the same as
             // unreachable.
             if is_declared_xml {
-                out.declared_xml.push((name, Err(UnreadableReason::ReadFailed)));
+                out.declared_xml
+                    .push((name, Err(UnreadableReason::ReadFailed)));
             }
             continue;
         };
@@ -1664,7 +1666,8 @@ fn collect_extra_xml_parts(
         let mut bytes = Vec::new();
         if entry.read_to_end(&mut bytes).is_err() {
             if is_declared_xml {
-                out.declared_xml.push((name, Err(UnreadableReason::ReadFailed)));
+                out.declared_xml
+                    .push((name, Err(UnreadableReason::ReadFailed)));
             }
             continue;
         }
@@ -2172,7 +2175,10 @@ mod tests {
     const TEXT_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
 
     fn package_for_collector(extra: &[(&str, &[u8])]) -> PathBuf {
-        write_package(package_bytes_for_collector(extra, CompressionMethod::Deflated))
+        write_package(package_bytes_for_collector(
+            extra,
+            CompressionMethod::Deflated,
+        ))
     }
 
     fn write_package(bytes: Vec<u8>) -> PathBuf {
@@ -2202,7 +2208,9 @@ mod tests {
             ("styles.xml", b"<s/>".as_slice()),
             ("META-INF/manifest.xml", b"<m n=\"WW8Num1\"/>".as_slice()),
         ] {
-            writer.start_file(name, SimpleFileOptions::default()).unwrap();
+            writer
+                .start_file(name, SimpleFileOptions::default())
+                .unwrap();
             writer.write_all(bytes).unwrap();
         }
         for (name, bytes) in extra {
@@ -2224,7 +2232,11 @@ mod tests {
         cursor.into_inner()
     }
 
-    fn collect(path: &Path, declared: &[(&str, &str)], limits: &ResourceLimits) -> Result<ExtraParts> {
+    fn collect(
+        path: &Path,
+        declared: &[(&str, &str)],
+        limits: &ResourceLimits,
+    ) -> Result<ExtraParts> {
         let manifest: Vec<(String, String)> = declared
             .iter()
             .map(|(n, m)| ((*n).to_owned(), (*m).to_owned()))
@@ -2288,7 +2300,10 @@ mod tests {
             &ResourceLimits::default(),
         )
         .unwrap();
-        assert!(declared_names(&parts).is_empty(), "not declared as XML, so it must not be in the declared-XML set");
+        assert!(
+            declared_names(&parts).is_empty(),
+            "not declared as XML, so it must not be in the declared-XML set"
+        );
         assert_eq!(
             parts.undeclared.len(),
             3,
@@ -2317,13 +2332,19 @@ mod tests {
             &ResourceLimits::default(),
         )
         .unwrap();
-        assert!(declared_names(&parts).is_empty(), "`content.xml` / `styles.xml` must not be collected twice");
+        assert!(
+            declared_names(&parts).is_empty(),
+            "`content.xml` / `styles.xml` must not be collected twice"
+        );
         // But the rest of the package's entries (`mimetype`, the
         // manifest) are still attempted, per the always-attempt
         // contract.
         assert_eq!(parts.undeclared.len(), 2);
         assert!(
-            parts.undeclared.iter().all(|b| b != b"<c/>" && b != b"<s/>"),
+            parts
+                .undeclared
+                .iter()
+                .all(|b| b != b"<c/>" && b != b"<s/>"),
             "the excluded entries must be exactly those two, and nothing else"
         );
     }
@@ -2362,13 +2383,25 @@ mod tests {
             "exactly the two entries the classification rule counts as XML, in archive order (the `+xml` suffix counts too)"
         );
         assert!(
-            parts.declared_xml.iter().all(|(_, payload)| payload.is_ok()),
+            parts
+                .declared_xml
+                .iter()
+                .all(|(_, payload)| payload.is_ok()),
             "all three must have their bytes read successfully"
         );
         // `extra.bin` plus `mimetype` plus the manifest (the latter two
         // are not declared as XML in this test).
-        assert_eq!(parts.undeclared.len(), 3, "everything not declared as XML goes into the undeclared arm");
-        assert!(parts.undeclared.iter().any(|b| *b == vec![0x00, 0x01, 0x02]));
+        assert_eq!(
+            parts.undeclared.len(),
+            3,
+            "everything not declared as XML goes into the undeclared arm"
+        );
+        assert!(
+            parts
+                .undeclared
+                .iter()
+                .any(|b| *b == vec![0x00, 0x01, 0x02])
+        );
     }
 
     /// Whether the collection layer is actually invoked on the
@@ -2420,10 +2453,15 @@ mod tests {
             for (name, bytes) in [
                 ("content.xml", content.as_bytes()),
                 ("styles.xml", styles.as_bytes()),
-                ("extra.xml", br#"<?xml version="1.0"?><r n="WW8Num1"/>"#.as_slice()),
+                (
+                    "extra.xml",
+                    br#"<?xml version="1.0"?><r n="WW8Num1"/>"#.as_slice(),
+                ),
                 ("META-INF/manifest.xml", manifest.as_bytes()),
             ] {
-                writer.start_file(name, SimpleFileOptions::default()).unwrap();
+                writer
+                    .start_file(name, SimpleFileOptions::default())
+                    .unwrap();
                 writer.write_all(bytes).unwrap();
             }
             writer.finish().unwrap();
@@ -2528,8 +2566,10 @@ mod tests {
         );
 
         // ---- (2) `by_index` failure: the local file header signature is corrupted
-        let mut bytes =
-            package_bytes_for_collector(&[("ghost.xml", b"<r/>".as_slice())], CompressionMethod::Stored);
+        let mut bytes = package_bytes_for_collector(
+            &[("ghost.xml", b"<r/>".as_slice())],
+            CompressionMethod::Stored,
+        );
         // Find `ghost.xml`'s local header (the name length and name
         // start 26 bytes after the signature).
         let at = bytes
@@ -2543,11 +2583,10 @@ mod tests {
                     if &bytes[name_at..name_at + len] == b"ghost.xml" {
                         break cursor;
                     }
-                    cursor += 1
-                        + bytes[cursor + 1..]
-                            .windows(4)
-                            .position(|w| w == b"PK\x03\x04")
-                            .expect("the next local header must be found");
+                    cursor += 1 + bytes[cursor + 1..]
+                        .windows(4)
+                        .position(|w| w == b"PK\x03\x04")
+                        .expect("the next local header must be found");
                 }
             })
             .expect("the local header must be found");
@@ -2575,8 +2614,10 @@ mod tests {
         // fail-closed in direction, but contradicts the contract for
         // undeclared entries, which is "carries no guarantee, skip on
         // failure".
-        let mut bytes =
-            package_bytes_for_collector(&[("ghost.xml", b"<r/>".as_slice())], CompressionMethod::Stored);
+        let mut bytes = package_bytes_for_collector(
+            &[("ghost.xml", b"<r/>".as_slice())],
+            CompressionMethod::Stored,
+        );
         let at = bytes
             .windows(4)
             .position(|w| w == b"PK\x03\x04")
@@ -2588,11 +2629,10 @@ mod tests {
                     if &bytes[name_at..name_at + len] == b"ghost.xml" {
                         break cursor;
                     }
-                    cursor += 1
-                        + bytes[cursor + 1..]
-                            .windows(4)
-                            .position(|w| w == b"PK\x03\x04")
-                            .expect("the next local header must be found");
+                    cursor += 1 + bytes[cursor + 1..]
+                        .windows(4)
+                        .position(|w| w == b"PK\x03\x04")
+                        .expect("the next local header must be found");
                 }
             })
             .expect("the local header must be found");
@@ -2692,8 +2732,7 @@ mod tests {
     #[test]
     fn collection_loop_must_check_cancellation() {
         let path = package_for_collector(&[("extra.xml", br#"<?xml version="1.0"?><r/>"#)]);
-        let manifest: Vec<(String, String)> =
-            vec![("extra.xml".to_owned(), "text/xml".to_owned())];
+        let manifest: Vec<(String, String)> = vec![("extra.xml".to_owned(), "text/xml".to_owned())];
         let control = ExecutionControl::default();
         control
             .cancellation_handle()
@@ -3063,7 +3102,10 @@ mod tests {
         // Only a transition from present to absent is allowed -- an
         // `after` value that still carries a level bit untouched by
         // the delta is also rejected.
-        assert!(classify_header_normalizations("styles.xml", 0x0006, 0x0004, 0, false, 0, false, 8, 8).is_none());
+        assert!(
+            classify_header_normalizations("styles.xml", 0x0006, 0x0004, 0, false, 0, false, 8, 8)
+                .is_none()
+        );
         // When the precondition is false, other bits are classified
         // exactly as before: a pure UTF-8-flag delta is still
         // classified the same way.
@@ -3100,8 +3142,9 @@ mod tests {
                 let read_u16 = |at: usize| u16::from_le_bytes([out[at], out[at + 1]]);
                 let method = read_u16(index + method_at);
                 let name_len = usize::from(read_u16(index + name_len_at));
-                let name = String::from_utf8_lossy(&out[index + name_at..index + name_at + name_len])
-                    .into_owned();
+                let name =
+                    String::from_utf8_lossy(&out[index + name_at..index + name_at + name_len])
+                        .into_owned();
                 if select(&name, method) {
                     let flags = read_u16(index + flag_at);
                     let updated = flags | 0x0006;
@@ -3131,7 +3174,10 @@ mod tests {
     fn deflate_level_hint_end_to_end_emission_with_stored_member_still_rejected() {
         let (root, case, source_bytes) = setup("PRESERVATION-ODT");
         let (patched, touched) = set_level_bits(&source_bytes, |_, method| method == 8);
-        assert!(touched >= 2, "PRESERVATION-ODT has at least one Deflate member, one at the local header and one at the central directory");
+        assert!(
+            touched >= 2,
+            "PRESERVATION-ODT has at least one Deflate member, one at the local header and one at the central directory"
+        );
         assert_ne!(patched, source_bytes);
         fs::write(root.join(&case.source), &patched).unwrap();
         let workspace = Workspace::open(&root).unwrap();
@@ -3162,9 +3208,13 @@ mod tests {
         // Red case: the same bit set on a stored member (the
         // thumbnail) must not be permitted by the classifier.
         let (root, case, source_bytes) = setup("PRESERVATION-ODT");
-        let (patched, touched) =
-            set_level_bits(&source_bytes, |name, method| method == 0 && name == "Thumbnails/thumbnail.png");
-        assert_eq!(touched, 2, "the thumbnail member, one at local and one at central");
+        let (patched, touched) = set_level_bits(&source_bytes, |name, method| {
+            method == 0 && name == "Thumbnails/thumbnail.png"
+        });
+        assert_eq!(
+            touched, 2,
+            "the thumbnail member, one at local and one at central"
+        );
         fs::write(root.join(&case.source), &patched).unwrap();
         let workspace = Workspace::open(&root).unwrap();
         let error = update_content_xml(
@@ -3205,7 +3255,10 @@ mod tests {
     ) {
         let (root, source_bytes) = setup_operations_family(fixture, source_name);
         let (patched, touched) = set_level_bits(&source_bytes, |_, method| method == 8);
-        assert!(touched >= 2, "{fixture} has at least one Deflate member, one at the local header and one at the central directory");
+        assert!(
+            touched >= 2,
+            "{fixture} has at least one Deflate member, one at the local header and one at the central directory"
+        );
         assert_ne!(patched, source_bytes);
         fs::write(root.join(source_name), &patched).unwrap();
         let output_name = format!("output/result.{}", source_name.rsplit_once('.').unwrap().1);
@@ -3229,8 +3282,14 @@ mod tests {
         assert!(report.update.published, "{fixture}");
         assert!(report.validation.valid, "{fixture}");
         assert_eq!(report.update.operations.len(), 1, "{fixture}");
-        assert!(report.update.operations[0].target_postcondition, "{fixture}");
-        assert!(report.update.operations[0].preservation_postcondition, "{fixture}");
+        assert!(
+            report.update.operations[0].target_postcondition,
+            "{fixture}"
+        );
+        assert!(
+            report.update.operations[0].preservation_postcondition,
+            "{fixture}"
+        );
         assert!(
             report
                 .update
@@ -3241,8 +3300,15 @@ mod tests {
             "{fixture}: {:?}",
             report.update.preservation.classified_differences
         );
-        assert_eq!(report.update.preservation.unclassified_diff_count, 0, "{fixture}");
-        assert_eq!(fs::read(root.join(source_name)).unwrap(), patched, "{fixture}");
+        assert_eq!(
+            report.update.preservation.unclassified_diff_count, 0,
+            "{fixture}"
+        );
+        assert_eq!(
+            fs::read(root.join(source_name)).unwrap(),
+            patched,
+            "{fixture}"
+        );
         assert!(root.join(&output_name).is_file(), "{fixture}");
         assert!(staging_names(&root).is_empty(), "{fixture}");
         drop(workspace);
@@ -3372,7 +3438,12 @@ mod tests {
         fn emitted(r: Option<HeaderNormalizations>) -> bool {
             matches!(r, Some(h) if h.deflate_level_hint)
         }
-        fn rhs_literal(delta: u16, after_flags: u16, before_method: u16, after_method: u16) -> bool {
+        fn rhs_literal(
+            delta: u16,
+            after_flags: u16,
+            before_method: u16,
+            after_method: u16,
+        ) -> bool {
             delta & 0x0006 != 0
                 && delta & !(0x0800 | 0x0008 | 0x0006) == 0
                 && after_flags & 0x0006 == 0
@@ -3430,7 +3501,8 @@ mod tests {
                         if observed != rhs_literal(delta, after, 8, 8) {
                             lit_mismatch += 1;
                         }
-                        if observed != rhs_charitable(name, before, after, bdb, bdp, adb, adp, 8, 8) {
+                        if observed != rhs_charitable(name, before, after, bdb, bdp, adb, adp, 8, 8)
+                        {
                             cha_mismatch += 1;
                         }
                     }
@@ -3504,18 +3576,26 @@ mod tests {
                 }
             }
         }
-        println!("   remaining-argument tuples: {} [target 480]", tuples.len());
+        println!(
+            "   remaining-argument tuples: {} [target 480]",
+            tuples.len()
+        );
         assert_eq!(tuples.len(), 480);
         let (mut fn_m8, mut fn_8m) = (0u64, 0u64);
         for m in 0u32..=0xFFFF {
             let m = m as u16;
             let (mut eq_m8, mut eq_8m) = (true, true);
             for &(name, before, after, (bdb, bdp, adb, adp)) in tuples.iter() {
-                let base = classify_header_normalizations(name, before, after, bdb, bdp, adb, adp, 8, 8);
-                if classify_header_normalizations(name, before, after, bdb, bdp, adb, adp, m, 8) != base {
+                let base =
+                    classify_header_normalizations(name, before, after, bdb, bdp, adb, adp, 8, 8);
+                if classify_header_normalizations(name, before, after, bdb, bdp, adb, adp, m, 8)
+                    != base
+                {
                     eq_m8 = false;
                 }
-                if classify_header_normalizations(name, before, after, bdb, bdp, adb, adp, 8, m) != base {
+                if classify_header_normalizations(name, before, after, bdb, bdp, adb, adp, 8, m)
+                    != base
+                {
                     eq_8m = false;
                 }
             }
@@ -3910,14 +3990,30 @@ mod xml_media_type_classification_tests {
         // what counts as XML, pushing toward the fail-closed side.
         assert!(is_xml_media_type("TEXT/XML"));
         assert!(is_xml_media_type("text/xml; charset=utf-8"));
-        assert!(is_xml_media_type("  text/xml  "), "ASCII whitespace must be trimmed");
+        assert!(
+            is_xml_media_type("  text/xml  "),
+            "ASCII whitespace must be trimmed"
+        );
         // The rule specifies ASCII whitespace; `str::trim()` would
         // also strip Unicode whitespace, which is not the same thing.
-        assert!(!is_xml_media_type("\u{00A0}text/xml"), "U+00A0 is not ASCII whitespace");
-        assert!(!is_xml_media_type("text/xml\u{3000}"), "U+3000 is not ASCII whitespace");
+        assert!(
+            !is_xml_media_type("\u{00A0}text/xml"),
+            "U+00A0 is not ASCII whitespace"
+        );
+        assert!(
+            !is_xml_media_type("text/xml\u{3000}"),
+            "U+3000 is not ASCII whitespace"
+        );
         // Not XML
-        for m in ["image/png", "application/binary", "", "application/octet-stream",
-                  "text/xmlish", "xml", "application/vnd.sun.star.oleobject"] {
+        for m in [
+            "image/png",
+            "application/binary",
+            "",
+            "application/octet-stream",
+            "text/xmlish",
+            "xml",
+            "application/vnd.sun.star.oleobject",
+        ] {
             assert!(!is_xml_media_type(m), "{m} is not an XML media type");
         }
     }
@@ -3928,7 +4024,10 @@ mod xml_media_type_classification_tests {
     /// non-XML.
     #[test]
     fn suffix_match_is_not_substring_containment() {
-        assert!(!is_xml_media_type("application/xml+zip"), "`+xml` in the middle does not count");
+        assert!(
+            !is_xml_media_type("application/xml+zip"),
+            "`+xml` in the middle does not count"
+        );
         assert!(is_xml_media_type("application/atom+xml"));
     }
 }

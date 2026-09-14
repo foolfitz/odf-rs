@@ -466,21 +466,16 @@ fn position_at(xml: &str, lines: &LineIndex, offset: usize) -> Option<SourcePosi
 mod tests {
     use super::*;
 
-    const UNIQUE_ELEMENT: &str = include_str!(
-        "../../../fixtures/relaxng-readiness/unexpected-element-unique.xml"
-    );
-    const UNIQUE_ATTRIBUTE: &str = include_str!(
-        "../../../fixtures/relaxng-readiness/unexpected-attribute-unique.xml"
-    );
-    const UNIQUE_TEXT: &str = include_str!(
-        "../../../fixtures/relaxng-readiness/unexpected-text-unique.xml"
-    );
-    const UNIQUE_INCOMPLETE: &str = include_str!(
-        "../../../fixtures/relaxng-readiness/incomplete-content-unique.xml"
-    );
-    const AMBIGUOUS_ELEMENT: &str = include_str!(
-        "../../../fixtures/relaxng-readiness/unexpected-element-ambiguous.xml"
-    );
+    const UNIQUE_ELEMENT: &str =
+        include_str!("../../../fixtures/relaxng-readiness/unexpected-element-unique.xml");
+    const UNIQUE_ATTRIBUTE: &str =
+        include_str!("../../../fixtures/relaxng-readiness/unexpected-attribute-unique.xml");
+    const UNIQUE_TEXT: &str =
+        include_str!("../../../fixtures/relaxng-readiness/unexpected-text-unique.xml");
+    const UNIQUE_INCOMPLETE: &str =
+        include_str!("../../../fixtures/relaxng-readiness/incomplete-content-unique.xml");
+    const AMBIGUOUS_ELEMENT: &str =
+        include_str!("../../../fixtures/relaxng-readiness/unexpected-element-ambiguous.xml");
 
     #[test]
     fn unexpected_element_message_extracts_the_element_subject() {

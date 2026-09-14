@@ -453,7 +453,9 @@ mod tests {
         let keep = document(
             r#"<loext:block office:process-content="true"><text:p>kept</text:p></loext:block>"#,
         );
-        let output = filter(&keep).xml.expect("something must have been filtered");
+        let output = filter(&keep)
+            .xml
+            .expect("something must have been filtered");
         assert!(!output.contains("loext:block"), "{output}");
         assert_eq!(
             paragraph_text(&output),
@@ -464,7 +466,9 @@ mod tests {
         // false: content is dropped even with a paragraph ancestor
         let drop =
             document(r#"<text:p>a<loext:w office:process-content="false">b</loext:w>c</text:p>"#);
-        let output = filter(&drop).xml.expect("something must have been filtered");
+        let output = filter(&drop)
+            .xml
+            .expect("something must have been filtered");
         assert_eq!(
             paragraph_text(&output),
             "ac",
@@ -493,7 +497,10 @@ mod tests {
             r#"<loext:outer><loext:inner other:x="1" xmlns:other="urn:example:other"/></loext:outer>"#,
         );
         let filtered = filter(&xml);
-        assert_eq!(filtered.counts.elements, 1, "only the outermost one is counted");
+        assert_eq!(
+            filtered.counts.elements, 1,
+            "only the outermost one is counted"
+        );
         assert_eq!(
             filtered.counts.attributes, 0,
             "foreign attributes inside the subtree are not counted"
@@ -521,7 +528,9 @@ mod tests {
         // DTD-compatibility annotations) are not part of the document
         // vocabulary.
         assert!(!is_odf_namespace("http://relaxng.org/ns/structure/1.0"));
-        assert!(!is_odf_namespace("http://relaxng.org/ns/compatibility/annotations/1.0"));
+        assert!(!is_odf_namespace(
+            "http://relaxng.org/ns/compatibility/annotations/1.0"
+        ));
     }
 
     /// The namespace list is **a function of the locked schema assets**,
@@ -560,9 +569,13 @@ mod tests {
                 continue;
             }
             let version_text = asset["odfVersion"].as_str().unwrap();
-            let version = parse_version(version_text)
-                .unwrap_or_else(|| panic!("schema lock lists an unsupported version: {version_text}"));
-            assert!(versions.insert(version), "duplicate document schema version");
+            let version = parse_version(version_text).unwrap_or_else(|| {
+                panic!("schema lock lists an unsupported version: {version_text}")
+            });
+            assert!(
+                versions.insert(version),
+                "duplicate document schema version"
+            );
             let identity = catalog.asset(version, SchemaRole::Document).unwrap();
             assert_eq!(
                 identity.local_path,

@@ -2392,7 +2392,10 @@ mod tests {
             vec!["justify"],
             "ingestion order is styles.xml then content.xml, so content.xml wins"
         );
-        assert_eq!(projection.stats.common_styles, 1, "the same key across parts is still one key");
+        assert_eq!(
+            projection.stats.common_styles, 1,
+            "the same key across parts is still one key"
+        );
     }
 
     /// **Cross-bucket lookup order: `auto_content` before `common`.**
@@ -2618,7 +2621,10 @@ mod tests {
         // `node-ref` rows are always in content.xml (that's the part scope for automatic styles).
         for source in STYLE_REFERENCE_SOURCES {
             if source.class == RefClass::NodeRef {
-                assert_eq!(source.part, CONTENT, "node-ref only ever applies to content.xml");
+                assert_eq!(
+                    source.part, CONTENT,
+                    "node-ref only ever applies to content.xml"
+                );
             }
         }
     }
@@ -2945,14 +2951,21 @@ mod tests {
             all - 6,
             "paragraph should exclude 6 node-ref positions"
         );
-        assert_eq!(text.len(), all - 7, "text should exclude 7 node-ref positions");
+        assert_eq!(
+            text.len(),
+            all - 7,
+            "text should exclude 7 node-ref positions"
+        );
 
         let span = (
             (TEXT_NAMESPACE, "span"),
             (TEXT_NAMESPACE, "style-name"),
             false,
         );
-        assert!(!paragraph.contains(&span), "span cannot reference paragraph");
+        assert!(
+            !paragraph.contains(&span),
+            "span cannot reference paragraph"
+        );
         assert!(text.contains(&span));
 
         let cell = (
@@ -2974,7 +2987,11 @@ mod tests {
                 .iter()
                 .filter(|(_, attribute, _)| *attribute == (TEXT_NAMESPACE, "class-names"))
                 .collect();
-            assert_eq!(class_names.len(), 3, "the content side has 3 class-names rows");
+            assert_eq!(
+                class_names.len(),
+                3,
+                "the content side has 3 class-names rows"
+            );
             assert!(
                 class_names.iter().all(|(_, _, is_list)| *is_list),
                 "class-names must be a list-valued arm"
@@ -3006,11 +3023,12 @@ mod tests {
         let count = triples.len();
         triples.sort_unstable();
         triples.dedup();
-        assert_eq!(triples.len(), count, "STYLE_REFERENCE_SOURCES has duplicate triples");
         assert_eq!(
-            count, 172,
-            "the table should have 172 triples"
+            triples.len(),
+            count,
+            "STYLE_REFERENCE_SOURCES has duplicate triples"
         );
+        assert_eq!(count, 172, "the table should have 172 triples");
     }
 
     /// The classification table is **closed** under swapping `part`.
@@ -3092,9 +3110,9 @@ mod tests {
             if *part != CONTENT {
                 continue; // Judge each carrier once, from the content side.
             }
-            let twin = *by_triple
-                .get(&(STYLES, *element, *attribute))
-                .expect("closure is guaranteed by reference_source_table_is_closed_under_part_swap");
+            let twin = *by_triple.get(&(STYLES, *element, *attribute)).expect(
+                "closure is guaranteed by reference_source_table_is_closed_under_part_swap",
+            );
             let expected = expected_styles_side(*class);
             assert_eq!(
                 twin, expected,
@@ -3136,92 +3154,694 @@ mod tests {
     #[test]
     fn carrier_set_matches_frozen_expectations_with_exactly_two_parts_each() {
         let expected_carriers: [(&str, &str, &str, &str, &str, &str); 86] = [
-            (TEXT_NAMESPACE, "a", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "a", TEXT_NAMESPACE, "visited-style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "bookmark", TEXT_NAMESPACE, "name", "NotAReference", "NotAReference"),
-            (DRAW_NAMESPACE, "connector", DRAW_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (DRAW_NAMESPACE, "connector", DRAW_NAMESPACE, "text-style-name", "KnownUnread", "KnownUnread"),
-            (LOEXT_NAMESPACE, "covered-table-cell", TABLE_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TABLE_NAMESPACE, "covered-table-cell", TABLE_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (DRAW_NAMESPACE, "custom-shape", DRAW_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (DRAW_NAMESPACE, "custom-shape", DRAW_NAMESPACE, "text-style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "date", STYLE_NAMESPACE, "data-style-name", "KnownUnread", "KnownUnread"),
-            (STYLE_NAMESPACE, "default-style", STYLE_NAMESPACE, "family", "NotAReference", "NotAReference"),
-            (DRAW_NAMESPACE, "enhanced-geometry", DRAW_NAMESPACE, "enhanced-path", "NotAReference", "NotAReference"),
-            (DRAW_NAMESPACE, "frame", TEXT_NAMESPACE, "anchor-type", "NotAReference", "NotAReference"),
-            (DRAW_NAMESPACE, "frame", DRAW_NAMESPACE, "style-name", "NodeRef", "KnownUnread"),
-            (DRAW_NAMESPACE, "frame", DRAW_NAMESPACE, "text-style-name", "KnownUnread", "KnownUnread"),
-            (DRAW_NAMESPACE, "g", DRAW_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (STYLE_NAMESPACE, "graphic-properties", TEXT_NAMESPACE, "anchor-type", "NotAReference", "NotAReference"),
-            (STYLE_NAMESPACE, "graphic-properties", STYLE_NAMESPACE, "horizontal-rel", "NotAReference", "NotAReference"),
-            (STYLE_NAMESPACE, "graphic-properties", STYLE_NAMESPACE, "vertical-rel", "NotAReference", "NotAReference"),
-            (TEXT_NAMESPACE, "h", TEXT_NAMESPACE, "class-names", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "h", LOEXT_NAMESPACE, "marker-style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "h", TEXT_NAMESPACE, "style-name", "NodeRef", "KnownUnread"),
-            (TEXT_NAMESPACE, "illustration-index", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "illustration-index-source", TEXT_NAMESPACE, "caption-sequence-name", "NotAReference", "NotAReference"),
-            (TEXT_NAMESPACE, "index-entry-link-start", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "index-source-style", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "index-title", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "index-title-template", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (DRAW_NAMESPACE, "line", DRAW_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (DRAW_NAMESPACE, "line", DRAW_NAMESPACE, "text-style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "linenumbering-configuration", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "list", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "list-item", TEXT_NAMESPACE, "style-override", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "list-level-style-bullet", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "list-level-style-number", STYLE_NAMESPACE, "num-format", "NotAReference", "NotAReference"),
-            (TEXT_NAMESPACE, "list-level-style-number", STYLE_NAMESPACE, "num-list-format-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "list-level-style-number", STYLE_NAMESPACE, "num-prefix", "NotAReference", "NotAReference"),
-            (TEXT_NAMESPACE, "list-level-style-number", STYLE_NAMESPACE, "num-suffix", "NotAReference", "NotAReference"),
-            (TEXT_NAMESPACE, "list-level-style-number", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "list-style", STYLE_NAMESPACE, "display-name", "NotAReference", "NotAReference"),
-            (STYLE_NAMESPACE, "map", STYLE_NAMESPACE, "apply-style-name", "KnownUnread", "KnownUnread"),
-            (STYLE_NAMESPACE, "master-page", STYLE_NAMESPACE, "next-style-name", "KnownUnread", "KnownUnread"),
-            (STYLE_NAMESPACE, "master-page", STYLE_NAMESPACE, "page-layout-name", "KnownUnread", "KnownUnread"),
-            (STYLE_NAMESPACE, "master-page", DRAW_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "notes-configuration", TEXT_NAMESPACE, "citation-body-style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "notes-configuration", TEXT_NAMESPACE, "citation-style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "notes-configuration", TEXT_NAMESPACE, "master-page-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "outline-level-style", STYLE_NAMESPACE, "num-list-format-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "outline-level-style", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "p", TEXT_NAMESPACE, "class-names", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "p", LOEXT_NAMESPACE, "marker-style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "p", TEXT_NAMESPACE, "style-name", "NodeRef", "KnownUnread"),
-            (DRAW_NAMESPACE, "polyline", DRAW_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (DRAW_NAMESPACE, "polyline", DRAW_NAMESPACE, "text-style-name", "KnownUnread", "KnownUnread"),
-            (DRAW_NAMESPACE, "rect", DRAW_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (DRAW_NAMESPACE, "rect", DRAW_NAMESPACE, "text-style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "section", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "sequence", TEXT_NAMESPACE, "name", "NotAReference", "NotAReference"),
-            (TEXT_NAMESPACE, "sequence-decl", TEXT_NAMESPACE, "name", "NotAReference", "NotAReference"),
-            (TEXT_NAMESPACE, "span", TEXT_NAMESPACE, "class-names", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "span", TEXT_NAMESPACE, "style-name", "NodeRef", "KnownUnread"),
-            (STYLE_NAMESPACE, "style", STYLE_NAMESPACE, "display-name", "NotAReference", "NotAReference"),
-            (STYLE_NAMESPACE, "style", STYLE_NAMESPACE, "family", "NotAReference", "NotAReference"),
-            (STYLE_NAMESPACE, "style", LOEXT_NAMESPACE, "linked-style-name", "KnownUnread", "KnownUnread"),
-            (STYLE_NAMESPACE, "style", STYLE_NAMESPACE, "list-style-name", "KnownUnread", "KnownUnread"),
-            (STYLE_NAMESPACE, "style", STYLE_NAMESPACE, "master-page-name", "KnownUnread", "KnownUnread"),
-            (STYLE_NAMESPACE, "style", STYLE_NAMESPACE, "next-style-name", "KnownUnread", "KnownUnread"),
-            (STYLE_NAMESPACE, "style", STYLE_NAMESPACE, "parent-style-name", "Chain", "Chain"),
-            (LOEXT_NAMESPACE, "table", TABLE_NAMESPACE, "name", "NotAReference", "NotAReference"),
-            (TABLE_NAMESPACE, "table", TABLE_NAMESPACE, "name", "NotAReference", "NotAReference"),
-            (LOEXT_NAMESPACE, "table", TABLE_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TABLE_NAMESPACE, "table", TABLE_NAMESPACE, "style-name", "NodeRef", "KnownUnread"),
-            (LOEXT_NAMESPACE, "table-cell", TABLE_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TABLE_NAMESPACE, "table-cell", TABLE_NAMESPACE, "style-name", "NodeRef", "KnownUnread"),
-            (LOEXT_NAMESPACE, "table-column", TABLE_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TABLE_NAMESPACE, "table-column", TABLE_NAMESPACE, "style-name", "NodeRef", "KnownUnread"),
-            (TEXT_NAMESPACE, "table-formula", STYLE_NAMESPACE, "data-style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "table-of-content", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TEXT_NAMESPACE, "table-of-content-entry-template", TEXT_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (LOEXT_NAMESPACE, "table-row", TABLE_NAMESPACE, "style-name", "KnownUnread", "KnownUnread"),
-            (TABLE_NAMESPACE, "table-row", TABLE_NAMESPACE, "style-name", "NodeRef", "KnownUnread"),
-            (STYLE_NAMESPACE, "text-properties", FO_NAMESPACE, "font-style", "NotAReference", "NotAReference"),
-            (STYLE_NAMESPACE, "text-properties", STYLE_NAMESPACE, "font-style-asian", "NotAReference", "NotAReference"),
-            (STYLE_NAMESPACE, "text-properties", FO_NAMESPACE, "font-variant", "NotAReference", "NotAReference"),
-            (STYLE_NAMESPACE, "text-properties", FO_NAMESPACE, "font-weight", "NotAReference", "NotAReference"),
-            (STYLE_NAMESPACE, "text-properties", STYLE_NAMESPACE, "font-weight-asian", "NotAReference", "NotAReference"),
+            (
+                TEXT_NAMESPACE,
+                "a",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "a",
+                TEXT_NAMESPACE,
+                "visited-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "bookmark",
+                TEXT_NAMESPACE,
+                "name",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "connector",
+                DRAW_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "connector",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                LOEXT_NAMESPACE,
+                "covered-table-cell",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "covered-table-cell",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "custom-shape",
+                DRAW_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "custom-shape",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "date",
+                STYLE_NAMESPACE,
+                "data-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "default-style",
+                STYLE_NAMESPACE,
+                "family",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "enhanced-geometry",
+                DRAW_NAMESPACE,
+                "enhanced-path",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "frame",
+                TEXT_NAMESPACE,
+                "anchor-type",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "frame",
+                DRAW_NAMESPACE,
+                "style-name",
+                "NodeRef",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "frame",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "g",
+                DRAW_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "graphic-properties",
+                TEXT_NAMESPACE,
+                "anchor-type",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "graphic-properties",
+                STYLE_NAMESPACE,
+                "horizontal-rel",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "graphic-properties",
+                STYLE_NAMESPACE,
+                "vertical-rel",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "h",
+                TEXT_NAMESPACE,
+                "class-names",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "h",
+                LOEXT_NAMESPACE,
+                "marker-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "h",
+                TEXT_NAMESPACE,
+                "style-name",
+                "NodeRef",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "illustration-index",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "illustration-index-source",
+                TEXT_NAMESPACE,
+                "caption-sequence-name",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "index-entry-link-start",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "index-source-style",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "index-title",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "index-title-template",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "line",
+                DRAW_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "line",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "linenumbering-configuration",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "list",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "list-item",
+                TEXT_NAMESPACE,
+                "style-override",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "list-level-style-bullet",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "list-level-style-number",
+                STYLE_NAMESPACE,
+                "num-format",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "list-level-style-number",
+                STYLE_NAMESPACE,
+                "num-list-format-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "list-level-style-number",
+                STYLE_NAMESPACE,
+                "num-prefix",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "list-level-style-number",
+                STYLE_NAMESPACE,
+                "num-suffix",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "list-level-style-number",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "list-style",
+                STYLE_NAMESPACE,
+                "display-name",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "map",
+                STYLE_NAMESPACE,
+                "apply-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "master-page",
+                STYLE_NAMESPACE,
+                "next-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "master-page",
+                STYLE_NAMESPACE,
+                "page-layout-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "master-page",
+                DRAW_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "notes-configuration",
+                TEXT_NAMESPACE,
+                "citation-body-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "notes-configuration",
+                TEXT_NAMESPACE,
+                "citation-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "notes-configuration",
+                TEXT_NAMESPACE,
+                "master-page-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "outline-level-style",
+                STYLE_NAMESPACE,
+                "num-list-format-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "outline-level-style",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "p",
+                TEXT_NAMESPACE,
+                "class-names",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "p",
+                LOEXT_NAMESPACE,
+                "marker-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "p",
+                TEXT_NAMESPACE,
+                "style-name",
+                "NodeRef",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "polyline",
+                DRAW_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "polyline",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "rect",
+                DRAW_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "rect",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "section",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "sequence",
+                TEXT_NAMESPACE,
+                "name",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "sequence-decl",
+                TEXT_NAMESPACE,
+                "name",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "span",
+                TEXT_NAMESPACE,
+                "class-names",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "span",
+                TEXT_NAMESPACE,
+                "style-name",
+                "NodeRef",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "style",
+                STYLE_NAMESPACE,
+                "display-name",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "style",
+                STYLE_NAMESPACE,
+                "family",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "style",
+                LOEXT_NAMESPACE,
+                "linked-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "style",
+                STYLE_NAMESPACE,
+                "list-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "style",
+                STYLE_NAMESPACE,
+                "master-page-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "style",
+                STYLE_NAMESPACE,
+                "next-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "style",
+                STYLE_NAMESPACE,
+                "parent-style-name",
+                "Chain",
+                "Chain",
+            ),
+            (
+                LOEXT_NAMESPACE,
+                "table",
+                TABLE_NAMESPACE,
+                "name",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "table",
+                TABLE_NAMESPACE,
+                "name",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                LOEXT_NAMESPACE,
+                "table",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "table",
+                TABLE_NAMESPACE,
+                "style-name",
+                "NodeRef",
+                "KnownUnread",
+            ),
+            (
+                LOEXT_NAMESPACE,
+                "table-cell",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "table-cell",
+                TABLE_NAMESPACE,
+                "style-name",
+                "NodeRef",
+                "KnownUnread",
+            ),
+            (
+                LOEXT_NAMESPACE,
+                "table-column",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "table-column",
+                TABLE_NAMESPACE,
+                "style-name",
+                "NodeRef",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "table-formula",
+                STYLE_NAMESPACE,
+                "data-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "table-of-content",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TEXT_NAMESPACE,
+                "table-of-content-entry-template",
+                TEXT_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                LOEXT_NAMESPACE,
+                "table-row",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "table-row",
+                TABLE_NAMESPACE,
+                "style-name",
+                "NodeRef",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "text-properties",
+                FO_NAMESPACE,
+                "font-style",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "text-properties",
+                STYLE_NAMESPACE,
+                "font-style-asian",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "text-properties",
+                FO_NAMESPACE,
+                "font-variant",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "text-properties",
+                FO_NAMESPACE,
+                "font-weight",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "text-properties",
+                STYLE_NAMESPACE,
+                "font-weight-asian",
+                "NotAReference",
+                "NotAReference",
+            ),
         ];
         let actual: BTreeSet<((&str, &str), (&str, &str))> = STYLE_REFERENCE_SOURCES
             .iter()
@@ -3231,7 +3851,11 @@ mod tests {
             .iter()
             .map(|(ens, el, ans, at, _, _)| ((*ens, *el), (*ans, *at)))
             .collect();
-        assert_eq!(frozen.len(), expected_carriers.len(), "the frozen list itself has duplicates");
+        assert_eq!(
+            frozen.len(),
+            expected_carriers.len(),
+            "the frozen list itself has duplicates"
+        );
         let added: Vec<_> = actual.difference(&frozen).collect();
         let removed: Vec<_> = frozen.difference(&actual).collect();
         assert!(
@@ -3349,7 +3973,8 @@ mod tests {
             ("table-row", "table-row", "table-row"),
             ("table-column", "table-column", "table-column"),
         ] {
-            let spec = node_spec(TABLE_NAMESPACE, local).expect("table-row/table-column must be found");
+            let spec =
+                node_spec(TABLE_NAMESPACE, local).expect("table-row/table-column must be found");
             assert_eq!(spec.kind, kind);
             assert_eq!(spec.primary.family, family);
             assert_eq!(spec.primary.attr, (TABLE_NAMESPACE, "style-name"));
@@ -3450,7 +4075,10 @@ mod tests {
     /// and must not be silently ignored.
     #[test]
     fn default_cell_style_reference_fails_the_projection_closed() {
-        for name in ["PROJECTION-COLUMN-DEFAULT.odt", "PROJECTION-ROW-DEFAULT.odt"] {
+        for name in [
+            "PROJECTION-COLUMN-DEFAULT.odt",
+            "PROJECTION-ROW-DEFAULT.odt",
+        ] {
             let error = try_project(name).unwrap_err();
             assert_eq!(
                 error.diagnostic().code,

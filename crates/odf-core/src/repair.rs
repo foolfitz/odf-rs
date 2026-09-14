@@ -176,9 +176,7 @@ impl RepairOperation {
             Self::ExperimentalDropUnusedParagraphStyles { .. } => {
                 "experimental_drop_unused_paragraph_styles"
             }
-            Self::RenameConvertedNamedStyles => {
-                "rename_converted_named_styles"
-            }
+            Self::RenameConvertedNamedStyles => "rename_converted_named_styles",
         }
     }
 
@@ -353,8 +351,7 @@ impl RepairOperation {
     pub const fn needs_reference_corpus(&self) -> bool {
         matches!(
             self,
-            Self::DeleteUnusedConvertedNamedStyles
-                | Self::RenameConvertedNamedStyles
+            Self::DeleteUnusedConvertedNamedStyles | Self::RenameConvertedNamedStyles
         )
     }
 }
@@ -602,9 +599,7 @@ fn check_text_body(xot: &Xot, document: Node) -> Result<()> {
 /// not visible in the sidebar and so is out of scope for this operation;
 /// covering them is a separate, later piece of work.
 fn matches_converted_fingerprint(name: &str) -> bool {
-    name.starts_with("WW_")
-        || name.starts_with("WW8Num")
-        || name == "List_20_Paragraph"
+    name.starts_with("WW_") || name.starts_with("WW8Num") || name == "List_20_Paragraph"
 }
 
 /// Named styles that sit directly under `office:styles` and match the
@@ -652,7 +647,11 @@ fn converted_named_style_candidates(xot: &Xot, styles_document: Node) -> Vec<(No
 /// references, which risks under-counting and deleting a style that is
 /// still in use. The conservative scan can only delete too little, never
 /// too much. On this corpus the two rules differ by 978 style names.
-fn conservative_tokens(xot: &Xot, document: Node, exclude_declarations: &[Node]) -> BTreeSet<String> {
+fn conservative_tokens(
+    xot: &Xot,
+    document: Node,
+    exclude_declarations: &[Node],
+) -> BTreeSet<String> {
     let mut referenced: BTreeSet<String> = BTreeSet::new();
     for node in xot.descendants(document) {
         let excluded_node = exclude_declarations.contains(&node);
@@ -752,14 +751,19 @@ fn undeclared_part_failure(error: PackageError, control: &ExecutionControl) -> R
 
 /// Handles the case where a part declared as XML could not even be read as
 /// bytes. The two variants are deliberately classified differently.
-fn declared_xml_payload_failure(name: &str, reason: crate::package_update::UnreadableReason) -> PackageError {
+fn declared_xml_payload_failure(
+    name: &str,
+    reason: crate::package_update::UnreadableReason,
+) -> PackageError {
     match reason {
         // A resource condition — same code, same shape as when content.xml goes through read_part().
-        crate::package_update::UnreadableReason::ResourceLimit { actual, allowed } => PackageError::new(
-            Diagnostic::error("LIMIT_ENTRY_SIZE_EXCEEDED")
-                .part(name)
-                .boundary("entryUncompressedBytes", actual, allowed),
-        ),
+        crate::package_update::UnreadableReason::ResourceLimit { actual, allowed } => {
+            PackageError::new(
+                Diagnostic::error("LIMIT_ENTRY_SIZE_EXCEEDED")
+                    .part(name)
+                    .boundary("entryUncompressedBytes", actual, allowed),
+            )
+        }
         // A document-content condition — a corrupted compression stream genuinely makes this part unreadable.
         crate::package_update::UnreadableReason::ReadFailed => repair_error_with_detail(
             "REPAIR_XML_PART_UNREADABLE",
@@ -1139,13 +1143,8 @@ pub fn execute_repair_operation(
         }
         RepairOperation::DeleteUnusedConvertedNamedStyles => {
             let (mut xot, document) = parse(styles_xml, control)?;
-            let doomed = unreferenced_converted_named_styles(
-                &xot,
-                document,
-                content_xml,
-                extra,
-                control,
-            )?;
+            let doomed =
+                unreferenced_converted_named_styles(&xot, document, content_xml, extra, control)?;
             for (node, _) in doomed {
                 xot.remove(node)
                     .map_err(|_| repair_error("XML_MUTATION_FAILED"))?;
@@ -1204,7 +1203,14 @@ pub fn execute_repair_operation(
                         }
                         attribute(&xot, node, attribute_namespace, attribute_local)
                             .and_then(|name| rename.get(name))
-                            .map(|canonical| (node, canonical.clone(), attribute_namespace, attribute_local))
+                            .map(|canonical| {
+                                (
+                                    node,
+                                    canonical.clone(),
+                                    attribute_namespace,
+                                    attribute_local,
+                                )
+                            })
                     })
                 })
                 .collect();
@@ -1376,20 +1382,25 @@ pub fn execute_repair_operation(
 /// postconditions are a gate, so a timeout must fail closed — there is no
 /// "undetermined" outcome here, deliberately unlike the three-way
 /// verification verdict used elsewhere.
-pub fn verify_repair_postconditions(operation: &RepairOperation, original_content: &[u8], original_styles: &[u8], extra: &crate::package_update::ExtraParts, execution: &RepairExecution, control: &ExecutionControl) -> Result<()> {
+pub fn verify_repair_postconditions(
+    operation: &RepairOperation,
+    original_content: &[u8],
+    original_styles: &[u8],
+    extra: &crate::package_update::ExtraParts,
+    execution: &RepairExecution,
+    control: &ExecutionControl,
+) -> Result<()> {
     match operation {
         // The test-only operation exists to exercise the gate machinery; it
         // declares no postconditions of its own.
         RepairOperation::ExperimentalDropUnusedParagraphStyles { .. } => Ok(()),
-        RepairOperation::RenameConvertedNamedStyles => {
-            verify_rename_postconditions(
-                original_content,
-                original_styles,
-                extra,
-                execution,
-                control,
-            )
-        }
+        RepairOperation::RenameConvertedNamedStyles => verify_rename_postconditions(
+            original_content,
+            original_styles,
+            extra,
+            execution,
+            control,
+        ),
         RepairOperation::ConvergeDuplicateAutomaticStyles { style_family } => {
             let rewritten = execution
                 .rewritten
@@ -1520,11 +1531,19 @@ fn verify_converted_named_style_postconditions(
     .collect();
     let removed: BTreeSet<String> = before_names.difference(&after_names).cloned().collect();
     if removed != expected_doomed {
-        let over: Vec<&str> = removed.difference(&expected_doomed).map(String::as_str).collect();
-        let under: Vec<&str> = expected_doomed.difference(&removed).map(String::as_str).collect();
+        let over: Vec<&str> = removed
+            .difference(&expected_doomed)
+            .map(String::as_str)
+            .collect();
+        let under: Vec<&str> = expected_doomed
+            .difference(&removed)
+            .map(String::as_str)
+            .collect();
         return Err(repair_error_with_detail(
             "REPAIR_POSTCONDITION_FAILED",
-            format!("removal set differs from the recomputed doomed set: extra={over:?} missing={under:?}"),
+            format!(
+                "removal set differs from the recomputed doomed set: extra={over:?} missing={under:?}"
+            ),
         ));
     }
 
@@ -2230,9 +2249,10 @@ fn check_converge_preconditions(
                 if is_style && local == "name" && namespace == STYLE_NAMESPACE {
                     continue; // the style's own declaration
                 }
-                let is_visible_carrier = family.carriers().chunks_exact(2).any(|carrier| {
-                    element == Some(carrier[0]) && (namespace, local) == carrier[1]
-                });
+                let is_visible_carrier = family
+                    .carriers()
+                    .chunks_exact(2)
+                    .any(|carrier| element == Some(carrier[0]) && (namespace, local) == carrier[1]);
                 if is_visible_carrier {
                     continue; // a reference the projection can read
                 }
@@ -2678,7 +2698,14 @@ fn reconstruct_converge(
                 }
                 attribute(xot, node, attribute_namespace, attribute_local)
                     .and_then(|name| rename.get(name))
-                    .map(|canonical| (node, canonical.clone(), attribute_namespace, attribute_local))
+                    .map(|canonical| {
+                        (
+                            node,
+                            canonical.clone(),
+                            attribute_namespace,
+                            attribute_local,
+                        )
+                    })
             })
         })
         .collect();
@@ -3055,7 +3082,6 @@ fn verify_delete_postconditions_with_selection(
 
     Ok(())
 }
-
 
 // ============================================================================
 // `G7` prototype (a test-build-only slot).
@@ -3549,18 +3575,17 @@ fn rename_occupied_initial(
     let mut referenced: BTreeSet<String> = BTreeSet::new();
     let empty: [Node; 0] = [];
 
-    let harvest = |xot: &Xot,
-                       document: Node,
-                       declared: &mut BTreeSet<String>,
-                       ui: &mut BTreeSet<String>| {
-        for node in xot.descendants(document) {
-            if let Some(name) = attribute(xot, node, STYLE_NAMESPACE, "name") {
-                declared.insert(name.to_owned());
-                let shown = attribute(xot, node, STYLE_NAMESPACE, "display-name").unwrap_or(name);
-                ui.insert(shown.to_owned());
+    let harvest =
+        |xot: &Xot, document: Node, declared: &mut BTreeSet<String>, ui: &mut BTreeSet<String>| {
+            for node in xot.descendants(document) {
+                if let Some(name) = attribute(xot, node, STYLE_NAMESPACE, "name") {
+                    declared.insert(name.to_owned());
+                    let shown =
+                        attribute(xot, node, STYLE_NAMESPACE, "display-name").unwrap_or(name);
+                    ui.insert(shown.to_owned());
+                }
             }
-        }
-    };
+        };
     harvest(styles_xot, styles_document, &mut declared, &mut ui);
     referenced.extend(conservative_tokens(styles_xot, styles_document, &empty));
     let (content_xot, content_document) = parse(content_xml, control)?;
@@ -3658,7 +3683,14 @@ mod tests {
     fn metric_counts_unused_paragraph_automatic_styles() {
         let content = content_with_unused(3);
         assert_eq!(
-            measure_repair_metric(&drop_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
+            measure_repair_metric(
+                &drop_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap(),
             3
         );
     }
@@ -3667,8 +3699,14 @@ mod tests {
     fn metric_decreases_after_execution_and_used_styles_are_kept() {
         let content = content_with_unused(3);
         let (_, styles) = fixture_parts("STYLES-ODT-STYLE-CHAIN.odt");
-        let execution =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &drop_op(), &control()).unwrap();
+        let execution = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &drop_op(),
+            &control(),
+        )
+        .unwrap();
 
         assert_eq!(execution.metric.before, 3);
         assert_eq!(execution.metric.after, 0);
@@ -3686,15 +3724,24 @@ mod tests {
             rewritten.contains(r#"style:name="P1""#),
             "a style still in use must be kept"
         );
-        assert!(!rewritten.contains(r#"style:name="U0""#), "an unused style must be removed");
+        assert!(
+            !rewritten.contains(r#"style:name="U0""#),
+            "an unused style must be removed"
+        );
     }
 
     #[test]
     fn metric_does_not_improve_when_nothing_removable() {
         let content = content_with_unused(0);
         let (_, styles) = fixture_parts("STYLES-ODT-STYLE-CHAIN.odt");
-        let execution =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &drop_op(), &control()).unwrap();
+        let execution = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &drop_op(),
+            &control(),
+        )
+        .unwrap();
         assert_eq!(execution.metric.before, 0);
         assert_eq!(execution.metric.after, 0);
         assert!(
@@ -3713,8 +3760,14 @@ mod tests {
         let operation = RepairOperation::ExperimentalDropUnusedParagraphStyles {
             sabotage_part: Some("styles.xml".to_owned()),
         };
-        let execution =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &operation, &control()).unwrap();
+        let execution = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &operation,
+            &control(),
+        )
+        .unwrap();
         let rewritten: Vec<&str> = execution
             .rewritten
             .iter()
@@ -3868,10 +3921,23 @@ mod tests {
         let op = RepairOperation::ConvergeDuplicateAutomaticStyles {
             style_family: StyleFamily::Paragraph,
         };
-        let execution = execute_repair_operation(content, &styles, &crate::package_update::ExtraParts::default(), &op, &control())
-            .map_err(|error| error.diagnostic().code.clone())?;
-        verify_repair_postconditions(&op, content, &styles, &crate::package_update::ExtraParts::default(), &execution, &control())
-            .map_err(|error| error.diagnostic().code.clone())?;
+        let execution = execute_repair_operation(
+            content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &op,
+            &control(),
+        )
+        .map_err(|error| error.diagnostic().code.clone())?;
+        verify_repair_postconditions(
+            &op,
+            content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
+        .map_err(|error| error.diagnostic().code.clone())?;
         Ok((execution.metric.before, execution.metric.after))
     }
 
@@ -3886,7 +3952,9 @@ mod tests {
     #[test]
     fn clause10_rejects_when_ambiguous_name_is_canonical() {
         let content = converge_duplicate_content(
-            &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("B", "0cm")),
+            &(paragraph_style_with_margin("A", "0cm")
+                + &paragraph_style_with_margin("A", "0cm")
+                + &paragraph_style_with_margin("B", "0cm")),
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
         );
         assert_eq!(
@@ -3900,7 +3968,9 @@ mod tests {
     #[test]
     fn clause10_rejects_when_ambiguous_name_is_non_canonical() {
         let content = converge_duplicate_content(
-            &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("B", "0cm") + &paragraph_style_with_margin("B", "0cm")),
+            &(paragraph_style_with_margin("A", "0cm")
+                + &paragraph_style_with_margin("B", "0cm")
+                + &paragraph_style_with_margin("B", "0cm")),
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
         );
         assert_eq!(
@@ -3969,7 +4039,9 @@ mod tests {
     #[test]
     fn clause10_not_enforced_on_post_rewrite_side() {
         let content = converge_duplicate_content(
-            &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("B", "0cm")),
+            &(paragraph_style_with_margin("A", "0cm")
+                + &paragraph_style_with_margin("A", "0cm")
+                + &paragraph_style_with_margin("B", "0cm")),
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
         );
         let (xot, document) = parse(&content, &control()).expect("parse");
@@ -4048,10 +4120,23 @@ mod tests {
     fn delete_full_outcome(content: &[u8]) -> std::result::Result<(u64, u64, String), String> {
         let styles = minimal_styles();
         let op = delete_op();
-        let execution = execute_repair_operation(content, &styles, &crate::package_update::ExtraParts::default(), &op, &control())
-            .map_err(|error| error.diagnostic().code.clone())?;
-        verify_repair_postconditions(&op, content, &styles, &crate::package_update::ExtraParts::default(), &execution, &control())
-            .map_err(|error| error.diagnostic().code.clone())?;
+        let execution = execute_repair_operation(
+            content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &op,
+            &control(),
+        )
+        .map_err(|error| error.diagnostic().code.clone())?;
+        verify_repair_postconditions(
+            &op,
+            content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
+        .map_err(|error| error.diagnostic().code.clone())?;
         Ok((
             execution.metric.before,
             execution.metric.after,
@@ -4076,7 +4161,10 @@ mod tests {
             r#"<style:style style:name="OUTER" style:family="paragraph"><style:style style:name="INNER" style:family="paragraph"/></style:style>{}"#,
             paragraph_style_with_margin("B", "9cm")
         );
-        let content = multi_container_content(&[&paragraph_style_with_margin("A", "0cm"), &second], SINGLE_PARAGRAPH_A_BODY);
+        let content = multi_container_content(
+            &[&paragraph_style_with_margin("A", "0cm"), &second],
+            SINGLE_PARAGRAPH_A_BODY,
+        );
         let (xot, document) = parse(&content, &control()).expect("parse");
         let names: Vec<String> = automatic_style_ledger(&xot, document)
             .into_iter()
@@ -4102,7 +4190,8 @@ mod tests {
     fn nested_carrier_in_second_container_rewrite_rejected_case_n1() {
         let content = multi_container_content(
             &[
-                &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("B", "0cm")),
+                &(paragraph_style_with_margin("A", "0cm")
+                    + &paragraph_style_with_margin("B", "0cm")),
                 &(nested_carrier_style("A", "9cm", "B") + &paragraph_style_with_margin("B", "9cm")),
             ],
             TWO_PARAGRAPH_AB_BODY,
@@ -4123,7 +4212,8 @@ mod tests {
     fn nested_carrier_single_definition_in_second_container_rewrite_rejected_case_n4() {
         let content = multi_container_content(
             &[
-                &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("B", "0cm")),
+                &(paragraph_style_with_margin("A", "0cm")
+                    + &paragraph_style_with_margin("B", "0cm")),
                 &nested_carrier_style("C", "9cm", "B"),
             ],
             TWO_PARAGRAPH_AB_BODY,
@@ -4147,7 +4237,8 @@ mod tests {
         let n2 = multi_container_content(
             &[
                 &(nested_carrier_style("A", "0cm", "B") + &nested_carrier_style("B", "0cm", "B")),
-                &(paragraph_style_with_margin("A", "9cm") + &paragraph_style_with_margin("B", "9cm")),
+                &(paragraph_style_with_margin("A", "9cm")
+                    + &paragraph_style_with_margin("B", "9cm")),
             ],
             TWO_PARAGRAPH_AB_BODY,
         );
@@ -4182,7 +4273,8 @@ mod tests {
         let content = multi_container_content(
             &[
                 &(nested_carrier_style("A", "0cm", "Z") + &nested_carrier_style("B", "0cm", "Z")),
-                &(paragraph_style_with_margin("A", "9cm") + &paragraph_style_with_margin("B", "9cm")),
+                &(paragraph_style_with_margin("A", "9cm")
+                    + &paragraph_style_with_margin("B", "9cm")),
             ],
             TWO_PARAGRAPH_AB_BODY,
         );
@@ -4204,21 +4296,27 @@ mod tests {
     fn cross_container_same_key_unreferenced_definition_accepted() {
         let identical = multi_container_content(
             &[
-                &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("U", "3cm")),
+                &(paragraph_style_with_margin("A", "0cm")
+                    + &paragraph_style_with_margin("U", "3cm")),
                 &paragraph_style_with_margin("U", "3cm"),
             ],
             SINGLE_PARAGRAPH_A_BODY,
         );
         let divergent = multi_container_content(
             &[
-                &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("U", "3cm")),
+                &(paragraph_style_with_margin("A", "0cm")
+                    + &paragraph_style_with_margin("U", "3cm")),
                 &paragraph_style_with_margin("U", "7cm"),
             ],
             SINGLE_PARAGRAPH_A_BODY,
         );
-        for (label, content) in [("identical content", identical), ("divergent content", divergent)] {
-            let (before, after, _) = delete_full_outcome(&content)
-                .unwrap_or_else(|code| panic!("{label}: must be accepted after the fix, got {code}"));
+        for (label, content) in [
+            ("identical content", identical),
+            ("divergent content", divergent),
+        ] {
+            let (before, after, _) = delete_full_outcome(&content).unwrap_or_else(|code| {
+                panic!("{label}: must be accepted after the fix, got {code}")
+            });
             assert!(before > after, "{label}: the metric must improve");
             assert_eq!((before, after), (1, 0), "{label}");
         }
@@ -4237,11 +4335,18 @@ mod tests {
     #[test]
     fn limitation_unreferenced_definition_only_in_second_container_not_deleted() {
         let content = multi_container_content(
-            &[&paragraph_style_with_margin("A", "0cm"), &paragraph_style_with_margin("U", "3cm")],
+            &[
+                &paragraph_style_with_margin("A", "0cm"),
+                &paragraph_style_with_margin("U", "3cm"),
+            ],
             SINGLE_PARAGRAPH_A_BODY,
         );
-        let (before, after, output) = delete_full_outcome(&content).expect("execution must not fail");
-        assert_eq!(before, after, "the first-container-only field of view cannot see it, so the metric does not improve");
+        let (before, after, output) =
+            delete_full_outcome(&content).expect("execution must not fail");
+        assert_eq!(
+            before, after,
+            "the first-container-only field of view cannot see it, so the metric does not improve"
+        );
         assert!(
             output.contains(r#"style:name="U""#),
             "the unreferenced definition in the second container remains in the output"
@@ -4258,14 +4363,19 @@ mod tests {
     fn limitation_only_deletes_unreferenced_definitions_in_first_container() {
         let content = multi_container_content(
             &[
-                &(paragraph_style_with_margin("A", "0cm") + &paragraph_style_with_margin("U", "3cm")),
+                &(paragraph_style_with_margin("A", "0cm")
+                    + &paragraph_style_with_margin("U", "3cm")),
                 &paragraph_style_with_margin("V", "7cm"),
             ],
             SINGLE_PARAGRAPH_A_BODY,
         );
-        let (before, after, output) = delete_full_outcome(&content).expect("execution must not fail");
+        let (before, after, output) =
+            delete_full_outcome(&content).expect("execution must not fail");
         assert_eq!((before, after), (1, 0));
-        assert!(!output.contains(r#"style:name="U""#), "U, in the first container, must be deleted");
+        assert!(
+            !output.contains(r#"style:name="U""#),
+            "U, in the first container, must be deleted"
+        );
         assert!(
             output.contains(r#"style:name="V""#),
             "V, in the second container, is outside the executor's field of view and remains in the output"
@@ -4273,8 +4383,14 @@ mod tests {
     }
 
     fn measure_parent_chain_precondition(content: &[u8]) -> std::result::Result<u64, String> {
-        measure_repair_metric(&delete_op(), content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
-            .map_err(|error| error.diagnostic().code.clone())
+        measure_repair_metric(
+            &delete_op(),
+            content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &control(),
+        )
+        .map_err(|error| error.diagnostic().code.clone())
     }
 
     /// `T1`: a false match across families sharing the same name is **no
@@ -4283,13 +4399,19 @@ mod tests {
     fn cross_family_same_name_no_longer_misclassified_as_parent_chain() {
         // Control: different names ⇒ this already passed before the fix
         assert_eq!(
-            measure_parent_chain_precondition(&parent_chain_precondition_content(Some("text"), "TX")),
+            measure_parent_chain_precondition(&parent_chain_precondition_content(
+                Some("text"),
+                "TX"
+            )),
             Ok(1),
             "control case"
         );
         // Target: same name but different family ⇒ passes after the fix, with the same metric as the control
         assert_eq!(
-            measure_parent_chain_precondition(&parent_chain_precondition_content(Some("text"), "Standard")),
+            measure_parent_chain_precondition(&parent_chain_precondition_content(
+                Some("text"),
+                "Standard"
+            )),
             Ok(1),
             "a same name across different families must not be treated as a style lineage"
         );
@@ -4329,7 +4451,10 @@ mod tests {
         // T3b/T3d: the child has a family (paragraph), the candidate is missing/has an empty family
         for candidate_family in [None, Some("")] {
             assert_eq!(
-                measure_parent_chain_precondition(&parent_chain_precondition_content(candidate_family, "Standard")),
+                measure_parent_chain_precondition(&parent_chain_precondition_content(
+                    candidate_family,
+                    "Standard"
+                )),
                 Err("REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED".to_owned()),
                 "candidate family={candidate_family:?} must be conservatively rejected"
             );
@@ -4404,8 +4529,14 @@ mod tests {
             r#"<text:p text:style-name="A1">a</text:p><text:p text:style-name="A2">b</text:p>"#,
         );
         assert_eq!(
-            measure_repair_metric(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
-                .map_err(|error| error.diagnostic().code.clone()),
+            measure_repair_metric(
+                &converge_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .map_err(|error| error.diagnostic().code.clone()),
             Ok(1),
             "converge must pass its precondition when a convergeable group exists"
         );
@@ -4424,8 +4555,14 @@ mod tests {
             r#"<text:p text:style-name="A1">a</text:p><text:p text:style-name="A2">b</text:p>"#,
         );
         assert_eq!(
-            measure_repair_metric(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
-                .map_err(|error| error.diagnostic().code.clone()),
+            measure_repair_metric(
+                &converge_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .map_err(|error| error.diagnostic().code.clone()),
             Err("REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED".to_owned()),
             "converge's style-lineage clause must not be changed by this fix"
         );
@@ -4438,7 +4575,11 @@ mod tests {
         odt_content(styles, body)
     }
 
-    fn forged_repair_execution(op: &RepairOperation, rewritten: Vec<u8>, before: u64) -> RepairExecution {
+    fn forged_repair_execution(
+        op: &RepairOperation,
+        rewritten: Vec<u8>,
+        before: u64,
+    ) -> RepairExecution {
         RepairExecution {
             rewritten: vec![("content.xml".to_owned(), rewritten)],
             declared_parts: op.declared_parts(),
@@ -4460,14 +4601,30 @@ mod tests {
         from: &str,
         to: &str,
     ) -> std::result::Result<(), String> {
-        let execution =
-            execute_repair_operation(content, &minimal_styles(), &crate::package_update::ExtraParts::default(), op, &control()).expect("execute");
+        let execution = execute_repair_operation(
+            content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            op,
+            &control(),
+        )
+        .expect("execute");
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         let tampered = out.replacen(from, to, 1);
-        assert_ne!(tampered, out, "the tampering must actually take effect: {from}");
+        assert_ne!(
+            tampered, out,
+            "the tampering must actually take effect: {from}"
+        );
         let forged = forged_repair_execution(op, tampered.into_bytes(), execution.metric.before);
-        verify_repair_postconditions(op, content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &forged, &control())
-            .map_err(|error| error.diagnostic().code.clone())
+        verify_repair_postconditions(
+            op,
+            content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &forged,
+            &control(),
+        )
+        .map_err(|error| error.diagnostic().code.clone())
     }
 
     fn delete_positional_blind_spot_content() -> Vec<u8> {
@@ -4626,10 +4783,18 @@ mod tests {
         );
         // Run a real execution to get a valid serialized form, then
         // replace it wholesale with an "unconverged" version
-        let execution =
-            execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &converge_op(), &control())
-                .expect("execute");
-        assert!(execution.metric.before > 0, "this fixture must actually have a convergeable group");
+        let execution = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &converge_op(),
+            &control(),
+        )
+        .expect("execute");
+        assert!(
+            execution.metric.before > 0,
+            "this fixture must actually have a convergeable group"
+        );
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         let noop = out.replacen(
             r#"text:style-name="A1">beta"#,
@@ -4637,8 +4802,16 @@ mod tests {
             1,
         );
         assert_ne!(noop, out);
-        let forged = forged_repair_execution(&converge_op(), noop.into_bytes(), execution.metric.before);
-        let error = verify_repair_postconditions(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &forged, &control())
+        let forged =
+            forged_repair_execution(&converge_op(), noop.into_bytes(), execution.metric.before);
+        let error = verify_repair_postconditions(
+            &converge_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &forged,
+            &control(),
+        )
         .expect_err("output equal to input while the metric claims an improvement must be caught");
         assert_eq!(
             error.diagnostic().code,
@@ -4654,10 +4827,23 @@ mod tests {
             (delete_op(), delete_positional_blind_spot_content()),
             (delete_text_op(), delete_positional_blind_spot_content()),
         ] {
-            let execution = execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &op, &control())
-                .expect("execute");
-            verify_repair_postconditions(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
-                .expect("a real output must not be rejected by the new check");
+            let execution = execute_repair_operation(
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &op,
+                &control(),
+            )
+            .expect("execute");
+            verify_repair_postconditions(
+                &op,
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &execution,
+                &control(),
+            )
+            .expect("a real output must not be rejected by the new check");
         }
     }
 
@@ -4794,14 +4980,28 @@ mod tests {
                 converge_op(),
                 converge_text_op(),
             ] {
-                let Ok(execution) =
-                    execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &op, &control())
-                else {
+                let Ok(execution) = execute_repair_operation(
+                    &content,
+                    &minimal_styles(),
+                    &crate::package_update::ExtraParts::default(),
+                    &op,
+                    &control(),
+                ) else {
                     continue; // rejected by a precondition — out of scope for this check
                 };
-                verify_repair_postconditions(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+                verify_repair_postconditions(
+                    &op,
+                    &content,
+                    &minimal_styles(),
+                    &crate::package_update::ExtraParts::default(),
+                    &execution,
+                    &control(),
+                )
                 .unwrap_or_else(|error| {
-                    panic!("real output for {label} was rejected: {}", error.diagnostic().code)
+                    panic!(
+                        "real output for {label} was rejected: {}",
+                        error.diagnostic().code
+                    )
                 });
             }
         }
@@ -4834,11 +5034,26 @@ mod tests {
             r#"<text:p text:style-name="G2b">e</text:p>"#
         );
         let content = odt_content(&styles, body);
-        let execution =
-            execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &converge_op(), &control())
-                .expect("execute");
-        assert!(execution.metric.before >= 2, "this fixture must have multiple convergeable groups");
-        verify_repair_postconditions(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+        let execution = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &converge_op(),
+            &control(),
+        )
+        .expect("execute");
+        assert!(
+            execution.metric.before >= 2,
+            "this fixture must have multiple convergeable groups"
+        );
+        verify_repair_postconditions(
+            &converge_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
         .expect("real output from converging multiple groups must not be rejected");
     }
 
@@ -4895,9 +5110,13 @@ mod tests {
             }
             let content = odt_content(&styles, &body);
             for op in [delete_op(), converge_op()] {
-                let Ok(execution) =
-                    execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &op, &control())
-                else {
+                let Ok(execution) = execute_repair_operation(
+                    &content,
+                    &minimal_styles(),
+                    &crate::package_update::ExtraParts::default(),
+                    &op,
+                    &control(),
+                ) else {
                     continue;
                 };
                 verify_repair_postconditions(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
@@ -4951,8 +5170,14 @@ mod tests {
             r#"<text:p text:style-name="P1">x</text:p>"#,
         );
         for (op, expected_before) in [(delete_op(), 1_u64), (delete_text_op(), 1_u64)] {
-            let execution =
-                execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &op, &control()).unwrap();
+            let execution = execute_repair_operation(
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &op,
+                &control(),
+            )
+            .unwrap();
             assert_eq!(execution.metric.before, expected_before);
             assert_eq!(execution.metric.after, 0);
             verify_repair_postconditions(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
@@ -4978,9 +5203,22 @@ mod tests {
         for styles in [front, last] {
             let content = odt_content(&styles, r#"<text:p text:style-name="P1">x</text:p>"#);
             for op in [delete_op(), delete_text_op()] {
-                let execution =
-                    execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &op, &control()).unwrap();
-                verify_repair_postconditions(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+                let execution = execute_repair_operation(
+                    &content,
+                    &minimal_styles(),
+                    &crate::package_update::ExtraParts::default(),
+                    &op,
+                    &control(),
+                )
+                .unwrap();
+                verify_repair_postconditions(
+                    &op,
+                    &content,
+                    &minimal_styles(),
+                    &crate::package_update::ExtraParts::default(),
+                    &execution,
+                    &control(),
+                )
                 .expect("all four (position x family) combinations must give the same result");
             }
         }
@@ -5010,7 +5248,14 @@ mod tests {
             &format!("{}{}", para_style("P1"), para_style("T1")),
             r#"<text:p text:style-name="P1">x</text:p>"#,
         );
-        let error = verify_repair_postconditions(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &forged_delete_execution(forged, 1, 0), &control())
+        let error = verify_repair_postconditions(
+            &delete_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &forged_delete_execution(forged, 1, 0),
+            &control(),
+        )
         .expect_err("deleting from the wrong family must be caught");
         assert_eq!(
             error.diagnostic().code,
@@ -5031,12 +5276,24 @@ mod tests {
             ),
             r#"<text:p text:style-name="P1">x</text:p>"#,
         );
-        let execution =
-            execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &delete_op(), &control())
-                .unwrap();
+        let execution = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &delete_op(),
+            &control(),
+        )
+        .unwrap();
         assert_eq!(execution.metric.before, 1);
         assert_eq!(execution.metric.after, 0);
-        verify_repair_postconditions(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+        verify_repair_postconditions(
+            &delete_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
         .expect("a same-named definition missing family must not false-positive the postcondition");
     }
 
@@ -5067,7 +5324,14 @@ mod tests {
             &format!("{}{}", para_style("P1"), family_less_style("NF", "normal")),
             r#"<text:p text:style-name="P1">x</text:p>"#,
         );
-        let error = verify_repair_postconditions(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &forged_delete_execution(forged, 1, 0), &control())
+        let error = verify_repair_postconditions(
+            &delete_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &forged_delete_execution(forged, 1, 0),
+            &control(),
+        )
         .expect_err("an extra deletion of a family-less definition must be caught");
         assert_eq!(
             error.diagnostic().code,
@@ -5092,9 +5356,14 @@ mod tests {
             &format!("{}{}{}", para_style("KEEP"), dup("2cm"), dup("3cm")),
             r#"<text:p text:style-name="KEEP">x</text:p>"#,
         );
-        let execution =
-            execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &delete_op(), &control())
-                .unwrap();
+        let execution = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &delete_op(),
+            &control(),
+        )
+        .unwrap();
         assert_eq!(execution.metric.before, 2);
         assert_eq!(execution.metric.after, 0);
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
@@ -5136,7 +5405,14 @@ mod tests {
             },
             renamed: Vec::new(),
         };
-        let error = verify_repair_postconditions(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+        let error = verify_repair_postconditions(
+            &converge_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
         .expect_err("convergence must not delete a definition");
         assert_eq!(
             error.diagnostic().code,
@@ -5159,8 +5435,14 @@ mod tests {
             r#"<text:p text:style-name="P1">x</text:p>"#,
         );
         for op in [converge_op(), converge_text_op()] {
-            let error =
-                measure_repair_metric(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).expect_err("clause 8 must still catch this");
+            let error = measure_repair_metric(
+                &op,
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control(),
+            )
+            .expect_err("clause 8 must still catch this");
             assert_eq!(
                 error.diagnostic().code,
                 "REPAIR_STYLE_NAME_FAMILY_COLLISION"
@@ -5208,14 +5490,27 @@ mod tests {
         r#"<text:p text:style-name="C">c</text:p><text:p text:style-name="D">d</text:p>"#;
 
     fn clean_group_styles() -> String {
-        format!("{}{}", clause9_paragraph_style("C", "0cm"), clause9_paragraph_style("D", "0cm"))
+        format!(
+            "{}{}",
+            clause9_paragraph_style("C", "0cm"),
+            clause9_paragraph_style("D", "0cm")
+        )
     }
 
     /// Measures `converge`'s source-side result, returning `Ok(metric)` or
     /// `Err(public code)`.
-    fn measure_converge_source_metric(op: &RepairOperation, content: &[u8]) -> std::result::Result<u64, String> {
-        measure_repair_metric(op, content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
-            .map_err(|error| error.diagnostic().code.clone())
+    fn measure_converge_source_metric(
+        op: &RepairOperation,
+        content: &[u8],
+    ) -> std::result::Result<u64, String> {
+        measure_repair_metric(
+            op,
+            content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &control(),
+        )
+        .map_err(|error| error.diagnostic().code.clone())
     }
 
     /// The **load-bearing precondition of the closure argument**, pinned as
@@ -5257,7 +5552,11 @@ mod tests {
         let buckets = fingerprint_buckets(&xot, document, family);
         let candidates = converge_candidates(&xot, document, family);
 
-        assert_eq!(buckets.len(), 2, "two buckets, A/B and C/D; E is a single-member bucket and doesn't count");
+        assert_eq!(
+            buckets.len(),
+            2,
+            "two buckets, A/B and C/D; E is a single-member bucket and doesn't count"
+        );
         assert_eq!(candidates.groups.len(), 1);
         assert_eq!(candidates.non_group_buckets.len(), 1);
         assert_eq!(
@@ -5285,7 +5584,10 @@ mod tests {
                 .iter()
                 .filter(|name| users.get(*name).copied().unwrap_or(0) > 0)
                 .count();
-            assert!(with_users < 2, "a non-group bucket must satisfy the gate's first condition");
+            assert!(
+                with_users < 2,
+                "a non-group bucket must satisfy the gate's first condition"
+            );
         }
         for group in &candidates.groups {
             let with_users = group
@@ -5293,7 +5595,10 @@ mod tests {
                 .iter()
                 .filter(|name| users.get(*name).copied().unwrap_or(0) > 0)
                 .count();
-            assert!(with_users >= 2, "a group must not satisfy the gate's first condition");
+            assert!(
+                with_users >= 2,
+                "a group must not satisfy the gate's first condition"
+            );
         }
     }
 
@@ -5309,7 +5614,11 @@ mod tests {
     fn clause9_turns_hidden_only_bucket_silence_into_explicit_rejection() {
         let visible = clause9_content(
             "",
-            &format!("{}{}", clause9_paragraph_style("A", "0cm"), clause9_paragraph_style("B", "0cm")),
+            &format!(
+                "{}{}",
+                clause9_paragraph_style("A", "0cm"),
+                clause9_paragraph_style("B", "0cm")
+            ),
             r#"<text:p text:style-name="A">a</text:p><text:p text:style-name="B">b</text:p>"#,
         );
         assert_eq!(
@@ -5320,7 +5629,11 @@ mod tests {
 
         let hidden = clause9_content(
             "",
-            &format!("{}{}", clause9_paragraph_style("A", "0cm"), clause9_paragraph_style("B", "0cm")),
+            &format!(
+                "{}{}",
+                clause9_paragraph_style("A", "0cm"),
+                clause9_paragraph_style("B", "0cm")
+            ),
             r#"<text:p loext:marker-style-name="A">a</text:p><text:p loext:marker-style-name="B">b</text:p>"#,
         );
         assert_eq!(
@@ -5371,7 +5684,11 @@ mod tests {
     fn gate_does_not_trigger_on_unaddressable_positions() {
         let not_a_reference = clause9_content(
             "",
-            &format!("{}{}", clause9_paragraph_style("A", "0cm"), clause9_paragraph_style("B", "0cm")),
+            &format!(
+                "{}{}",
+                clause9_paragraph_style("A", "0cm"),
+                clause9_paragraph_style("B", "0cm")
+            ),
             concat!(
                 r#"<text:p>x</text:p>"#,
                 r#"<table:table table:name="A"><table:table-row><table:table-cell><text:p>c</text:p></table:table-cell></table:table-row></table:table>"#,
@@ -5555,7 +5872,11 @@ mod tests {
 
         let control_only_clean = clause9_content(
             "",
-            &format!("{}{}", clause9_text_style("T8", "0cm"), clause9_text_style("T9", "0cm")),
+            &format!(
+                "{}{}",
+                clause9_text_style("T8", "0cm"),
+                clause9_text_style("T9", "0cm")
+            ),
             r#"<text:p><text:span text:style-name="T8">c</text:span><text:span text:style-name="T9">d</text:span></text:p>"#,
         );
         assert_eq!(
@@ -5584,7 +5905,10 @@ mod tests {
                 r#"<text:p><text:span text:style-name="C">c</text:span><text:span text:style-name="D">d</text:span></text:p>"#
             ),
         );
-        assert_eq!(measure_converge_source_metric(&converge_text_op(), &cross), Ok(1));
+        assert_eq!(
+            measure_converge_source_metric(&converge_text_op(), &cross),
+            Ok(1)
+        );
     }
 
     /// **The gate's domain is every non-group bucket, not group members**
@@ -5732,9 +6056,11 @@ mod tests {
         // Negative control 1: the **only** variable changed is removing the
         // carrier hit => c2 = 1 => does not trigger. Without this control,
         // the rejection above could just be caused by `text:section`.
-        let without_carrier =
-            clause9_content("", &styles, &format!("{CLEAN_GROUP_BODY}{section}"));
-        assert_eq!(measure_converge_source_metric(&converge_op(), &without_carrier), Ok(1));
+        let without_carrier = clause9_content("", &styles, &format!("{CLEAN_GROUP_BODY}{section}"));
+        assert_eq!(
+            measure_converge_source_metric(&converge_op(), &without_carrier),
+            Ok(1)
+        );
 
         // Negative control 2: both hits are via carriers => c1 = 2 => they
         // group => does not trigger. This confirms the tempting assumption
@@ -5747,7 +6073,10 @@ mod tests {
                 r#"{CLEAN_GROUP_BODY}<text:h text:style-name="A">a</text:h><text:h text:style-name="B">b</text:h>"#
             ),
         );
-        assert_eq!(measure_converge_source_metric(&converge_op(), &both_on_carrier), Ok(2));
+        assert_eq!(
+            measure_converge_source_metric(&converge_op(), &both_on_carrier),
+            Ok(2)
+        );
 
         // The text-family dual: `text:span` is the carrier row for that family.
         let text_mixed = clause9_content(
@@ -5797,12 +6126,24 @@ mod tests {
         );
         // The metric is the number of references pointing at non-canonical styles (P2, P3).
         assert_eq!(
-            measure_repair_metric(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
+            measure_repair_metric(
+                &converge_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap(),
             2
         );
-        let execution =
-            execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &converge_op(), &control())
-                .unwrap();
+        let execution = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &converge_op(),
+            &control(),
+        )
+        .unwrap();
         assert_eq!((execution.metric.before, execution.metric.after), (2, 0));
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         // All users now point at the canonical style (the byte-order-smallest name, P1).
@@ -5816,7 +6157,14 @@ mod tests {
                 "definition {name} must not be deleted"
             );
         }
-        verify_repair_postconditions(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+        verify_repair_postconditions(
+            &converge_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
         .unwrap();
     }
 
@@ -5828,7 +6176,14 @@ mod tests {
             r#"<text:p text:style-name="P1">a</text:p>"#,
         );
         assert_eq!(
-            measure_repair_metric(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
+            measure_repair_metric(
+                &converge_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap(),
             0
         );
     }
@@ -5840,15 +6195,34 @@ mod tests {
             r#"<text:p><text:span text:style-name="T1">a</text:span><text:span text:style-name="T2">b</text:span></text:p>"#,
         );
         assert_eq!(
-            measure_repair_metric(&converge_text_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
+            measure_repair_metric(
+                &converge_text_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap(),
             1
         );
-        let execution =
-            execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &converge_text_op(), &control())
-                .unwrap();
+        let execution = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &converge_text_op(),
+            &control(),
+        )
+        .unwrap();
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         assert_eq!(out.matches(r#"text:style-name="T1""#).count(), 2);
-        verify_repair_postconditions(&converge_text_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+        verify_repair_postconditions(
+            &converge_text_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
         .unwrap();
     }
 
@@ -5867,10 +6241,16 @@ mod tests {
             )
             .into_bytes();
         assert_eq!(
-            measure_repair_metric(&converge_op(), &invisible, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
-                .unwrap_err()
-                .diagnostic()
-                .code,
+            measure_repair_metric(
+                &converge_op(),
+                &invisible,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap_err()
+            .diagnostic()
+            .code,
             "REPAIR_REFERENCE_OUTSIDE_PROJECTION"
         );
 
@@ -5884,10 +6264,16 @@ mod tests {
             r#"<text:p text:style-name="P1">a</text:p>"#,
         );
         assert_eq!(
-            measure_repair_metric(&converge_op(), &collision, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
-                .unwrap_err()
-                .diagnostic()
-                .code,
+            measure_repair_metric(
+                &converge_op(),
+                &collision,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap_err()
+            .diagnostic()
+            .code,
             "REPAIR_STYLE_NAME_FAMILY_COLLISION"
         );
 
@@ -5902,10 +6288,16 @@ mod tests {
             r#"<text:p text:style-name="M1">a</text:p><text:p text:style-name="M2">b</text:p>"#,
         );
         assert_eq!(
-            measure_repair_metric(&converge_op(), &mapped, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
-                .unwrap_err()
-                .diagnostic()
-                .code,
+            measure_repair_metric(
+                &converge_op(),
+                &mapped,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap_err()
+            .diagnostic()
+            .code,
             "REPAIR_CONDITIONAL_STYLE_UNSUPPORTED"
         );
 
@@ -5920,10 +6312,16 @@ mod tests {
             r#"<text:p text:style-name="D1">a</text:p><text:p text:style-name="D2">b</text:p>"#,
         );
         assert_eq!(
-            measure_repair_metric(&converge_op(), &chained, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
-                .unwrap_err()
-                .diagnostic()
-                .code,
+            measure_repair_metric(
+                &converge_op(),
+                &chained,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap_err()
+            .diagnostic()
+            .code,
             "REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED"
         );
     }
@@ -5949,8 +6347,14 @@ mod tests {
     #[test]
     fn delete_accepts_table_cell_at_measure_entry_point() {
         let content = odt_content(&para_style("P1"), r#"<text:p text:style-name="P1"/>"#);
-        let count = measure_repair_metric(&delete_table_cell_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
-            .expect("delete x table-cell is accepted at the measure entry point");
+        let count = measure_repair_metric(
+            &delete_table_cell_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &control(),
+        )
+        .expect("delete x table-cell is accepted at the measure entry point");
         assert_eq!(count, 0, "no table-cell definition in this document");
     }
 
@@ -5958,8 +6362,14 @@ mod tests {
     #[test]
     fn delete_accepts_table_cell_at_execute_entry_point() {
         let content = odt_content(&para_style("P1"), r#"<text:p text:style-name="P1"/>"#);
-        let execution = execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &delete_table_cell_op(), &control())
-            .expect("delete x table-cell is accepted at the execute entry point");
+        let execution = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &delete_table_cell_op(),
+            &control(),
+        )
+        .expect("delete x table-cell is accepted at the execute entry point");
         assert_eq!((execution.metric.before, execution.metric.after), (0, 0));
     }
 
@@ -5981,8 +6391,15 @@ mod tests {
             },
             renamed: Vec::new(),
         };
-        verify_repair_postconditions(&op, &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
-            .expect("delete x table-cell reaches and passes the postconditions on an unchanged output");
+        verify_repair_postconditions(
+            &op,
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
+        .expect("delete x table-cell reaches and passes the postconditions on an unchanged output");
     }
 
     // ---- Rows 14/15/16: deliberate violations via an injected selection, identified by the shape of the `detail` field ----
@@ -6027,7 +6444,13 @@ mod tests {
     /// `P-1` arm is raised via `repair_error()`).
     #[test]
     fn row14_injected_deletion_of_cell_referenced_style_blocked_by_p1_without_detail() {
-        let full = format!("{}{}{}{}", table_style(), cell_style("A", "0.1cm"), cell_style("B", "0.2cm"), cell_style("C", "0.3cm"));
+        let full = format!(
+            "{}{}{}{}",
+            table_style(),
+            cell_style("A", "0.1cm"),
+            cell_style("B", "0.2cm"),
+            cell_style("C", "0.3cm")
+        );
         let sabotaged = format!("{}{}", table_style(), cell_style("C", "0.3cm")); // both A and B are deleted
         let error = verify_delete_postconditions_with_selection(
             &odt_table_cell_content(&full),
@@ -6039,8 +6462,14 @@ mod tests {
         )
         .unwrap_err();
         print_row_diagnostic_detail(14, &error);
-        assert_eq!(error.diagnostic().code, "REPAIR_POSTCONDITION_DANGLING_REFERENCE");
-        assert!(error.diagnostic().detail.is_none(), "P-1 emits no detail; a detail means P-5 answered instead");
+        assert_eq!(
+            error.diagnostic().code,
+            "REPAIR_POSTCONDITION_DANGLING_REFERENCE"
+        );
+        assert!(
+            error.diagnostic().detail.is_none(),
+            "P-1 emits no detail; a detail means P-5 answered instead"
+        );
     }
 
     /// Row 15: the orphan `B` is correctly deleted, but the retained `A` is
@@ -6049,9 +6478,20 @@ mod tests {
     /// `REPAIR_POSTCONDITION_STYLE_MODIFIED`.
     #[test]
     fn row15_tampering_with_kept_definition_blocked_by_p3() {
-        let full = format!("{}{}{}{}", table_style(), cell_style("A", "0.1cm"), cell_style("B", "0.2cm"), cell_style("C", "0.3cm"));
+        let full = format!(
+            "{}{}{}{}",
+            table_style(),
+            cell_style("A", "0.1cm"),
+            cell_style("B", "0.2cm"),
+            cell_style("C", "0.3cm")
+        );
         let tampered_a = r#"<style:style style:name="A" style:family="table-cell"><!-- tampered --><style:table-cell-properties fo:padding="0.1cm"/></style:style>"#;
-        let sabotaged = format!("{}{}{}", table_style(), tampered_a, cell_style("C", "0.3cm"));
+        let sabotaged = format!(
+            "{}{}{}",
+            table_style(),
+            tampered_a,
+            cell_style("C", "0.3cm")
+        );
         let error = verify_delete_postconditions(
             &odt_table_cell_content(&full),
             &minimal_styles(),
@@ -6061,7 +6501,10 @@ mod tests {
         )
         .unwrap_err();
         print_row_diagnostic_detail(15, &error);
-        assert_eq!(error.diagnostic().code, "REPAIR_POSTCONDITION_STYLE_MODIFIED");
+        assert_eq!(
+            error.diagnostic().code,
+            "REPAIR_POSTCONDITION_STYLE_MODIFIED"
+        );
     }
 
     /// Row 16: the injected selection includes `C`, which is referenced
@@ -6072,7 +6515,13 @@ mod tests {
     /// `C@<table ns>:covered-table-cell@<table ns>:style-name`.
     #[test]
     fn row16_injected_deletion_of_covered_cell_exclusive_style_blocked_by_p5_with_locator_detail() {
-        let full = format!("{}{}{}{}", table_style(), cell_style("A", "0.1cm"), cell_style("B", "0.2cm"), cell_style("C", "0.3cm"));
+        let full = format!(
+            "{}{}{}{}",
+            table_style(),
+            cell_style("A", "0.1cm"),
+            cell_style("B", "0.2cm"),
+            cell_style("C", "0.3cm")
+        );
         let sabotaged = format!("{}{}", table_style(), cell_style("A", "0.1cm")); // B (a genuine orphan) and C are both deleted
         let error = verify_delete_postconditions_with_selection(
             &odt_table_cell_content(&full),
@@ -6084,9 +6533,19 @@ mod tests {
         )
         .unwrap_err();
         print_row_diagnostic_detail(16, &error);
-        assert_eq!(error.diagnostic().code, "REPAIR_POSTCONDITION_DANGLING_REFERENCE");
-        let detail = error.diagnostic().detail.clone().expect("P-5 carries the locator");
-        assert_eq!(detail, format!("C@{TABLE_NAMESPACE}:covered-table-cell@{TABLE_NAMESPACE}:style-name"));
+        assert_eq!(
+            error.diagnostic().code,
+            "REPAIR_POSTCONDITION_DANGLING_REFERENCE"
+        );
+        let detail = error
+            .diagnostic()
+            .detail
+            .clone()
+            .expect("P-5 carries the locator");
+        assert_eq!(
+            detail,
+            format!("C@{TABLE_NAMESPACE}:covered-table-cell@{TABLE_NAMESPACE}:style-name")
+        );
     }
 
     #[test]
@@ -6097,17 +6556,29 @@ mod tests {
         );
         for op in [converge_op(), converge_text_op()] {
             assert_eq!(
-                measure_repair_metric(&op, spreadsheet.as_bytes(), &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
-                    .unwrap_err()
-                    .diagnostic()
-                    .code,
+                measure_repair_metric(
+                    &op,
+                    spreadsheet.as_bytes(),
+                    &minimal_styles(),
+                    &crate::package_update::ExtraParts::default(),
+                    &control()
+                )
+                .unwrap_err()
+                .diagnostic()
+                .code,
                 "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED"
             );
             assert_eq!(
-                execute_repair_operation(spreadsheet.as_bytes(), &styles, &crate::package_update::ExtraParts::default(), &op, &control())
-                    .unwrap_err()
-                    .diagnostic()
-                    .code,
+                execute_repair_operation(
+                    spreadsheet.as_bytes(),
+                    &styles,
+                    &crate::package_update::ExtraParts::default(),
+                    &op,
+                    &control()
+                )
+                .unwrap_err()
+                .diagnostic()
+                .code,
                 "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED",
                 "the rejection must happen at the precondition stage, not the postcondition"
             );
@@ -6154,7 +6625,14 @@ mod tests {
             },
             renamed: Vec::new(),
         };
-        let error = verify_repair_postconditions(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+        let error = verify_repair_postconditions(
+            &converge_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
         .unwrap_err();
         assert_eq!(
             error.diagnostic().code,
@@ -6190,7 +6668,14 @@ mod tests {
             renamed: Vec::new(),
         };
         assert_eq!(
-            verify_repair_postconditions(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+            verify_repair_postconditions(
+                &converge_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &execution,
+                &control()
+            )
             .unwrap_err()
             .diagnostic()
             .code,
@@ -6226,7 +6711,14 @@ mod tests {
             renamed: Vec::new(),
         };
         assert_eq!(
-            verify_repair_postconditions(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+            verify_repair_postconditions(
+                &converge_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &execution,
+                &control()
+            )
             .unwrap_err()
             .diagnostic()
             .code,
@@ -6247,19 +6739,36 @@ mod tests {
         );
         // Step one: converge — P2 and P3 lose their users, but their
         // definitions remain.
-        let converged =
-            execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &converge_op(), &control())
-                .unwrap();
+        let converged = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &converge_op(),
+            &control(),
+        )
+        .unwrap();
         let after_converge = converged.rewritten[0].1.clone();
         assert_eq!(
-            measure_repair_metric(&delete_op(), &after_converge, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
+            measure_repair_metric(
+                &delete_op(),
+                &after_converge,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap(),
             2,
             "convergence should have produced two orphaned styles"
         );
         // Step two: delete — the orphaned styles are removed.
-        let deleted =
-            execute_repair_operation(&after_converge, &minimal_styles(), &crate::package_update::ExtraParts::default(), &delete_op(), &control())
-                .unwrap();
+        let deleted = execute_repair_operation(
+            &after_converge,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &delete_op(),
+            &control(),
+        )
+        .unwrap();
         let out = String::from_utf8(deleted.rewritten[0].1.clone()).unwrap();
         assert!(out.contains(r#"style:name="P1""#));
         assert!(!out.contains(r#"style:name="P2""#) && !out.contains(r#"style:name="P3""#));
@@ -6267,7 +6776,14 @@ mod tests {
             deleted.rewritten[0].1.len() < content.len(),
             "the document should only actually shrink after both steps"
         );
-        verify_repair_postconditions(&delete_op(), &after_converge, &minimal_styles(), &crate::package_update::ExtraParts::default(), &deleted, &control())
+        verify_repair_postconditions(
+            &delete_op(),
+            &after_converge,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &deleted,
+            &control(),
+        )
         .unwrap();
     }
 
@@ -6320,10 +6836,16 @@ mod tests {
         // So the protection has to come from the precondition, and it does
         // block this.
         assert_eq!(
-            measure_repair_metric(&converge_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control())
-                .unwrap_err()
-                .diagnostic()
-                .code,
+            measure_repair_metric(
+                &converge_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap_err()
+            .diagnostic()
+            .code,
             "REPAIR_REFERENCE_OUTSIDE_PROJECTION",
             "clause 7 is the only protection in this scope; it must not be removed on the grounds that Q-2 already gates this"
         );
@@ -6346,23 +6868,52 @@ mod tests {
         // is deletable — this proves the family fence actually narrows the
         // candidate set.
         assert_eq!(
-            measure_repair_metric(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
+            measure_repair_metric(
+                &delete_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap(),
             0
         );
         // From the text family's perspective: TORPHAN is deletable.
         assert_eq!(
-            measure_repair_metric(&delete_text_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
+            measure_repair_metric(
+                &delete_text_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap(),
             1
         );
-        let execution =
-            execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &delete_text_op(), &control())
-                .unwrap();
+        let execution = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &delete_text_op(),
+            &control(),
+        )
+        .unwrap();
         assert_eq!((execution.metric.before, execution.metric.after), (1, 0));
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         assert!(out.contains(r#"style:name="T1""#));
-        assert!(out.contains(r#"style:name="P1""#), "the other family must not be affected");
+        assert!(
+            out.contains(r#"style:name="P1""#),
+            "the other family must not be affected"
+        );
         assert!(!out.contains("TORPHAN"));
-        verify_repair_postconditions(&delete_text_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+        verify_repair_postconditions(
+            &delete_text_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
         .unwrap();
     }
 
@@ -6417,7 +6968,14 @@ mod tests {
             },
             renamed: Vec::new(),
         };
-        let error = verify_repair_postconditions(&delete_text_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+        let error = verify_repair_postconditions(
+            &delete_text_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
         .unwrap_err();
         assert!(
             matches!(
@@ -6454,7 +7012,14 @@ mod tests {
             },
             renamed: Vec::new(),
         };
-        let error = verify_repair_postconditions(&delete_text_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+        let error = verify_repair_postconditions(
+            &delete_text_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
         .unwrap_err();
         assert!(
             matches!(
@@ -6476,7 +7041,14 @@ mod tests {
             r#"<text:p text:style-name="P1" text:class-names="A P2">x</text:p>"#,
         );
         assert_eq!(
-            measure_repair_metric(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
+            measure_repair_metric(
+                &delete_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap(),
             0,
             "P2 is referenced via class-names and must not be judged unreferenced"
         );
@@ -6494,19 +7066,38 @@ mod tests {
             r#"<text:p text:style-name="P1">x</text:p>"#,
         );
         assert_eq!(
-            measure_repair_metric(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
+            measure_repair_metric(
+                &delete_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap(),
             2
         );
-        let execution =
-            execute_repair_operation(&content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &delete_op(), &control())
-                .unwrap();
+        let execution = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &delete_op(),
+            &control(),
+        )
+        .unwrap();
         assert_eq!(execution.metric.before, 2);
         assert_eq!(execution.metric.after, 0);
         let out = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
         assert!(out.contains(r#"style:name="P1""#));
         assert!(!out.contains("ORPHAN1") && !out.contains("ORPHAN2"));
         // All three postconditions pass
-        verify_repair_postconditions(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+        verify_repair_postconditions(
+            &delete_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
         .unwrap();
     }
 
@@ -6533,7 +7124,14 @@ mod tests {
             },
             renamed: Vec::new(),
         };
-        let error = verify_repair_postconditions(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+        let error = verify_repair_postconditions(
+            &delete_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
         .unwrap_err();
         assert!(
             matches!(
@@ -6570,7 +7168,14 @@ mod tests {
             },
             renamed: Vec::new(),
         };
-        let error = verify_repair_postconditions(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &execution, &control())
+        let error = verify_repair_postconditions(
+            &delete_op(),
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        )
         .unwrap_err();
         assert!(
             matches!(
@@ -6595,10 +7200,16 @@ mod tests {
             r#"<text:p text:style-name="P1">x</text:p>"#,
         );
         assert_eq!(
-            execute_repair_operation(&with_map, &styles, &crate::package_update::ExtraParts::default(), &delete_op(), &control())
-                .unwrap_err()
-                .diagnostic()
-                .code,
+            execute_repair_operation(
+                &with_map,
+                &styles,
+                &crate::package_update::ExtraParts::default(),
+                &delete_op(),
+                &control()
+            )
+            .unwrap_err()
+            .diagnostic()
+            .code,
             "REPAIR_CONDITIONAL_STYLE_UNSUPPORTED"
         );
 
@@ -6611,10 +7222,16 @@ mod tests {
             r#"<text:p text:style-name="P2">x</text:p>"#,
         );
         assert_eq!(
-            execute_repair_operation(&chained, &styles, &crate::package_update::ExtraParts::default(), &delete_op(), &control())
-                .unwrap_err()
-                .diagnostic()
-                .code,
+            execute_repair_operation(
+                &chained,
+                &styles,
+                &crate::package_update::ExtraParts::default(),
+                &delete_op(),
+                &control()
+            )
+            .unwrap_err()
+            .diagnostic()
+            .code,
             "REPAIR_AUTOMATIC_STYLE_CHAIN_UNSUPPORTED"
         );
 
@@ -6623,10 +7240,16 @@ mod tests {
             r#"<?xml version="1.0"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}"><office:body><office:spreadsheet/></office:body></office:document-content>"#
         );
         assert_eq!(
-            execute_repair_operation(spreadsheet.as_bytes(), &styles, &crate::package_update::ExtraParts::default(), &delete_op(), &control())
-                .unwrap_err()
-                .diagnostic()
-                .code,
+            execute_repair_operation(
+                spreadsheet.as_bytes(),
+                &styles,
+                &crate::package_update::ExtraParts::default(),
+                &delete_op(),
+                &control()
+            )
+            .unwrap_err()
+            .diagnostic()
+            .code,
             "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED"
         );
 
@@ -6636,10 +7259,16 @@ mod tests {
             r#"<text:p>x</text:p>"#,
         );
         assert_eq!(
-            execute_repair_operation(&nameless, &styles, &crate::package_update::ExtraParts::default(), &delete_op(), &control())
-                .unwrap_err()
-                .diagnostic()
-                .code,
+            execute_repair_operation(
+                &nameless,
+                &styles,
+                &crate::package_update::ExtraParts::default(),
+                &delete_op(),
+                &control()
+            )
+            .unwrap_err()
+            .diagnostic()
+            .code,
             "REPAIR_STYLE_NAME_MISSING"
         );
     }
@@ -6655,7 +7284,14 @@ mod tests {
             r#"<text:p text:style-name="P1">x</text:p>"#,
         );
         assert_eq!(
-            measure_repair_metric(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
+            measure_repair_metric(
+                &delete_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap(),
             0
         );
     }
@@ -6744,8 +7380,16 @@ mod tests {
             },
             renamed: Vec::new(),
         };
-        let error = verify_repair_postconditions(&RepairOperation::ConvergeDuplicateAutomaticStyles {
-                style_family: StyleFamily::Paragraph, }, &content, &styles, &crate::package_update::ExtraParts::default(), &execution, &expired)
+        let error = verify_repair_postconditions(
+            &RepairOperation::ConvergeDuplicateAutomaticStyles {
+                style_family: StyleFamily::Paragraph,
+            },
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &expired,
+        )
         .expect_err("a zero budget must always time out");
         assert_eq!(error.diagnostic().code.as_str(), "DEADLINE_EXCEEDED");
     }
@@ -6754,7 +7398,11 @@ mod tests {
 
     /// A paragraph automatic style with adjustable inner content and extra
     /// attributes.
-    fn paragraph_style_with_attrs_and_inner(name: &str, extra_attributes: &str, inner: &str) -> String {
+    fn paragraph_style_with_attrs_and_inner(
+        name: &str,
+        extra_attributes: &str,
+        inner: &str,
+    ) -> String {
         format!(
             r#"<style:style style:name="{name}" style:family="paragraph"{extra_attributes}>{inner}</style:style>"#
         )
@@ -6965,7 +7613,10 @@ mod tests {
             let mut xot = Xot::new();
             let document = xot.parse(case).expect("case must parse");
             let rendered = xot.to_string(document).expect("must be serializable");
-            assert_eq!(rendered, case, "round-trip must be byte-for-byte identical: {case}");
+            assert_eq!(
+                rendered, case,
+                "round-trip must be byte-for-byte identical: {case}"
+            );
             let mut again = Xot::new();
             let reparsed = again.parse(&rendered).expect("must be re-parseable");
             let view = |x: &Xot, root: Node| -> Vec<Vec<(String, String)>> {
@@ -7032,7 +7683,11 @@ mod tests {
 
     /// `TARGET` (paragraph) is referenced only by `body_reference`; `P1` is
     /// referenced by a `text:p`.
-    fn delete_target_reference_content(extra_styles: &str, body_reference: &str, with_target: bool) -> Vec<u8> {
+    fn delete_target_reference_content(
+        extra_styles: &str,
+        body_reference: &str,
+        with_target: bool,
+    ) -> Vec<u8> {
         let target = if with_target {
             r#"<style:style style:name="TARGET" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#
         } else {
@@ -7044,7 +7699,10 @@ mod tests {
         )
     }
 
-    fn delete_postcondition_error_for_reference(extra_styles: &str, body_reference: &str) -> PackageError {
+    fn delete_postcondition_error_for_reference(
+        extra_styles: &str,
+        body_reference: &str,
+    ) -> PackageError {
         let input = delete_target_reference_content(extra_styles, body_reference, true);
         let output = delete_target_reference_content(extra_styles, body_reference, false);
         verify_delete_postconditions_with_selection(
@@ -7081,7 +7739,10 @@ mod tests {
             .clone()
             .expect("detail must carry a concrete locator");
         assert!(detail.starts_with("TARGET@"), "detail={detail}");
-        assert!(detail.contains(":a@"), "detail must name the carrier element: {detail}");
+        assert!(
+            detail.contains(":a@"),
+            "detail must name the carrier element: {detail}"
+        );
     }
 
     /// `T2`: `text:class-names` (`KnownUnread`, **list-typed** -- exercises
@@ -7188,7 +7849,14 @@ mod tests {
         // So the metric is 0 — there is nothing to delete, and P-5 has
         // nothing to trigger on.
         assert_eq!(
-            measure_repair_metric(&delete_op(), &content, &minimal_styles(), &crate::package_update::ExtraParts::default(), &control()).unwrap(),
+            measure_repair_metric(
+                &delete_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control()
+            )
+            .unwrap(),
             0
         );
     }
@@ -7230,10 +7898,7 @@ mod tests {
         assert!(
             crate::projection::classify_reference(
                 "content.xml",
-                (
-                    "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0",
-                    "rect"
-                ),
+                ("urn:oasis:names:tc:opendocument:xmlns:drawing:1.0", "rect"),
                 ("urn:x-odf-rs:test:unclassified:1.0", "style-ref"),
             )
             .is_none(),
@@ -7277,16 +7942,26 @@ mod tests {
             let content_side = source.part == "content.xml";
             match source.class {
                 RefClass::NodeRef | RefClass::Chain | RefClass::KnownUnread if content_side => {
-                    assert!(carriers.contains(&key), "all three content-side classes must be present: {key:?}");
+                    assert!(
+                        carriers.contains(&key),
+                        "all three content-side classes must be present: {key:?}"
+                    );
                     expected += 1;
                 }
                 RefClass::NotAReference => {
-                    assert!(!carriers.contains(&key), "NotAReference must not be included: {key:?}");
+                    assert!(
+                        !carriers.contains(&key),
+                        "NotAReference must not be included: {key:?}"
+                    );
                 }
                 _ => {}
             }
         }
-        assert_eq!(carriers.len(), expected, "must not include any triple outside the table");
+        assert_eq!(
+            carriers.len(),
+            expected,
+            "must not include any triple outside the table"
+        );
         assert!(expected > 0, "anti-trivial: the set must not be empty");
     }
 
@@ -7309,7 +7984,11 @@ mod tests {
 
     /// `A` and `B` are each used by one `text:p`; when `converged` is true,
     /// B's user is repointed to A.
-    fn converge_reference_content(a_definition: &str, b_definition: &str, converged: bool) -> Vec<u8> {
+    fn converge_reference_content(
+        a_definition: &str,
+        b_definition: &str,
+        converged: bool,
+    ) -> Vec<u8> {
         let second = if converged { "A" } else { "B" };
         odt_content(
             &format!("{a_definition}{b_definition}"),
@@ -7371,7 +8050,10 @@ mod tests {
                 "A",
                 r#"<!--x--><style:paragraph-properties fo:margin-top="1cm"/>"#,
             ),
-            &paragraph_style_with_inner("B", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
+            &paragraph_style_with_inner(
+                "B",
+                r#"<style:paragraph-properties fo:margin-top="1cm"/>"#,
+            ),
         )
         .expect_err("Q-7 must block this");
         assert_eq!(
@@ -7418,7 +8100,10 @@ mod tests {
             )
         );
         let error = converge_postcondition_result(
-            &paragraph_style_with_inner("A", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
+            &paragraph_style_with_inner(
+                "A",
+                r#"<style:paragraph-properties fo:margin-top="1cm"/>"#,
+            ),
             &duplicated,
         )
         .expect_err("Q-7's exactly-one arm must block this");
@@ -7441,8 +8126,14 @@ mod tests {
     #[test]
     fn c1_q2_blocks_difference_in_mapped_attribute_first() {
         let error = converge_postcondition_result(
-            &paragraph_style_with_inner("A", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
-            &paragraph_style_with_inner("B", r#"<style:paragraph-properties fo:margin-top="9cm"/>"#),
+            &paragraph_style_with_inner(
+                "A",
+                r#"<style:paragraph-properties fo:margin-top="1cm"/>"#,
+            ),
+            &paragraph_style_with_inner(
+                "B",
+                r#"<style:paragraph-properties fo:margin-top="9cm"/>"#,
+            ),
         )
         .expect_err("Q-2 must block this first");
         assert_eq!(
@@ -7488,8 +8179,14 @@ mod tests {
     fn zero_reference_fingerprinted_named_style_deleted_while_users_own_style_untouched() {
         let styles = converted_styles("");
         let content = body(r#"<text:p text:style-name="MyOwnStyle">x</text:p>"#);
-        let execution =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
+        let execution = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
 
         // The metric is the **candidate count** (i.e. sidebar entries):
         // all three fingerprinted styles have zero references, so all get
@@ -7498,9 +8195,18 @@ mod tests {
         assert_eq!(execution.metric.after, 0);
 
         let rewritten = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
-        assert!(!rewritten.contains("WW8Num1"), "a fingerprinted style should have been deleted");
-        assert!(!rewritten.contains("WW_TextBody"), "a fingerprinted style should have been deleted");
-        assert!(!rewritten.contains("WW8Num2"), "text:list-style is also within the element scope");
+        assert!(
+            !rewritten.contains("WW8Num1"),
+            "a fingerprinted style should have been deleted"
+        );
+        assert!(
+            !rewritten.contains("WW_TextBody"),
+            "a fingerprinted style should have been deleted"
+        );
+        assert!(
+            !rewritten.contains("WW8Num2"),
+            "text:list-style is also within the element scope"
+        );
         assert!(
             rewritten.contains("MyOwnStyle"),
             "the user's own style is outside the fence; not a single character may change"
@@ -7511,9 +8217,18 @@ mod tests {
     fn declares_and_rewrites_only_styles_xml() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
-        let execution =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
-        assert_eq!(converted_op().declared_parts(), vec!["styles.xml".to_owned()]);
+        let execution = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
+        assert_eq!(
+            converted_op().declared_parts(),
+            vec!["styles.xml".to_owned()]
+        );
         assert_eq!(execution.rewritten.len(), 1);
         assert_eq!(execution.rewritten[0].0, "styles.xml");
     }
@@ -7522,12 +8237,24 @@ mod tests {
     fn referenced_style_is_not_deleted() {
         let styles = converted_styles("");
         let content = body(r#"<text:p text:style-name="WW8Num1">x</text:p>"#);
-        let execution =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
-        assert_eq!(execution.metric.before, 3, "the candidate count is unaffected by whether something is referenced");
+        let execution = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
+        assert_eq!(
+            execution.metric.before, 3,
+            "the candidate count is unaffected by whether something is referenced"
+        );
         assert_eq!(execution.metric.after, 1, "the referenced one must survive");
         let rewritten = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
-        assert!(rewritten.contains("WW8Num1"), "a style in use must not be deleted");
+        assert!(
+            rewritten.contains("WW8Num1"),
+            "a style in use must not be deleted"
+        );
     }
 
     /// **Pins down the choice of rule for scanning references.**
@@ -7541,9 +8268,17 @@ mod tests {
     #[test]
     fn conservative_rule_sees_reference_in_non_style_name_attribute() {
         let styles = converted_styles("");
-        let content = body(r#"<text:p><draw:frame xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" draw:name="WW8Num1"/></text:p>"#);
-        let execution =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
+        let content = body(
+            r#"<text:p><draw:frame xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" draw:name="WW8Num1"/></text:p>"#,
+        );
+        let execution = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
         assert_eq!(
             execution.metric.after, 1,
             "a token match on any attribute counts as a reference -- a local-name-based rule would miss this and delete it by mistake"
@@ -7562,11 +8297,22 @@ mod tests {
     fn reference_may_appear_only_in_another_part() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
-        let settings = br#"<?xml version="1.0" encoding="UTF-8"?><root><item name="WW8Num1"/></root>"#.to_vec();
+        let settings =
+            br#"<?xml version="1.0" encoding="UTF-8"?><root><item name="WW8Num1"/></root>"#
+                .to_vec();
 
-        let without =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
-        assert_eq!(without.metric.after, 0, "without looking at other parts, all three count as unreferenced and get deleted");
+        let without = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
+        assert_eq!(
+            without.metric.after, 0,
+            "without looking at other parts, all three count as unreferenced and get deleted"
+        );
 
         let with = execute_repair_operation(
             &content,
@@ -7576,7 +8322,10 @@ mod tests {
             &control(),
         )
         .unwrap();
-        assert_eq!(with.metric.after, 1, "a reference in another part must count, so that style survives");
+        assert_eq!(
+            with.metric.after, 1,
+            "a reference in another part must count, so that style survives"
+        );
         let rewritten = String::from_utf8(with.rewritten[0].1.clone()).unwrap();
         assert!(rewritten.contains("WW8Num1"));
     }
@@ -7593,9 +8342,18 @@ mod tests {
     fn own_declaration_does_not_count_as_a_reference() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
-        let execution =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
-        assert_eq!(execution.metric.after, 0, "if a style's own declaration counted as a reference, nothing would be deletable");
+        let execution = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
+        assert_eq!(
+            execution.metric.after, 0,
+            "if a style's own declaration counted as a reference, nothing would be deletable"
+        );
     }
 
     /// **`A2`'s red path.**
@@ -7617,12 +8375,24 @@ mod tests {
         let honest =
             execute_repair_operation(&content, &styles, &corpus, &converted_op(), &control())
                 .unwrap();
-        assert_eq!(honest.metric.after, 1, "a reference in another part must keep it alive");
+        assert_eq!(
+            honest.metric.after, 1,
+            "a reference in another part must keep it alive"
+        );
 
         // Fabricated: run the path "as if there were no extra corpus", deleting it too.
-        let rogue =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
-        assert_eq!(rogue.metric.after, 0, "the fabricated path really did delete one extra");
+        let rogue = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
+        assert_eq!(
+            rogue.metric.after, 0,
+            "the fabricated path really did delete one extra"
+        );
 
         let verdict = verify_repair_postconditions(
             &converted_op(),
@@ -7648,8 +8418,14 @@ mod tests {
     fn a2_under_deletion_must_also_be_blocked() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
-        let full =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
+        let full = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
         // Fabricate an output that "only deleted part of it": use the original styles.xml as the result.
         let mut lazy = full.clone();
         lazy.rewritten = vec![("styles.xml".to_owned(), styles.clone())];
@@ -7661,7 +8437,10 @@ mod tests {
             &lazy,
             &control(),
         );
-        assert!(verdict.is_err(), "claiming a deletion happened when nothing was deleted must be blocked: {verdict:?}");
+        assert!(
+            verdict.is_err(),
+            "claiming a deletion happened when nothing was deleted must be blocked: {verdict:?}"
+        );
     }
 
     /// **`A3`'s red path.**
@@ -7675,10 +8454,19 @@ mod tests {
     fn a3_change_to_non_candidate_style_must_be_blocked() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
-        let mut execution =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
+        let mut execution = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
         assert_eq!(execution.metric.before, 3);
-        assert_eq!(execution.metric.after, 0, "the candidate count really did drop -- that is exactly the cover");
+        assert_eq!(
+            execution.metric.after, 0,
+            "the candidate count really did drop -- that is exactly the cover"
+        );
 
         let tampered = String::from_utf8(execution.rewritten[0].1.clone())
             .unwrap()
@@ -7705,8 +8493,14 @@ mod tests {
     fn a5_output_adding_a_candidate_must_be_blocked() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
-        let mut execution =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
+        let mut execution = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
         let injected = String::from_utf8(execution.rewritten[0].1.clone())
             .unwrap()
             .replace(
@@ -7722,7 +8516,10 @@ mod tests {
             &execution,
             &control(),
         );
-        assert!(verdict.is_err(), "the output must not contain a candidate absent from the input: {verdict:?}");
+        assert!(
+            verdict.is_err(),
+            "the output must not contain a candidate absent from the input: {verdict:?}"
+        );
     }
 
     /// **`A4`'s red path**: a spreadsheet source must be rejected even when
@@ -7745,7 +8542,10 @@ mod tests {
             &converted_op(),
             &control(),
         );
-        assert!(verdict.is_err(), "the request declaring text does not make the source text: {verdict:?}");
+        assert!(
+            verdict.is_err(),
+            "the request declaring text does not make the source text: {verdict:?}"
+        );
         assert_eq!(
             verdict.unwrap_err().diagnostic().code.as_str(),
             "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED"
@@ -7771,8 +8571,13 @@ mod tests {
         for unit in r#"<root name="WW8Num1"/>"#.encode_utf16() {
             utf16.extend_from_slice(&unit.to_le_bytes());
         }
-        let verdict =
-            execute_repair_operation(&content, &styles, &extra_with(vec![utf16]), &converted_op(), &control());
+        let verdict = execute_repair_operation(
+            &content,
+            &styles,
+            &extra_with(vec![utf16]),
+            &converted_op(),
+            &control(),
+        );
         assert!(
             verdict.is_err(),
             "an incomplete reference set cannot support any deletion; the whole repair must be rejected: {verdict:?}"
@@ -7784,7 +8589,11 @@ mod tests {
             "named rejection (rule D-3), not the catch-all code"
         );
         assert!(
-            error.diagnostic().detail.as_deref().is_some_and(|d| d.contains("extra0.xml")),
+            error
+                .diagnostic()
+                .detail
+                .as_deref()
+                .is_some_and(|d| d.contains("extra0.xml")),
             "the diagnostic must name **which part** -- that is the only signal a caller can act on: {:?}",
             error.diagnostic().detail
         );
@@ -7809,8 +8618,14 @@ mod tests {
         let content = body("<text:p>x</text:p>");
 
         // Honest execution: all three candidates deleted.
-        let honest =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
+        let honest = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
         assert_eq!(honest.metric.after, 0);
 
         // Lazy execution: only one deleted, and the output goes through the
@@ -7839,7 +8654,12 @@ mod tests {
             verdict.is_err(),
             "the deleted set is a strict subset of what should be deleted -- both subset and reconstruction pass; only equality catches this: {verdict:?}"
         );
-        let detail = verdict.unwrap_err().diagnostic().detail.clone().unwrap_or_default();
+        let detail = verdict
+            .unwrap_err()
+            .diagnostic()
+            .detail
+            .clone()
+            .unwrap_or_default();
         assert!(
             detail.contains("missing="),
             "the error must name **what was left undeleted**, not just a generic message: {detail}"
@@ -7877,13 +8697,17 @@ mod tests {
         // A part declared as XML that cannot be read — if the binary split
         // applied unconditionally, it would reject the whole document.
         let unreadable = ExtraParts {
-            declared_xml: vec![("Basic/script-lb.xml".to_owned(),
-                                Ok(b"<!DOCTYPE library:library><library:library/>".to_vec()))],
+            declared_xml: vec![(
+                "Basic/script-lb.xml".to_owned(),
+                Ok(b"<!DOCTYPE library:library><library:library/>".to_vec()),
+            )],
             undeclared: Vec::new(),
         };
         let execution =
             execute_repair_operation(&content, &styles, &unreadable, &converted_op(), &control())
-                .expect("with zero candidates, an unreadable part must not reject the whole document");
+                .expect(
+                    "with zero candidates, an unreadable part must not reject the whole document",
+                );
         assert_eq!(execution.metric.before, 0, "no candidates");
         assert_eq!(
             execution.metric.after, 0,
@@ -7911,11 +8735,13 @@ mod tests {
     #[test]
     fn e7_same_unreadable_part_with_candidates_must_reject_document() {
         use crate::package_update::ExtraParts;
-        let styles = converted_styles("");   // three fingerprinted candidates
+        let styles = converted_styles(""); // three fingerprinted candidates
         let content = body("<text:p>x</text:p>");
         let unreadable = ExtraParts {
-            declared_xml: vec![("Basic/script-lb.xml".to_owned(),
-                                Ok(b"<!DOCTYPE library:library><library:library/>".to_vec()))],
+            declared_xml: vec![(
+                "Basic/script-lb.xml".to_owned(),
+                Ok(b"<!DOCTYPE library:library><library:library/>".to_vec()),
+            )],
             undeclared: Vec::new(),
         };
         // **The entry point matters**: `measure_repair_metric`'s metric is
@@ -7932,8 +8758,13 @@ mod tests {
         );
         let verdict =
             execute_repair_operation(&content, &styles, &unreadable, &converted_op(), &control());
-        let error = verdict.expect_err("with candidates present, execute must reject because of the unreadable part");
-        assert_eq!(error.diagnostic().code.as_str(), "REPAIR_XML_PART_UNREADABLE");
+        let error = verdict.expect_err(
+            "with candidates present, execute must reject because of the unreadable part",
+        );
+        assert_eq!(
+            error.diagnostic().code.as_str(),
+            "REPAIR_XML_PART_UNREADABLE"
+        );
     }
 
     /// Failing paths for the document-family criterion: position,
@@ -7948,32 +8779,53 @@ mod tests {
     #[test]
     fn four_constructions_all_rejected() {
         fn wrap(root_open: &str, inner: &str, root_close: &str) -> Vec<u8> {
-            format!(
-                r#"<?xml version="1.0" encoding="UTF-8"?>{root_open}{inner}{root_close}"#
-            ).into_bytes()
+            format!(r#"<?xml version="1.0" encoding="UTF-8"?>{root_open}{inner}{root_close}"#)
+                .into_bytes()
         }
         let ns = format!(
             r#" xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}""#
         );
         let cases: Vec<(&str, Vec<u8>)> = vec![
-            ("foreign root wrapper",
-             wrap(&format!("<wrapper{ns}>"), "<office:body><office:text/></office:body>", "</wrapper>")),
-            ("body nested inside a foreign wrapper",
-             wrap(&format!("<office:document-content{ns}>"),
-                  "<wrapper><office:body><office:text/></office:body></wrapper>",
-                  "</office:document-content>")),
-            ("chart + text: two family children",
-             wrap(&format!("<office:document-content{ns}>"),
-                  "<office:body><office:chart/><office:text/></office:body>",
-                  "</office:document-content>")),
-            ("image family (missing from the earlier list)",
-             wrap(&format!("<office:document-content{ns}>"),
-                  "<office:body><office:image/></office:body>",
-                  "</office:document-content>")),
-            ("database family (likewise)",
-             wrap(&format!("<office:document-content{ns}>"),
-                  "<office:body><office:database/></office:body>",
-                  "</office:document-content>")),
+            (
+                "foreign root wrapper",
+                wrap(
+                    &format!("<wrapper{ns}>"),
+                    "<office:body><office:text/></office:body>",
+                    "</wrapper>",
+                ),
+            ),
+            (
+                "body nested inside a foreign wrapper",
+                wrap(
+                    &format!("<office:document-content{ns}>"),
+                    "<wrapper><office:body><office:text/></office:body></wrapper>",
+                    "</office:document-content>",
+                ),
+            ),
+            (
+                "chart + text: two family children",
+                wrap(
+                    &format!("<office:document-content{ns}>"),
+                    "<office:body><office:chart/><office:text/></office:body>",
+                    "</office:document-content>",
+                ),
+            ),
+            (
+                "image family (missing from the earlier list)",
+                wrap(
+                    &format!("<office:document-content{ns}>"),
+                    "<office:body><office:image/></office:body>",
+                    "</office:document-content>",
+                ),
+            ),
+            (
+                "database family (likewise)",
+                wrap(
+                    &format!("<office:document-content{ns}>"),
+                    "<office:body><office:database/></office:body>",
+                    "</office:document-content>",
+                ),
+            ),
         ];
         for (label, xml) in &cases {
             let (xot, document) = parse(xml, &control()).unwrap();
@@ -7981,11 +8833,16 @@ mod tests {
             assert!(verdict.is_err(), "{label}: must be rejected");
         }
         // Negative control: a legitimate document is still accepted.
-        let ok = wrap(&format!("<office:document-content{ns}>"),
-                      "<office:body><office:text/></office:body>",
-                      "</office:document-content>");
+        let ok = wrap(
+            &format!("<office:document-content{ns}>"),
+            "<office:body><office:text/></office:body>",
+            "</office:document-content>",
+        );
         let (xot, document) = parse(&ok, &control()).unwrap();
-        assert!(check_text_body(&xot, document).is_ok(), "a legitimate text document must not be rejected");
+        assert!(
+            check_text_body(&xot, document).is_ok(),
+            "a legitimate text document must not be rejected"
+        );
     }
 
     /// The consequence chain of a corpus that is one entry short, on the
@@ -8017,7 +8874,12 @@ mod tests {
                 .expect("the operation should succeed with the full corpus");
         // Verify the postcondition with **the same full corpus**: passes.
         verify_repair_postconditions(
-            &converted_op(), &content, &styles, &full, &execution, &control(),
+            &converted_op(),
+            &content,
+            &styles,
+            &full,
+            &execution,
+            &control(),
         )
         .expect("recomputing with the same corpus yields an equal set, so it passes");
 
@@ -8025,10 +8887,20 @@ mod tests {
         // a named failure that says what was under-deleted.
         let short = ExtraParts::default();
         let error = verify_repair_postconditions(
-            &converted_op(), &content, &styles, &short, &execution, &control(),
+            &converted_op(),
+            &content,
+            &styles,
+            &short,
+            &execution,
+            &control(),
         )
-        .expect_err("a corpus short by one entry enlarges the recomputed doomed set, so equality breaks");
-        assert_eq!(error.diagnostic().code.as_str(), "REPAIR_POSTCONDITION_FAILED");
+        .expect_err(
+            "a corpus short by one entry enlarges the recomputed doomed set, so equality breaks",
+        );
+        assert_eq!(
+            error.diagnostic().code.as_str(),
+            "REPAIR_POSTCONDITION_FAILED"
+        );
         let detail = error.diagnostic().detail.clone().unwrap_or_default();
         assert!(
             detail.contains("missing=") && detail.contains("WW_TextBody"),
@@ -8058,7 +8930,11 @@ mod tests {
         // `parse`: a control that has already fired must yield the control
         // code.
         assert_eq!(
-            parse(&doc, &cancelled).unwrap_err().diagnostic().code.as_str(),
+            parse(&doc, &cancelled)
+                .unwrap_err()
+                .diagnostic()
+                .code
+                .as_str(),
             "CANCELLED",
             "`parse` must consult the control passed in — every control condition on the `D-3`/`D-4` paths flows out through it"
         );
@@ -8067,7 +8943,11 @@ mod tests {
         // then serialize it with the cancelled one.
         let (xot, document) = parse(&doc, &control()).unwrap();
         assert_eq!(
-            serialize(&xot, document, &cancelled).unwrap_err().diagnostic().code.as_str(),
+            serialize(&xot, document, &cancelled)
+                .unwrap_err()
+                .diagnostic()
+                .code
+                .as_str(),
             "CANCELLED",
             "`serialize` must consult the control passed in — the whole masking argument for the execution path hangs on this"
         );
@@ -8095,10 +8975,15 @@ mod tests {
         // An unreadable `content.xml` must be a named failure, **never** a
         // silent skip.
         let error = unreferenced_converted_named_styles(
-            &styles_xot, styles_doc,
+            &styles_xot,
+            styles_doc,
             b"<!DOCTYPE r><r/>",
-            &ExtraParts::default(), &control(),
-        ).expect_err("an unreadable `content.xml` must be a named failure — it is the bulk of the corpus");
+            &ExtraParts::default(),
+            &control(),
+        )
+        .expect_err(
+            "an unreadable `content.xml` must be a named failure — it is the bulk of the corpus",
+        );
         assert_eq!(error.diagnostic().code.as_str(), "XML_DTD_FORBIDDEN");
 
         // That call site must consult the control **passed in**.
@@ -8107,10 +8992,13 @@ mod tests {
             .cancellation_handle()
             .store(true, std::sync::atomic::Ordering::Release);
         let error = unreferenced_converted_named_styles(
-            &styles_xot, styles_doc,
+            &styles_xot,
+            styles_doc,
             &body("<text:p>x</text:p>"),
-            &ExtraParts::default(), &cancelled,
-        ).expect_err("the selector must stop immediately once cancelled");
+            &ExtraParts::default(),
+            &cancelled,
+        )
+        .expect_err("the selector must stop immediately once cancelled");
         assert_eq!(error.diagnostic().code.as_str(), "CANCELLED");
     }
 
@@ -8131,7 +9019,6 @@ mod tests {
     /// that it actually saves it, is a gap worth closing.**
     #[test]
     fn needs_reference_corpus_is_true_for_exactly_one_operation() {
-
         assert!(
             RepairOperation::DeleteUnusedConvertedNamedStyles.needs_reference_corpus(),
             "this operation is the one that needs the full-package scan domain"
@@ -8150,9 +9037,15 @@ mod tests {
         // exhaustiveness check, not a new mechanism.
         for family in [StyleFamily::Paragraph, StyleFamily::Text] {
             for other in [
-                RepairOperation::DeleteUnusedAutomaticStyles { style_family: family },
-                RepairOperation::ConvergeDuplicateAutomaticStyles { style_family: family },
-                RepairOperation::ExperimentalDropUnusedParagraphStyles { sabotage_part: None },
+                RepairOperation::DeleteUnusedAutomaticStyles {
+                    style_family: family,
+                },
+                RepairOperation::ConvergeDuplicateAutomaticStyles {
+                    style_family: family,
+                },
+                RepairOperation::ExperimentalDropUnusedParagraphStyles {
+                    sabotage_part: None,
+                },
             ] {
                 assert!(
                     !other.needs_reference_corpus(),
@@ -8201,10 +9094,17 @@ mod tests {
         ).into_bytes();
         let content = body("<text:p>x</text:p>");
         let execution = execute_repair_operation(
-            &content, &styles, &ExtraParts::default(), &converted_op(), &control(),
+            &content,
+            &styles,
+            &ExtraParts::default(),
+            &converted_op(),
+            &control(),
         )
         .expect("a legitimate source must not fail the operation");
-        assert_eq!(execution.metric.before, 2, "the candidates are WW8Num1 and WW8Num2");
+        assert_eq!(
+            execution.metric.before, 2,
+            "the candidates are WW8Num1 and WW8Num2"
+        );
         assert_eq!(
             execution.metric.after, 1,
             "`WW8Num2`'s only reference is inside `styles.xml` — it must survive. \
@@ -8213,8 +9113,14 @@ mod tests {
         );
         let rewritten = &execution.rewritten[0].1;
         let text = std::str::from_utf8(rewritten).unwrap();
-        assert!(text.contains("WW8Num2"), "the referenced candidate must remain in the output");
-        assert!(!text.contains("WW8Num1"), "the zero-reference candidate must still be deleted — otherwise this test is vacuous");
+        assert!(
+            text.contains("WW8Num2"),
+            "the referenced candidate must remain in the output"
+        );
+        assert!(
+            !text.contains("WW8Num1"),
+            "the zero-reference candidate must still be deleted — otherwise this test is vacuous"
+        );
     }
 
     /// **The binary split for declared-XML entries: one passing path, two
@@ -8236,33 +9142,55 @@ mod tests {
         // candidate it references survives.
         let readable = br#"<?xml version="1.0"?><r n="WW8Num1"/>"#.to_vec();
         let execution = execute_repair_operation(
-            &content, &styles,
-            &ExtraParts { declared_xml: vec![("extra0.xml".to_owned(), Ok(readable))],
-                          undeclared: Vec::new() },
-            &converted_op(), &control(),
-        ).expect("a declared part that parses must not fail the operation");
+            &content,
+            &styles,
+            &ExtraParts {
+                declared_xml: vec![("extra0.xml".to_owned(), Ok(readable))],
+                undeclared: Vec::new(),
+            },
+            &converted_op(),
+            &control(),
+        )
+        .expect("a declared part that parses must not fail the operation");
         assert_eq!(execution.metric.before, 3);
-        assert_eq!(execution.metric.after, 1, "a style referenced from another part must survive");
+        assert_eq!(
+            execution.metric.after, 1,
+            "a style referenced from another part must survive"
+        );
 
         // Failure one: the payload arm.
         let error = execute_repair_operation(
-            &content, &styles,
-            &ExtraParts { declared_xml: vec![("extra0.xml".to_owned(),
-                                              Err(UnreadableReason::ReadFailed))],
-                          undeclared: Vec::new() },
-            &converted_op(), &control(),
-        ).expect_err("an unobtainable payload must be a named failure, not a silent skip");
-        assert_eq!(error.diagnostic().code.as_str(), "REPAIR_XML_PART_UNREADABLE");
+            &content,
+            &styles,
+            &ExtraParts {
+                declared_xml: vec![("extra0.xml".to_owned(), Err(UnreadableReason::ReadFailed))],
+                undeclared: Vec::new(),
+            },
+            &converted_op(),
+            &control(),
+        )
+        .expect_err("an unobtainable payload must be a named failure, not a silent skip");
+        assert_eq!(
+            error.diagnostic().code.as_str(),
+            "REPAIR_XML_PART_UNREADABLE"
+        );
 
         // Failure two: the parse arm.
         let error = execute_repair_operation(
-            &content, &styles,
-            &ExtraParts { declared_xml: vec![("extra0.xml".to_owned(),
-                                              Ok(b"<r name=\"WW8Num1\"".to_vec()))],
-                          undeclared: Vec::new() },
-            &converted_op(), &control(),
-        ).expect_err("a parse failure must be a named failure");
-        assert_eq!(error.diagnostic().code.as_str(), "REPAIR_XML_PART_UNREADABLE");
+            &content,
+            &styles,
+            &ExtraParts {
+                declared_xml: vec![("extra0.xml".to_owned(), Ok(b"<r name=\"WW8Num1\"".to_vec()))],
+                undeclared: Vec::new(),
+            },
+            &converted_op(),
+            &control(),
+        )
+        .expect_err("a parse failure must be a named failure");
+        assert_eq!(
+            error.diagnostic().code.as_str(),
+            "REPAIR_XML_PART_UNREADABLE"
+        );
     }
 
     /// Underlying parse-failure codes are carried verbatim into `detail`,
@@ -8323,30 +9251,49 @@ mod tests {
 
         for (label, expected, bytes) in cases {
             let verdict = execute_repair_operation(
-                &content, &styles, &extra_with(vec![bytes]), &converted_op(), &control());
+                &content,
+                &styles,
+                &extra_with(vec![bytes]),
+                &converted_op(),
+                &control(),
+            );
             let error = verdict.expect_err(&format!("{label}: must fail by name"));
             assert_eq!(
-                error.diagnostic().code.as_str(), "REPAIR_XML_PART_UNREADABLE",
+                error.diagnostic().code.as_str(),
+                "REPAIR_XML_PART_UNREADABLE",
                 "{label}: the public code for a document-side rejection"
             );
             let detail = error.diagnostic().detail.clone().unwrap_or_default();
-            assert!(detail.contains(expected),
-                    "{label}: `detail` must carry the underlying code {expected} verbatim, got {detail:?}");
-            assert!(detail.contains("extra0.xml"),
-                    "{label}: `detail` must name which part it is, got {detail:?}");
+            assert!(
+                detail.contains(expected),
+                "{label}: `detail` must carry the underlying code {expected} verbatim, got {detail:?}"
+            );
+            assert!(
+                detail.contains("extra0.xml"),
+                "{label}: `detail` must name which part it is, got {detail:?}"
+            );
         }
 
         // The payload arm also carries the reason identifier and the part name.
         let error = execute_repair_operation(
-            &content, &styles,
+            &content,
+            &styles,
             &crate::package_update::ExtraParts {
-                declared_xml: vec![("Basic/lib.xml".to_owned(),
-                                    Err(crate::package_update::UnreadableReason::ReadFailed))],
-                undeclared: Vec::new() },
-            &converted_op(), &control(),
-        ).expect_err("payload arm");
+                declared_xml: vec![(
+                    "Basic/lib.xml".to_owned(),
+                    Err(crate::package_update::UnreadableReason::ReadFailed),
+                )],
+                undeclared: Vec::new(),
+            },
+            &converted_op(),
+            &control(),
+        )
+        .expect_err("payload arm");
         let detail = error.diagnostic().detail.clone().unwrap_or_default();
-        assert!(detail.contains("ReadFailed") && detail.contains("Basic/lib.xml"), "{detail:?}");
+        assert!(
+            detail.contains("ReadFailed") && detail.contains("Basic/lib.xml"),
+            "{detail:?}"
+        );
     }
 
     /// The best-effort arm for undeclared entries must not swallow resource
@@ -8365,18 +9312,30 @@ mod tests {
         let content = body("<text:p>x</text:p>");
         // A document-side read failure is skipped without raising a diagnostic or failing the operation.
         let execution = execute_repair_operation(
-            &content, &styles,
-            &ExtraParts { declared_xml: Vec::new(),
-                          undeclared: vec![b"<r name=\"WW8Num1\"".to_vec()] },
-            &converted_op(), &control(),
-        ).expect("an undeclared entry that cannot be read must not reject the whole document");
-        assert_eq!(execution.metric.after, 0, "that part's tokens do not join the corpus (best-effort arm)");
+            &content,
+            &styles,
+            &ExtraParts {
+                declared_xml: Vec::new(),
+                undeclared: vec![b"<r name=\"WW8Num1\"".to_vec()],
+            },
+            &converted_op(),
+            &control(),
+        )
+        .expect("an undeclared entry that cannot be read must not reject the whole document");
+        assert_eq!(
+            execution.metric.after, 0,
+            "that part's tokens do not join the corpus (best-effort arm)"
+        );
 
         // A resource limit must **pass through unchanged**, not be swallowed by the best-effort arm.
         let deep = {
             let mut s = String::from(r#"<?xml version="1.0"?>"#);
-            for _ in 0..300 { s.push_str("<a>"); }
-            for _ in 0..300 { s.push_str("</a>"); }
+            for _ in 0..300 {
+                s.push_str("<a>");
+            }
+            for _ in 0..300 {
+                s.push_str("</a>");
+            }
             s.into_bytes()
         };
         let execution = execute_repair_operation(
@@ -8384,7 +9343,10 @@ mod tests {
             &ExtraParts { declared_xml: Vec::new(), undeclared: vec![deep] },
             &converted_op(), &control(),
         ).expect("an **undeclared** part that exceeds the depth limit is a document-side property and must be skipped, not fail the whole operation");
-        assert_eq!(execution.metric.after, 0, "that part's tokens do not join the corpus");
+        assert_eq!(
+            execution.metric.after, 0,
+            "that part's tokens do not join the corpus"
+        );
 
         // **Exercising the extracted handler function directly** -- an
         // end-to-end construction would need the budget to expire partway
@@ -8426,7 +9388,10 @@ mod tests {
         for code in ["CANCELLED", "DEADLINE_EXCEEDED"] {
             assert_eq!(
                 undeclared_part_failure(PackageError::code(code), &healthy)
-                    .unwrap_err().diagnostic().code.as_str(),
+                    .unwrap_err()
+                    .diagnostic()
+                    .code
+                    .as_str(),
                 code,
                 "a control-class code must pass through unchanged, regardless of whether the current control is healthy"
             );
@@ -8443,7 +9408,10 @@ mod tests {
             .store(true, std::sync::atomic::Ordering::Release);
         assert_eq!(
             undeclared_part_failure(PackageError::code("XML_MALFORMED"), &cancelled)
-                .unwrap_err().diagnostic().code.as_str(),
+                .unwrap_err()
+                .diagnostic()
+                .code
+                .as_str(),
             "CANCELLED",
             "must not be silently skipped when the budget has run out -- this does not depend on the code's name, so it is not affected by naming drift"
         );
@@ -8468,27 +9436,55 @@ mod tests {
         // 1. Depth limit: end-to-end, deterministic construction.
         let deep = {
             let mut s = String::from(r#"<?xml version="1.0"?>"#);
-            for _ in 0..300 { s.push_str("<a>"); }
-            for _ in 0..300 { s.push_str("</a>"); }
+            for _ in 0..300 {
+                s.push_str("<a>");
+            }
+            for _ in 0..300 {
+                s.push_str("</a>");
+            }
             s.into_bytes()
         };
         let error = execute_repair_operation(
-            &content, &styles, &extra_with(vec![deep]), &converted_op(), &control())
-            .expect_err("exceeding the depth limit must fail");
-        assert_eq!(error.diagnostic().code.as_str(), "XML_LIMIT_DEPTH",
-                   "a resource condition must pass through unchanged, not be relabeled as an operation-facing code");
-        assert_eq!(error.diagnostic().part.as_deref(), Some("extra0.xml"),
-                   "`enforce_limit()` hardcodes content.xml; when passing the error through, the real part name must still be filled in");
+            &content,
+            &styles,
+            &extra_with(vec![deep]),
+            &converted_op(),
+            &control(),
+        )
+        .expect_err("exceeding the depth limit must fail");
+        assert_eq!(
+            error.diagnostic().code.as_str(),
+            "XML_LIMIT_DEPTH",
+            "a resource condition must pass through unchanged, not be relabeled as an operation-facing code"
+        );
+        assert_eq!(
+            error.diagnostic().part.as_deref(),
+            Some("extra0.xml"),
+            "`enforce_limit()` hardcodes content.xml; when passing the error through, the real part name must still be filled in"
+        );
 
         // 2. Single-entry size limit: the payload arm, same code as when content.xml goes through read_part().
         let error = execute_repair_operation(
-            &content, &styles,
-            &ExtraParts { declared_xml: vec![("Big.xml".to_owned(),
-                Err(UnreadableReason::ResourceLimit { actual: 9, allowed: 8 }))],
-                undeclared: Vec::new() },
-            &converted_op(), &control(),
-        ).expect_err("exceeding the single-entry limit must fail");
-        assert_eq!(error.diagnostic().code.as_str(), "LIMIT_ENTRY_SIZE_EXCEEDED");
+            &content,
+            &styles,
+            &ExtraParts {
+                declared_xml: vec![(
+                    "Big.xml".to_owned(),
+                    Err(UnreadableReason::ResourceLimit {
+                        actual: 9,
+                        allowed: 8,
+                    }),
+                )],
+                undeclared: Vec::new(),
+            },
+            &converted_op(),
+            &control(),
+        )
+        .expect_err("exceeding the single-entry limit must fail");
+        assert_eq!(
+            error.diagnostic().code.as_str(),
+            "LIMIT_ENTRY_SIZE_EXCEEDED"
+        );
         assert_eq!(error.diagnostic().part.as_deref(), Some("Big.xml"));
         assert_eq!(error.diagnostic().actual, Some(9));
         assert_eq!(error.diagnostic().allowed, Some(8));
@@ -8511,10 +9507,13 @@ mod tests {
         // construction -- not something a permanent test suite should rely
         // on to avoid flakiness.
         for code in ["DEADLINE_EXCEEDED", "CANCELLED"] {
-            let passed = declared_xml_parse_failure(
-                "Big.xml", PackageError::new(Diagnostic::error(code)));
-            assert_eq!(passed.diagnostic().code.as_str(), code,
-                       "a control-class code must be let through unchanged -- overwriting it would tell the caller \"the document could not be read\", which is false");
+            let passed =
+                declared_xml_parse_failure("Big.xml", PackageError::new(Diagnostic::error(code)));
+            assert_eq!(
+                passed.diagnostic().code.as_str(),
+                code,
+                "a control-class code must be let through unchanged -- overwriting it would tell the caller \"the document could not be read\", which is false"
+            );
             // `part` is a property of the **core layer**. The protocol
             // layer does not attach a diagnostic to control-class
             // conditions, so this assertion is not a claim about the
@@ -8526,8 +9525,13 @@ mod tests {
         // otherwise all four cases above could be satisfied by an
         // unconditional pass-through.
         let relabelled = declared_xml_parse_failure(
-            "Big.xml", PackageError::new(Diagnostic::error("XML_MALFORMED")));
-        assert_eq!(relabelled.diagnostic().code.as_str(), "REPAIR_XML_PART_UNREADABLE");
+            "Big.xml",
+            PackageError::new(Diagnostic::error("XML_MALFORMED")),
+        );
+        assert_eq!(
+            relabelled.diagnostic().code.as_str(),
+            "REPAIR_XML_PART_UNREADABLE"
+        );
     }
 
     /// The same malformed bytes are handled differently depending on
@@ -8554,7 +9558,10 @@ mod tests {
         let verdict =
             execute_repair_operation(&content, &styles, &declared, &converted_op(), &control());
         let error = verdict.expect_err("declared as XML and unreadable => must be refused");
-        assert_eq!(error.diagnostic().code.as_str(), "REPAIR_XML_PART_UNREADABLE");
+        assert_eq!(
+            error.diagnostic().code.as_str(),
+            "REPAIR_XML_PART_UNREADABLE"
+        );
 
         // Not declared as XML by the manifest ⇒ skipped, **does not** reject
         // the whole document, and makes no completeness claim.
@@ -8582,10 +9589,16 @@ mod tests {
         let content = body("<text:p>x</text:p>");
         let hidden = br#"<?xml version="1.0"?><r n="WW8Num1"/>"#.to_vec();
         let execution = execute_repair_operation(
-            &content, &styles,
-            &ExtraParts { declared_xml: Vec::new(), undeclared: vec![hidden] },
-            &converted_op(), &control(),
-        ).unwrap();
+            &content,
+            &styles,
+            &ExtraParts {
+                declared_xml: Vec::new(),
+                undeclared: vec![hidden],
+            },
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
         assert_eq!(
             execution.metric.after, 1,
             "readable content is included -- scanning more can only delete less; this arm makes no completeness claim, but that does not mean it has no effect"
@@ -8601,14 +9614,33 @@ mod tests {
             .into_bytes()
         }
         let cases = [
-            ("a genuine text document", "<office:body><office:text/></office:body>", true),
+            (
+                "a genuine text document",
+                "<office:body><office:text/></office:body>",
+                true,
+            ),
             // **This is the key case**: an earlier version incorrectly accepted it.
-            ("one body with two family children",
-             "<office:body><office:spreadsheet/><office:text/></office:body>", false),
-            ("two body elements", "<office:body><office:spreadsheet/></office:body><office:body><office:text/></office:body>", false),
-            ("a nested body", "<office:body><office:spreadsheet><office:body><office:text/></office:body></office:spreadsheet></office:body>", false),
+            (
+                "one body with two family children",
+                "<office:body><office:spreadsheet/><office:text/></office:body>",
+                false,
+            ),
+            (
+                "two body elements",
+                "<office:body><office:spreadsheet/></office:body><office:body><office:text/></office:body>",
+                false,
+            ),
+            (
+                "a nested body",
+                "<office:body><office:spreadsheet><office:body><office:text/></office:body></office:spreadsheet></office:body>",
+                false,
+            ),
             ("body with no family child", "<office:body/>", false),
-            ("spreadsheet", "<office:body><office:spreadsheet/></office:body>", false),
+            (
+                "spreadsheet",
+                "<office:body><office:spreadsheet/></office:body>",
+                false,
+            ),
         ];
         for (label, inner, expect_ok) in cases {
             let (xot, document) = parse(&doc(inner), &control()).unwrap();
@@ -8618,7 +9650,10 @@ mod tests {
                 expect_ok,
                 "{label}: expected {}, got {:?}",
                 if expect_ok { "accept" } else { "reject" },
-                verdict.as_ref().err().map(|e| e.diagnostic().detail.clone())
+                verdict
+                    .as_ref()
+                    .err()
+                    .map(|e| e.diagnostic().detail.clone())
             );
         }
     }
@@ -8633,14 +9668,26 @@ mod tests {
 
         for (label, op) in [
             ("converted_named", converted_op()),
-            ("delete", RepairOperation::DeleteUnusedAutomaticStyles {
-                style_family: StyleFamily::Paragraph,
-            }),
-            ("converge", RepairOperation::ConvergeDuplicateAutomaticStyles {
-                style_family: StyleFamily::Paragraph,
-            }),
+            (
+                "delete",
+                RepairOperation::DeleteUnusedAutomaticStyles {
+                    style_family: StyleFamily::Paragraph,
+                },
+            ),
+            (
+                "converge",
+                RepairOperation::ConvergeDuplicateAutomaticStyles {
+                    style_family: StyleFamily::Paragraph,
+                },
+            ),
         ] {
-            let verdict = measure_repair_metric(&op, &decoy, &styles, &crate::package_update::ExtraParts::default(), &control());
+            let verdict = measure_repair_metric(
+                &op,
+                &decoy,
+                &styles,
+                &crate::package_update::ExtraParts::default(),
+                &control(),
+            );
             assert!(verdict.is_err(), "{label}: the decoy must be rejected");
             assert_eq!(
                 verdict.unwrap_err().diagnostic().code.as_str(),
@@ -8657,12 +9704,24 @@ mod tests {
         let styles = converted_styles("");
         for (label, op) in [
             ("converted_named", converted_op()),
-            ("delete", RepairOperation::DeleteUnusedAutomaticStyles {
-                style_family: StyleFamily::Paragraph,
-            }),
+            (
+                "delete",
+                RepairOperation::DeleteUnusedAutomaticStyles {
+                    style_family: StyleFamily::Paragraph,
+                },
+            ),
         ] {
-            let verdict = measure_repair_metric(&op, &doc, &styles, &crate::package_update::ExtraParts::default(), &control());
-            assert!(verdict.is_ok(), "{label}: a legitimate text document must not be rejected: {verdict:?}");
+            let verdict = measure_repair_metric(
+                &op,
+                &doc,
+                &styles,
+                &crate::package_update::ExtraParts::default(),
+                &control(),
+            );
+            assert!(
+                verdict.is_ok(),
+                "{label}: a legitimate text document must not be rejected: {verdict:?}"
+            );
         }
     }
 
@@ -8676,7 +9735,13 @@ mod tests {
         )
         .into_bytes();
         let styles = converted_styles("");
-        let verdict = measure_repair_metric(&converted_op(), &no_body, &styles, &crate::package_update::ExtraParts::default(), &control());
+        let verdict = measure_repair_metric(
+            &converted_op(),
+            &no_body,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &control(),
+        );
         assert!(verdict.is_err(), "must reject when office:body is absent");
     }
 
@@ -8684,14 +9749,30 @@ mod tests {
     fn postcondition_blocks_rewrite_of_undeclared_part() {
         let styles = converted_styles("");
         let content = body("<text:p>x</text:p>");
-        let mut execution =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
+        let mut execution = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
         // Forged: additionally rewrites an undeclared part.
         execution
             .rewritten
             .push(("content.xml".to_owned(), content.clone()));
-        let verdict = verify_repair_postconditions(&converted_op(), &content, &styles, &crate::package_update::ExtraParts::default(), &execution, &control());
-        assert!(verdict.is_err(), "rewriting a part other than styles.xml must be blocked");
+        let verdict = verify_repair_postconditions(
+            &converted_op(),
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        );
+        assert!(
+            verdict.is_err(),
+            "rewriting a part other than styles.xml must be blocked"
+        );
     }
 
     /// "Nothing to do" must be a **termination signal**, not a postcondition
@@ -8709,11 +9790,30 @@ mod tests {
         let content = body(
             r#"<text:p text:style-name="WW8Num1"><text:span text:style-name="WW_TextBody" text:class-names="WW8Num2">x</text:span></text:p>"#,
         );
-        let execution =
-            execute_repair_operation(&content, &styles, &crate::package_update::ExtraParts::default(), &converted_op(), &control()).unwrap();
-        assert_eq!(execution.metric.before, execution.metric.after, "nothing can be deleted");
-        let verdict = verify_repair_postconditions(&converted_op(), &content, &styles, &crate::package_update::ExtraParts::default(), &execution, &control());
-        assert!(verdict.is_ok(), "having nothing to do is not a postcondition violation: {verdict:?}");
+        let execution = execute_repair_operation(
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &converted_op(),
+            &control(),
+        )
+        .unwrap();
+        assert_eq!(
+            execution.metric.before, execution.metric.after,
+            "nothing can be deleted"
+        );
+        let verdict = verify_repair_postconditions(
+            &converted_op(),
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &execution,
+            &control(),
+        );
+        assert!(
+            verdict.is_ok(),
+            "having nothing to do is not a postcondition violation: {verdict:?}"
+        );
     }
 
     #[test]
@@ -8723,11 +9823,19 @@ mod tests {
         )
         .into_bytes();
         let content = body("<text:p>x</text:p>");
-        let before =
-            measure_repair_metric(&converted_op(), &content, &styles, &crate::package_update::ExtraParts::default(), &control()).unwrap();
-        assert_eq!(before, 0, "only direct children of office:styles are considered, not a recursive search");
+        let before = measure_repair_metric(
+            &converted_op(),
+            &content,
+            &styles,
+            &crate::package_update::ExtraParts::default(),
+            &control(),
+        )
+        .unwrap();
+        assert_eq!(
+            before, 0,
+            "only direct children of office:styles are considered, not a recursive search"
+        );
     }
-
 
     // ================================================================
     // Fixtures for the `G7` prototype. Each item below has both a
@@ -8753,14 +9861,18 @@ mod tests {
     /// be rejected, because `P2'` evaluates the raw bytes before any parsing
     /// happens.
     #[test]
-    fn prototype_f1_rejects_when_out_of_table_entry_contains_target_name_regardless_of_parse_outcome() {
+    fn prototype_f1_rejects_when_out_of_table_entry_contains_target_name_regardless_of_parse_outcome()
+     {
         let styles = converted_styles("");
         let content = body(r#"<text:p text:style-name="WW8Num1">x</text:p>"#);
 
         let unparseable = extra_with_undeclared(b"\x00\x01WW8Num1 not xml at all".to_vec());
         let verdict =
             execute_repair_operation(&content, &styles, &unparseable, &rename_op(), &control());
-        assert!(verdict.is_err(), "F1 passing case: an out-of-table entry containing the target name must be rejected");
+        assert!(
+            verdict.is_err(),
+            "F1 passing case: an out-of-table entry containing the target name must be rejected"
+        );
 
         let mut deep = String::new();
         for _ in 0..300 {
@@ -8779,9 +9891,11 @@ mod tests {
         );
 
         let clean = extra_with_undeclared(b"nothing to see here".to_vec());
-        let verdict =
-            execute_repair_operation(&content, &styles, &clean, &rename_op(), &control());
-        assert!(verdict.is_ok(), "an out-of-table entry that does not contain the target name must not cause the operation to be rejected");
+        let verdict = execute_repair_operation(&content, &styles, &clean, &rename_op(), &control());
+        assert!(
+            verdict.is_ok(),
+            "an out-of-table entry that does not contain the target name must not cause the operation to be rejected"
+        );
     }
 
     /// F2: the needle is **UTF-8** here. A non-UTF-8 encoding is a known,
@@ -8797,10 +9911,19 @@ mod tests {
             "F2 success case: a UTF-8 needle must be found"
         );
 
-        let utf16: Vec<u8> = "WW8Num1".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let utf16: Vec<u8> = "WW8Num1"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
         assert!(
-            execute_repair_operation(&content, &styles, &extra_with_undeclared(utf16), &rename_op(), &control())
-                .is_ok(),
+            execute_repair_operation(
+                &content,
+                &styles,
+                &extra_with_undeclared(utf16),
+                &rename_op(),
+                &control()
+            )
+            .is_ok(),
             "F2 failure case: a UTF-16 needle is not found — this is a documented gap in the scan's coverage, not a defect"
         );
     }
@@ -8821,7 +9944,10 @@ mod tests {
             &rename_op(),
             &control(),
         );
-        assert!(verdict.is_err(), "F3: two declarations with the same name must be rejected by `P1`");
+        assert!(
+            verdict.is_err(),
+            "F3: two declarations with the same name must be rejected by `P1`"
+        );
     }
 
     /// F4: one paragraph-family declaration and one list-style declaration
@@ -8843,7 +9969,10 @@ mod tests {
             &rename_op(),
             &control(),
         );
-        assert!(verdict.is_err(), "F4: the same name across declaration kinds must be rejected by `P1`");
+        assert!(
+            verdict.is_err(),
+            "F4: the same name across declaration kinds must be rejected by `P1`"
+        );
     }
 
     /// F5: a value containing whitespace on a single-value carrier is
@@ -8854,7 +9983,9 @@ mod tests {
         // `text:p@text:style-name` is a single-value carrier. With the
         // value `WW8Num1 x`, tokenizing would match the first token, but
         // whole-value comparison does not.
-        let content = body(r#"<text:p text:style-name="WW8Num1 x">y</text:p><text:p text:style-name="WW8Num1">z</text:p>"#);
+        let content = body(
+            r#"<text:p text:style-name="WW8Num1 x">y</text:p><text:p text:style-name="WW8Num1">z</text:p>"#,
+        );
         let execution = execute_repair_operation(
             &content,
             &styles,
@@ -8886,8 +10017,15 @@ mod tests {
             execute_repair_operation(&content, &styles, &extra, &rename_op(), &control())
                 .expect("the success case must succeed");
         assert!(
-            verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &execution, &control())
-                .is_ok(),
+            verify_repair_postconditions(
+                &rename_op(),
+                &content,
+                &styles,
+                &extra,
+                &execution,
+                &control()
+            )
+            .is_ok(),
             "F6 success case: an untampered output must pass the postcondition"
         );
         for (name, bytes) in &mut execution.rewritten {
@@ -8897,12 +10035,18 @@ mod tests {
             }
         }
         assert!(
-            verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &execution, &control())
-                .is_err(),
+            verify_repair_postconditions(
+                &rename_op(),
+                &content,
+                &styles,
+                &extra,
+                &execution,
+                &control()
+            )
+            .is_err(),
             "the postcondition must fire when the new name does not come from the naming predicate"
         );
     }
-
 
     /// Failure path: postcondition 1 (the rewrite table must not escape the declared set).
     #[test]
@@ -8916,8 +10060,15 @@ mod tests {
             .rewritten
             .push(("meta.xml".to_owned(), b"<x/>".to_vec()));
         assert!(
-            verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &execution, &control())
-                .is_err(),
+            verify_repair_postconditions(
+                &rename_op(),
+                &content,
+                &styles,
+                &extra,
+                &execution,
+                &control()
+            )
+            .is_err(),
             "postcondition 1: rewriting an undeclared part must be blocked"
         );
     }
@@ -8936,8 +10087,15 @@ mod tests {
             }
         }
         assert!(
-            verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &execution, &control())
-                .is_err(),
+            verify_repair_postconditions(
+                &rename_op(),
+                &content,
+                &styles,
+                &extra,
+                &execution,
+                &control()
+            )
+            .is_err(),
             "postcondition 2: a tampered output must be blocked"
         );
     }
@@ -8959,34 +10117,61 @@ mod tests {
             "success case: the response must carry rename pairs"
         );
         assert!(
-            verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &execution, &control())
-                .is_ok(),
+            verify_repair_postconditions(
+                &rename_op(),
+                &content,
+                &styles,
+                &extra,
+                &execution,
+                &control()
+            )
+            .is_ok(),
             "the success case must pass"
         );
 
         let mut stripped = execution.clone();
         stripped.renamed.clear();
         assert!(
-            verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &stripped, &control())
-                .is_err(),
+            verify_repair_postconditions(
+                &rename_op(),
+                &content,
+                &styles,
+                &extra,
+                &stripped,
+                &control()
+            )
+            .is_err(),
             "postcondition 3, failure case 1: clearing the rename pairs must be blocked"
         );
 
         let mut wrong = execution.clone();
         wrong.renamed[0].new_name = "SomethingElse".to_owned();
         assert!(
-            verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &wrong, &control())
-                .is_err(),
+            verify_repair_postconditions(
+                &rename_op(),
+                &content,
+                &styles,
+                &extra,
+                &wrong,
+                &control()
+            )
+            .is_err(),
             "postcondition 3, failure case 2: a rename pair whose new name does not match reality must be blocked"
         );
 
         let mut resited = execution.clone();
         resited.renamed[0].site = "styles.xml|bogus|paragraph|0".to_owned();
         assert!(
-            verify_repair_postconditions(&rename_op(), &content, &styles, &extra, &resited, &control())
-                .is_err(),
+            verify_repair_postconditions(
+                &rename_op(),
+                &content,
+                &styles,
+                &extra,
+                &resited,
+                &control()
+            )
+            .is_err(),
             "postcondition 3, failure case 3: a wrong declaration-site key must be blocked"
         );
     }
-
 }

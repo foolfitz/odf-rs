@@ -697,8 +697,13 @@ pub fn mutate_style_operation(
             }
             let in_auto =
                 resolve_family_style(&content.xot, auto_root, expected_style_name, family)?;
-            let users =
-                style_user_count(&content.xot, text_root, auto_root, expected_style_name, family);
+            let users = style_user_count(
+                &content.xot,
+                text_root,
+                auto_root,
+                expected_style_name,
+                family,
+            );
             if let (Some(style), 1) = (in_auto, users) {
                 apply_assignment(&mut content.xot, style, assignment, family)?;
                 report.mode = "in-place".to_owned();
@@ -1363,9 +1368,8 @@ mod tests {
     }
 
     fn cell(style_name: Option<&str>, extra: &str) -> String {
-        let anchor = style_name.map_or_else(String::new, |name| {
-            format!(r#" table:style-name="{name}""#)
-        });
+        let anchor =
+            style_name.map_or_else(String::new, |name| format!(r#" table:style-name="{name}""#));
         format!(r#"<table:table-cell{anchor}{extra}><text:p>x</text:p></table:table-cell>"#)
     }
 
@@ -1493,8 +1497,18 @@ mod tests {
             TABLE_NS,
             "covered-table-cell"
         ));
-        assert!(is_element(&part.xot, at(&[2, 2, 0]), TABLE_NS, "table-cell"));
-        assert!(is_element(&part.xot, at(&[2, 3, 0]), TABLE_NS, "table-cell"));
+        assert!(is_element(
+            &part.xot,
+            at(&[2, 2, 0]),
+            TABLE_NS,
+            "table-cell"
+        ));
+        assert!(is_element(
+            &part.xot,
+            at(&[2, 3, 0]),
+            TABLE_NS,
+            "table-cell"
+        ));
 
         for (label, path) in [
             ("table:covered-table-cell", vec![2usize, 2, 1]),
@@ -1523,7 +1537,8 @@ mod tests {
         // Accepted case: both cell landings are accepted, and their family
         // resolves to `table-cell`.
         for path in [vec![2usize, 2, 0], vec![2usize, 3, 0]] {
-            let node = navigate_paragraph(&part.xot, text_root, &path).expect("cell landing must be accepted");
+            let node = navigate_paragraph(&part.xot, text_root, &path)
+                .expect("cell landing must be accepted");
             assert!(is_element(&part.xot, node, TABLE_NS, "table-cell"));
             assert_eq!(
                 landing_family(&part.xot, node),
@@ -1593,7 +1608,10 @@ mod tests {
     /// for a bare cell".**
     #[test]
     fn cell_with_no_style_name_or_mismatched_precondition_fails_closed() {
-        let automatic = format!("{PARA_P1}{COL_CO1}{ROW_RO1}{}", cell_style("CE1", "#eeeeee"));
+        let automatic = format!(
+            "{PARA_P1}{COL_CO1}{ROW_RO1}{}",
+            cell_style("CE1", "#eeeeee")
+        );
         let content = one_row_table(
             &automatic,
             &format!("{}{}", cell(None, ""), cell(Some("CE1"), "")),
@@ -1687,7 +1705,10 @@ mod tests {
     /// are still accepted on a paragraph.
     #[test]
     fn cell_key_whitelist_accepts_only_three_property_elements_and_two_prefixes() {
-        let automatic = format!("{PARA_P1}{COL_CO1}{ROW_RO1}{}", cell_style("CE1", "#eeeeee"));
+        let automatic = format!(
+            "{PARA_P1}{COL_CO1}{ROW_RO1}{}",
+            cell_style("CE1", "#eeeeee")
+        );
         let content = one_row_table(
             &automatic,
             &format!("{}{}", cell(Some("CE1"), ""), cell(None, "")),
@@ -1810,7 +1831,10 @@ mod tests {
     /// missing any category would leave that assertion group unable to fail.
     #[test]
     fn covered_cells_default_cell_style_and_inheritors_all_count_as_users() {
-        let base = format!("{PARA_P1}{COL_CO1}{ROW_RO1}{}", cell_style("CE1", "#eeeeee"));
+        let base = format!(
+            "{PARA_P1}{COL_CO1}{ROW_RO1}{}",
+            cell_style("CE1", "#eeeeee")
+        );
         let styles = cell_styles("", "");
         let lone = cell(Some("CE1"), "");
         let bare = cell(None, "");
@@ -1819,7 +1843,8 @@ mod tests {
         let with_covered = one_row_table(&base, &format!("{lone}{}", covered_cell("CE1")));
         let without_covered = one_row_table(&base, &format!("{lone}{bare}"));
         // (b) a column's table:default-cell-style-name
-        let default_column = r#"<table:table-column table:style-name="CO1" table:default-cell-style-name="CE1"/>"#;
+        let default_column =
+            r#"<table:table-column table:style-name="CO1" table:default-cell-style-name="CE1"/>"#;
         let with_default = cell_content(
             &base,
             &format!(
@@ -1864,7 +1889,10 @@ mod tests {
     /// Exactly one user ⇒ in-place, and **no new style is created**.
     #[test]
     fn single_user_cell_is_edited_in_place_without_creating_a_new_style() {
-        let automatic = format!("{PARA_P1}{COL_CO1}{ROW_RO1}{}", cell_style("CE1", "#eeeeee"));
+        let automatic = format!(
+            "{PARA_P1}{COL_CO1}{ROW_RO1}{}",
+            cell_style("CE1", "#eeeeee")
+        );
         let content = one_row_table(
             &automatic,
             &format!("{}{}", cell(Some("CE1"), ""), cell(None, "")),
@@ -1923,7 +1951,10 @@ mod tests {
         );
         assert_eq!(outcome.report.mode, "copy-on-write");
         let after = changed_content(&outcome);
-        assert!(after.contains(definition), "original definition was modified: {after}");
+        assert!(
+            after.contains(definition),
+            "original definition was modified: {after}"
+        );
         assert!(after.contains(concat!(
             r#"<style:style style:name="P7OP1" style:family="table-cell""#,
             r#" style:parent-style-name="CELLBASE" style:data-style-name="N1">"#,
@@ -1958,7 +1989,10 @@ mod tests {
             &styles,
             &set_cell(vec![2, 2, 0], "S1", CELL_KEY, CELL_VALUE),
         ));
-        assert!(from_cell.contains(&paragraph_s1), "paragraph S1 was modified");
+        assert!(
+            from_cell.contains(&paragraph_s1),
+            "paragraph S1 was modified"
+        );
         assert!(from_cell.contains(&cell_style("S1", "#ffff00")));
 
         let from_paragraph = changed_content(&run_on(
@@ -1970,7 +2004,10 @@ mod tests {
                 assignment: assignment("style:paragraph-properties/fo:margin-left", "2in"),
             },
         ));
-        assert!(from_paragraph.contains(&cell_s1), "table-cell S1 was modified");
+        assert!(
+            from_paragraph.contains(&cell_s1),
+            "table-cell S1 was modified"
+        );
         assert!(from_paragraph.contains(&paragraph_style("S1", "2in")));
     }
 
@@ -2255,7 +2292,10 @@ mod tests {
         assert!(outcome.styles_bytes.is_none());
         let after = changed_content(&outcome);
         // All three definitions are unchanged byte-for-byte.
-        assert!(after.contains(&format!("{p1}{s1}{s1_other}")), "a definition was modified: {after}");
+        assert!(
+            after.contains(&format!("{p1}{s1}{s1_other}")),
+            "a definition was modified: {after}"
+        );
         // Only the target paragraph is reanchored.
         assert_eq!(after.matches(r#"text:style-name="S1""#).count(), 1);
         assert_eq!(after.matches(r#"text:style-name="P1""#).count(), 0);
@@ -2294,14 +2334,20 @@ mod tests {
             &styles,
             &set_cell(vec![2, 2, 0], "S1", CELL_KEY, CELL_VALUE),
         ));
-        assert!(from_cell.contains(&paragraph_s1), "paragraph S1 was modified");
+        assert!(
+            from_cell.contains(&paragraph_s1),
+            "paragraph S1 was modified"
+        );
         assert!(from_cell.contains(&cell_style("S1", CELL_VALUE)));
         let from_paragraph = changed_content(&run_on(
             &cross_family,
             &styles,
             &paragraph_at(1, "S1", "2in"),
         ));
-        assert!(from_paragraph.contains(&cell_s1), "table-cell S1 was modified");
+        assert!(
+            from_paragraph.contains(&cell_s1),
+            "table-cell S1 was modified"
+        );
         assert!(from_paragraph.contains(&paragraph_style("S1", "2in")));
 
         // Cross-part: same name, same family, `style-name` mode.
@@ -2401,9 +2447,8 @@ mod tests {
     /// A `draw:frame`. `extra` is additional attributes, `inner` is the
     /// child content.
     fn frame(style_name: Option<&str>, extra: &str, inner: &str) -> String {
-        let anchor = style_name.map_or_else(String::new, |name| {
-            format!(r#" draw:style-name="{name}""#)
-        });
+        let anchor =
+            style_name.map_or_else(String::new, |name| format!(r#" draw:style-name="{name}""#));
         format!(
             concat!(
                 r#"<draw:frame{}{} text:anchor-type="paragraph""#,
@@ -2516,7 +2561,10 @@ mod tests {
         // The landing really is `draw:frame`, and its family resolves to `graphic`.
         for index in 0..3 {
             let node = node_at(&part, text_root, &[1, index]);
-            assert!(is_element(&part.xot, node, DRAW_NAMESPACE, "frame"), "{index}");
+            assert!(
+                is_element(&part.xot, node, DRAW_NAMESPACE, "frame"),
+                "{index}"
+            );
             assert_eq!(
                 landing_family(&part.xot, node),
                 Some(StyleFamily::Graphic),
@@ -2541,7 +2589,10 @@ mod tests {
         assert_eq!(outcome.report.changed_part, "content.xml");
         assert_eq!(outcome.report.matched_target, "paragraph-path:1/0");
         let after = changed_content(&outcome);
-        assert!(!after.contains("P7OP"), "in-place created a new style anyway: {after}");
+        assert!(
+            !after.contains("P7OP"),
+            "in-place created a new style anyway: {after}"
+        );
         // The carrier is `draw:style-name`: GR1's definition is edited, GR2
         // is unchanged byte-for-byte.
         assert!(after.contains(concat!(
@@ -2616,7 +2667,10 @@ mod tests {
         let after = changed_content(&outcome);
         // Original definition unchanged byte-for-byte: the literal text as
         // written in the input still appears verbatim in the output.
-        assert!(after.contains(&definition), "original GR1 definition was modified: {after}");
+        assert!(
+            after.contains(&definition),
+            "original GR1 definition was modified: {after}"
+        );
         // New style: graphic family, deep-copies the original attributes and
         // children, plus the assignment.
         assert!(after.contains(concat!(
@@ -2684,7 +2738,10 @@ mod tests {
         assert!(outcome.styles_bytes.is_none());
 
         let after = changed_content(&outcome);
-        assert!(after.contains(definition), "original GR1 definition was modified: {after}");
+        assert!(
+            after.contains(definition),
+            "original GR1 definition was modified: {after}"
+        );
         // Preserved in full: the parent link and all three children are
         // present, with the assignment landing on graphic-properties.
         assert!(after.contains(concat!(
@@ -2698,13 +2755,12 @@ mod tests {
         // pointing at `Graphics`; **no** parent link pointing at the
         // original automatic style `GR1` is added.
         assert_eq!(
-            after.matches(r#"style:parent-style-name="Graphics""#).count(),
+            after
+                .matches(r#"style:parent-style-name="Graphics""#)
+                .count(),
             2
         );
-        assert_eq!(
-            after.matches(r#"style:parent-style-name="GR1""#).count(),
-            0
-        );
+        assert_eq!(after.matches(r#"style:parent-style-name="GR1""#).count(), 0);
         // The other frame is still anchored on GR1 ⇒ its computed style is unchanged.
         assert_eq!(after.matches(r#"draw:style-name="GR1""#).count(), 1);
         assert_eq!(after.matches(r#"draw:style-name="P7OP1""#).count(), 1);
@@ -2761,7 +2817,10 @@ mod tests {
             // `style:graphic-properties` × four prefixes, `style:` included.
             ("style:graphic-properties/fo:margin-left", "1cm"),
             ("style:graphic-properties/style:wrap", "parallel"),
-            ("style:graphic-properties/style:number-wrapped-paragraphs", "2"),
+            (
+                "style:graphic-properties/style:number-wrapped-paragraphs",
+                "2",
+            ),
             ("style:graphic-properties/draw:fill", "bitmap"),
             ("style:graphic-properties/svg:stroke-width", "0.05cm"),
             // `style:paragraph-properties`/`style:text-properties` × {fo, style}.
@@ -2771,13 +2830,9 @@ mod tests {
             ("style:text-properties/style:text-underline-style", "solid"),
         ] {
             assert_eq!(
-                run_on(
-                    &content,
-                    &styles,
-                    &set_frame(vec![1, 0], "GR1", key, value)
-                )
-                .report
-                .mode,
+                run_on(&content, &styles, &set_frame(vec![1, 0], "GR1", key, value))
+                    .report
+                    .mode,
                 "in-place",
                 "{key}"
             );
@@ -2852,8 +2907,10 @@ mod tests {
         }
 
         // `table-cell` landing: its whitelist is unchanged, `draw:` is still rejected.
-        let cell_automatic =
-            format!("{PARA_P1}{COL_CO1}{ROW_RO1}{}", cell_style("CE1", "#eeeeee"));
+        let cell_automatic = format!(
+            "{PARA_P1}{COL_CO1}{ROW_RO1}{}",
+            cell_style("CE1", "#eeeeee")
+        );
         let cell_landing = one_row_table(
             &cell_automatic,
             &format!("{}{}", cell(Some("CE1"), ""), cell(None, "")),
@@ -2933,8 +2990,18 @@ mod tests {
         let (part, text_root) = parsed(&content);
         // First confirm each landing really is the claimed element.
         for (label, path, namespace, local) in [
-            ("draw:custom-shape", vec![1usize, 2], DRAW_NAMESPACE, "custom-shape"),
-            ("draw:text-box", vec![1usize, 0, 0], DRAW_NAMESPACE, "text-box"),
+            (
+                "draw:custom-shape",
+                vec![1usize, 2],
+                DRAW_NAMESPACE,
+                "custom-shape",
+            ),
+            (
+                "draw:text-box",
+                vec![1usize, 0, 0],
+                DRAW_NAMESPACE,
+                "text-box",
+            ),
             ("draw:image", vec![1usize, 1, 0], DRAW_NAMESPACE, "image"),
         ] {
             let node = node_at(&part, text_root, &path);
@@ -3026,8 +3093,7 @@ mod tests {
             r#" style:parent-style-name="GR1">"#,
             r#"<style:graphic-properties draw:fill="none"/></style:style>"#,
         );
-        let with_inheritor =
-            graphic_content(&format!("{base}{inheritor}"), &lead_with(&lone));
+        let with_inheritor = graphic_content(&format!("{base}{inheritor}"), &lead_with(&lone));
         // (c) A carrier never explicitly listed.
         let ellipse = concat!(
             r#"<draw:ellipse draw:style-name="GR1" text:anchor-type="paragraph">"#,
@@ -3050,9 +3116,24 @@ mod tests {
         for (label, content, expected, remaining) in [
             ("control: single frame", &alone, "in-place", 1usize),
             ("(a) draw:custom-shape", &with_shape, "copy-on-write", 1),
-            ("(b) inheriting consumer", &with_inheritor, "copy-on-write", 0),
-            ("(c) unlisted carrier draw:ellipse", &with_ellipse, "copy-on-write", 1),
-            ("(d) draw:text-style-name does not count", &text_style_carrier, "in-place", 1),
+            (
+                "(b) inheriting consumer",
+                &with_inheritor,
+                "copy-on-write",
+                0,
+            ),
+            (
+                "(c) unlisted carrier draw:ellipse",
+                &with_ellipse,
+                "copy-on-write",
+                1,
+            ),
+            (
+                "(d) draw:text-style-name does not count",
+                &text_style_carrier,
+                "in-place",
+                1,
+            ),
         ] {
             let outcome = run_on(
                 content,
@@ -3130,8 +3211,10 @@ mod tests {
             V5_PARAGRAPH_STYLE_MODE
         );
 
-        let cell_automatic =
-            format!("{PARA_P1}{COL_CO1}{ROW_RO1}{}", cell_style("CE1", "#eeeeee"));
+        let cell_automatic = format!(
+            "{PARA_P1}{COL_CO1}{ROW_RO1}{}",
+            cell_style("CE1", "#eeeeee")
+        );
         let shared = one_row_table(
             &cell_automatic,
             &format!("{}{}", cell(Some("CE1"), ""), cell(Some("CE1"), "")),
@@ -3276,7 +3359,10 @@ mod tests {
             &styles,
             &set_frame(vec![1, 0], "GR1", GRAPHIC_KEY, GRAPHIC_VALUE),
         ));
-        assert!(from_frame.contains(&paragraph_gr1), "paragraph GR1 was modified");
+        assert!(
+            from_frame.contains(&paragraph_gr1),
+            "paragraph GR1 was modified"
+        );
         assert!(from_frame.contains(concat!(
             r#"<style:style style:name="GR1" style:family="graphic">"#,
             r#"<style:graphic-properties draw:fill="solid" style:wrap="parallel"/>"#,
@@ -3347,7 +3433,10 @@ mod tests {
             ("frame in table:table-cell", vec![2usize, 2, 0, 0, 0], "GR2"),
         ] {
             let node = node_at(&part, text_root, &path);
-            assert!(is_element(&part.xot, node, DRAW_NAMESPACE, "frame"), "{label}");
+            assert!(
+                is_element(&part.xot, node, DRAW_NAMESPACE, "frame"),
+                "{label}"
+            );
             assert_eq!(
                 landing_family(&part.xot, node),
                 Some(StyleFamily::Graphic),
@@ -3364,7 +3453,10 @@ mod tests {
                 outcome.report.matched_target,
                 format!(
                     "paragraph-path:{}",
-                    path.iter().map(ToString::to_string).collect::<Vec<_>>().join("/")
+                    path.iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("/")
                 ),
                 "{label}"
             );
@@ -3618,8 +3710,20 @@ mod tests {
         // First confirm each landing really is the claimed element —
         // otherwise the family result could just be an out-of-range index.
         for (label, path, namespace, local, family) in [
-            ("text:p", vec![1usize], TEXT_NAMESPACE, "p", StyleFamily::Paragraph),
-            ("table:table", vec![2usize], TABLE_NS, "table", StyleFamily::Table),
+            (
+                "text:p",
+                vec![1usize],
+                TEXT_NAMESPACE,
+                "p",
+                StyleFamily::Paragraph,
+            ),
+            (
+                "table:table",
+                vec![2usize],
+                TABLE_NS,
+                "table",
+                StyleFamily::Table,
+            ),
             (
                 "table:table-cell",
                 vec![2usize, 2, 0],
@@ -3664,7 +3768,10 @@ mod tests {
         // A bare table (no `table:style-name`) and a mismatched
         // precondition both return the same code.
         for (label, operation) in [
-            ("bare table", set_table(vec![3], "TB1", TABLE_KEY, TABLE_VALUE)),
+            (
+                "bare table",
+                set_table(vec![3], "TB1", TABLE_KEY, TABLE_VALUE),
+            ),
             (
                 "mismatched expected",
                 set_table(vec![2], "TB9", TABLE_KEY, TABLE_VALUE),
@@ -3728,7 +3835,10 @@ mod tests {
             "control"
         );
 
-        for (label, content) in [("two tables sharing", &two_tables), ("inheriting consumer", &inheritor)] {
+        for (label, content) in [
+            ("two tables sharing", &two_tables),
+            ("inheriting consumer", &inheritor),
+        ] {
             let outcome = run_on(content, &styles, &operation);
             assert_eq!(outcome.report.mode, "copy-on-write", "{label}");
             assert_eq!(
@@ -3867,7 +3977,10 @@ mod tests {
             ("style:table-properties/fo:margin-top", "0.5cm"),
             ("style:table-properties/style:rel-width", "80%"),
             ("style:table-properties/fo:break-before", "page"),
-            ("style:table-properties/style:may-break-between-rows", "false"),
+            (
+                "style:table-properties/style:may-break-between-rows",
+                "false",
+            ),
             ("style:table-properties/style:page-number", "3"),
             ("style:table-properties/fo:break-after", "auto"),
             ("style:table-properties/fo:background-color", "#ffff00"),
@@ -4106,7 +4219,12 @@ mod tests {
         let (part, text_root) = parsed(&content);
 
         for (label, path, namespace, local) in [
-            ("table:table-column", vec![2usize, 0], TABLE_NS, "table-column"),
+            (
+                "table:table-column",
+                vec![2usize, 0],
+                TABLE_NS,
+                "table-column",
+            ),
             (
                 "table:table-header-rows",
                 vec![2usize, 2],
@@ -4120,7 +4238,12 @@ mod tests {
                 TABLE_NS,
                 "covered-table-cell",
             ),
-            ("draw:text-box", vec![1usize, 0, 0], DRAW_NAMESPACE, "text-box"),
+            (
+                "draw:text-box",
+                vec![1usize, 0, 0],
+                DRAW_NAMESPACE,
+                "text-box",
+            ),
         ] {
             let node = node_at(&part, text_root, &path);
             assert!(is_element(&part.xot, node, namespace, local), "{label}");
@@ -4196,8 +4319,7 @@ mod tests {
     fn table_user_population_is_closed_over_carrier_kind() {
         let table_definition = table_style("SHARED", "", "6in");
         let cell_definition = cell_style("SHARED", "#eeeeee");
-        let automatic =
-            format!("{PARA_P1}{COL_CO1}{ROW_RO1}{cell_definition}{table_definition}");
+        let automatic = format!("{PARA_P1}{COL_CO1}{ROW_RO1}{cell_definition}{table_definition}");
         let inner = format!(
             "{COLUMN}{COLUMN}{}",
             row(&format!(
@@ -4225,7 +4347,13 @@ mod tests {
         let (part, text_root) = parsed(&one_table);
         let auto_root = auto_root_of(&part);
         assert_eq!(
-            style_user_count(&part.xot, text_root, auto_root, "SHARED", StyleFamily::Table),
+            style_user_count(
+                &part.xot,
+                text_root,
+                auto_root,
+                "SHARED",
+                StyleFamily::Table
+            ),
             1
         );
         assert_eq!(
@@ -4293,8 +4421,10 @@ mod tests {
             &set_cell(vec![2, 2, 0], "SHARED", CELL_KEY, CELL_VALUE),
         );
         assert_eq!(cell_outcome.report.mode, "copy-on-write");
-        assert!(changed_content(&cell_outcome)
-            .contains(r#"<style:style style:name="P7OP1" style:family="table-cell">"#));
+        assert!(
+            changed_content(&cell_outcome)
+                .contains(r#"<style:style style:name="P7OP1" style:family="table-cell">"#)
+        );
     }
 
     /// The output for the three existing landings — paragraph,
@@ -4354,8 +4484,10 @@ mod tests {
             V6_PARAGRAPH_STYLE_MODE
         );
 
-        let cell_automatic =
-            format!("{PARA_P1}{COL_CO1}{ROW_RO1}{}", cell_style("CE1", "#eeeeee"));
+        let cell_automatic = format!(
+            "{PARA_P1}{COL_CO1}{ROW_RO1}{}",
+            cell_style("CE1", "#eeeeee")
+        );
         let cell_shared = one_row_table(
             &cell_automatic,
             &format!("{}{}", cell(Some("CE1"), ""), cell(Some("CE1"), "")),
@@ -4489,7 +4621,10 @@ mod tests {
         let styles = cell_styles("", "");
         let lone = styled_table("T1", Some("TB1"), &plain_rows());
 
-        let duplicated = cell_content(&format!("{prelude}{tb1}{tb1_other}"), &format!("{LEAD}{lone}"));
+        let duplicated = cell_content(
+            &format!("{prelude}{tb1}{tb1_other}"),
+            &format!("{LEAD}{lone}"),
+        );
         let triple = cell_content(
             &format!("{prelude}{tb1}{tb1_other}{tb1}"),
             &format!("{LEAD}{lone}"),
@@ -4570,11 +4705,7 @@ mod tests {
             "{BOX_TEXT}{}",
             styled_table("TBOXT", Some("TBBOX"), &plain_rows())
         ));
-        let body = format!(
-            "{}{}",
-            lead_with(&frame(Some("GR1"), "", &boxed)),
-            outer
-        );
+        let body = format!("{}{}", lead_with(&frame(Some("GR1"), "", &boxed)), outer);
         let content = graphic_content(&automatic, &body);
         let styles = graphic_styles("", "");
         let (part, text_root) = parsed(&content);
