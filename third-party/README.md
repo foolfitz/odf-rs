@@ -1,0 +1,73 @@
+# third-party/
+
+License texts kept for content this repository vendors, ships, or links
+against. The rule: **a license text lives here only as long as something in
+the repository is derived from, or links against, the party it belongs to.**
+When that stops being true, the text is removed in the same audit pass that
+notices it, not left behind "just in case".
+
+## Layout
+
+- `licenses/Apache-2.0.txt`, `licenses/MIT.txt` — the two generic SPDX
+  license texts used across this tree. They are the canonical copies that
+  the `genawaiter`/`genawaiter-macro`/`genawaiter-proc-macro` crate entries
+  under `licenses/crates/` duplicate verbatim, because those crates'
+  published sources carry no standalone `LICENSE` file (see each crate's
+  `UPSTREAM-LICENSE-DECLARATION.json`). `Apache-2.0.txt` is also
+  byte-identical to the repository's own root `LICENSE-APACHE`.
+
+- `licenses/oasis/` — the OASIS IPR Policy governing the OpenDocument
+  RELAX NG schemas vendored under `schemas/odf/`. Referenced by path from
+  `schemas/schema-lock.json` (`assets[].licenseText`); do not remove or move
+  without updating every one of those entries.
+
+- `licenses/crates/<name>-<version>/` — one directory per third-party Rust
+  crate in the workspace's normal or build dependency graph **for any
+  target** (see "Regenerating the crate inventory" below). Each holds that
+  crate's own license file(s) as shipped in its published source
+  (`LICENSE*`, `COPYING*`, `UNLICENSE`, `NOTICE*`, or an
+  `UPSTREAM-LICENSE-DECLARATION.json` note when the crate ships none).
+  Workspace member crates (`odf-core`, `odf-relaxng`, `odf-tool`) are not
+  included here — they are this repository, not third-party.
+
+## What is intentionally *not* here
+
+This repository no longer runs external Java/Python validators (jing, the
+ODF Toolkit `odfvalidator`, the `openpreserve/odf-validator`, `odfdo`) or
+LibreOffice as test oracles, and none of their binaries or jars ship with
+the repository. License texts for those tools and their transitive
+dependencies (formerly under `licenses/maven/`, `licenses/openpreserve-*`,
+and `licenses/libreoffice-*`) were removed once nothing in the repository
+referenced them by path. Fixture documents that were originally produced
+using LibreOffice are still shipped under `fixtures/`, but
+`fixtures/corpus.json` records them as carrying this project's own
+`MIT OR Apache-2.0` license with `thirdPartyContent: false` for every
+entry — the LibreOffice version, build ID, filter, and locale used to
+generate them are preserved there as generation metadata, not as a license
+obligation.
+
+Dev-only dependencies are not listed: every current dev-dependency
+(`serde_json`, `zip`) is also a normal dependency elsewhere in the
+workspace.
+
+## Regenerating the crate inventory
+
+The library is consumed as source and may be built for platforms other than
+the development host, so the inventory covers every target, not just the
+one you happen to build on:
+
+```bash
+cargo tree -e normal,build --target all --locked --offline --prefix none --workspace
+```
+
+Compare the crate `name-version` pairs that command reports (excluding the
+workspace members) against the directory names under `licenses/crates/`:
+
+- a crate/version in the graph but missing a directory needs one added,
+  copying that crate's own license file(s) from the local cargo registry
+  checkout (`$CARGO_HOME/registry/src/*/<name>-<version>/`, `CARGO_HOME`
+  defaults to `~/.cargo`); if the crate ships no license file of its own,
+  record that fact in an `UPSTREAM-LICENSE-DECLARATION.json` next to a copy
+  of the matching generic SPDX text instead of inventing license text;
+- a directory whose crate/version no longer appears in that graph (a
+  version bump or a removed dependency) is deleted.
