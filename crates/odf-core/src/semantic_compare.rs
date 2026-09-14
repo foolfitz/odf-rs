@@ -379,6 +379,7 @@ fn append_text(root: &mut Vec<SemanticNode>, stack: &mut [SemanticElement], valu
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compare_node_lists(
     before: &[SemanticNode],
     after: &[SemanticNode],
@@ -407,6 +408,7 @@ fn compare_node_lists(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compare_node(
     before: &SemanticNode,
     after: &SemanticNode,

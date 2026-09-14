@@ -1819,18 +1819,20 @@ pub(crate) fn position_may_reference_family(
     }
 }
 
+/// `((element ns, element local), (attribute ns, attribute local), is list-valued)`,
+/// as returned by [`gate_positions`].
+type GatePosition = (
+    (&'static str, &'static str),
+    (&'static str, &'static str),
+    bool,
+);
+
 /// The gate position table: content-side `NodeRef ∪ Chain ∪ KnownUnread`
 /// rows that **could reference `family`**, each with its value shape.
 ///
 /// Returns `((element ns, element local), (attribute ns, attribute local), is list-valued)`.
 /// Callers use this as a lookup table for a **single** tree walk.
-pub(crate) fn gate_positions(
-    family: &str,
-) -> BTreeSet<(
-    (&'static str, &'static str),
-    (&'static str, &'static str),
-    bool,
-)> {
+pub(crate) fn gate_positions(family: &str) -> BTreeSet<GatePosition> {
     STYLE_REFERENCE_SOURCES
         .iter()
         .filter(|source| {
@@ -3044,7 +3046,13 @@ mod tests {
     /// this test, adding a row for only one part fails immediately.
     #[test]
     fn reference_source_table_is_closed_under_part_swap() {
-        let triples: BTreeSet<(&str, (&str, &str), (&str, &str))> = STYLE_REFERENCE_SOURCES
+        // (part, element, attribute) triple identifying a reference source row.
+        type ReferenceTriple = (
+            &'static str,
+            (&'static str, &'static str),
+            (&'static str, &'static str),
+        );
+        let triples: BTreeSet<ReferenceTriple> = STYLE_REFERENCE_SOURCES
             .iter()
             .map(|source| (source.part, source.element, source.attribute))
             .collect();
@@ -3084,16 +3092,21 @@ mod tests {
     /// paragraph forbids.
     #[test]
     fn twin_row_class_follows_a_total_function() {
-        let by_triple: BTreeMap<(&str, (&str, &str), (&str, &str)), RefClass> =
-            STYLE_REFERENCE_SOURCES
-                .iter()
-                .map(|source| {
-                    (
-                        (source.part, source.element, source.attribute),
-                        source.class,
-                    )
-                })
-                .collect();
+        // (part, element, attribute) triple identifying a reference source row.
+        type ReferenceTriple = (
+            &'static str,
+            (&'static str, &'static str),
+            (&'static str, &'static str),
+        );
+        let by_triple: BTreeMap<ReferenceTriple, RefClass> = STYLE_REFERENCE_SOURCES
+            .iter()
+            .map(|source| {
+                (
+                    (source.part, source.element, source.attribute),
+                    source.class,
+                )
+            })
+            .collect();
         // Written as **a mapping from the content-side class to the
         // styles-side class**, not "the two sides are equal, or one of the
         // following special cases" — the latter's "equal" arm would also let
@@ -3843,11 +3856,13 @@ mod tests {
                 "NotAReference",
             ),
         ];
-        let actual: BTreeSet<((&str, &str), (&str, &str))> = STYLE_REFERENCE_SOURCES
+        // (element, attribute) carrier identity.
+        type Carrier = ((&'static str, &'static str), (&'static str, &'static str));
+        let actual: BTreeSet<Carrier> = STYLE_REFERENCE_SOURCES
             .iter()
             .map(|source| (source.element, source.attribute))
             .collect();
-        let frozen: BTreeSet<((&str, &str), (&str, &str))> = expected_carriers
+        let frozen: BTreeSet<Carrier> = expected_carriers
             .iter()
             .map(|(ens, el, ans, at, _, _)| ((*ens, *el), (*ans, *at)))
             .collect();
@@ -3884,28 +3899,36 @@ mod tests {
         // given carrier should be `KnownUnread` or `NotAReference`, which is
         // an ODF semantic judgment this repo has no way to derive — so it
         // can only be pinned by an explicit list.
-        let actual_classes: BTreeSet<((&str, &str), (&str, &str), &str, &str)> =
-            STYLE_REFERENCE_SOURCES
-                .iter()
-                .filter(|source| source.part == CONTENT)
-                .map(|source| {
-                    let twin = STYLE_REFERENCE_SOURCES
-                        .iter()
-                        .find(|other| {
-                            other.part == STYLES
-                                && other.element == source.element
-                                && other.attribute == source.attribute
-                        })
-                        .expect("closure is guaranteed by reference_source_table_is_closed_under_part_swap");
-                    (
-                        source.element,
-                        source.attribute,
-                        class_name(source.class),
-                        class_name(twin.class),
-                    )
-                })
-                .collect();
-        let frozen_classes: BTreeSet<((&str, &str), (&str, &str), &str, &str)> = expected_carriers
+        // (element, attribute, content-side class, styles-side class).
+        type CarrierWithClasses = (
+            (&'static str, &'static str),
+            (&'static str, &'static str),
+            &'static str,
+            &'static str,
+        );
+        let actual_classes: BTreeSet<CarrierWithClasses> = STYLE_REFERENCE_SOURCES
+            .iter()
+            .filter(|source| source.part == CONTENT)
+            .map(|source| {
+                let twin = STYLE_REFERENCE_SOURCES
+                    .iter()
+                    .find(|other| {
+                        other.part == STYLES
+                            && other.element == source.element
+                            && other.attribute == source.attribute
+                    })
+                    .expect(
+                        "closure is guaranteed by reference_source_table_is_closed_under_part_swap",
+                    );
+                (
+                    source.element,
+                    source.attribute,
+                    class_name(source.class),
+                    class_name(twin.class),
+                )
+            })
+            .collect();
+        let frozen_classes: BTreeSet<CarrierWithClasses> = expected_carriers
             .iter()
             .map(|(ens, el, ans, at, content_class, styles_class)| {
                 ((*ens, *el), (*ans, *at), *content_class, *styles_class)

@@ -419,11 +419,11 @@ fn attribute<'a>(xot: &'a Xot, node: Node, namespace: &str, local: &str) -> Opti
 fn unused_paragraph_styles(xot: &Xot, document: Node) -> Vec<Node> {
     let mut used: BTreeSet<&str> = BTreeSet::new();
     for node in xot.descendants(document) {
-        if is_element(xot, node, TEXT_NAMESPACE, "p") || is_element(xot, node, TEXT_NAMESPACE, "h")
+        if (is_element(xot, node, TEXT_NAMESPACE, "p")
+            || is_element(xot, node, TEXT_NAMESPACE, "h"))
+            && let Some(name) = attribute(xot, node, TEXT_NAMESPACE, "style-name")
         {
-            if let Some(name) = attribute(xot, node, TEXT_NAMESPACE, "style-name") {
-                used.insert(name);
-            }
+            used.insert(name);
         }
     }
 
@@ -455,7 +455,7 @@ fn unused_paragraph_styles(xot: &Xot, document: Node) -> Vec<Node> {
 /// `text:class-names="Standard P42"` is not equal to `P42`. Tokenizing is
 /// strictly more conservative: whole-value equality is just the special
 /// case of a single token.
-fn referenced_tokens<'a>(xot: &'a Xot, document: Node) -> BTreeSet<&'a str> {
+fn referenced_tokens(xot: &Xot, document: Node) -> BTreeSet<&str> {
     let mut referenced: BTreeSet<&str> = BTreeSet::new();
     for node in xot.descendants(document) {
         let is_style = is_element(xot, node, STYLE_NAMESPACE, "style");
@@ -947,7 +947,7 @@ fn check_delete_preconditions(xot: &Xot, document: Node, family: StyleFamily) ->
 /// crate treats it (that one uses `Option<String>` to keep a **faithful
 /// record**). The two serve different purposes, so they are allowed to
 /// differ.
-fn usable_family<'a>(xot: &'a Xot, node: Node) -> Option<&'a str> {
+fn usable_family(xot: &Xot, node: Node) -> Option<&str> {
     attribute(xot, node, STYLE_NAMESPACE, "family").filter(|family| !family.is_empty())
 }
 
@@ -1658,7 +1658,7 @@ fn deleted_styles_still_referenced(
     let mut seen: u32 = 0;
     for node in xot.descendants(document) {
         seen = seen.wrapping_add(1);
-        if seen % 4096 == 0 {
+        if seen.is_multiple_of(4096) {
             control.check()?;
         }
         let Some(element) = xot.element(node) else {
@@ -2188,7 +2188,10 @@ fn check_converge_preconditions(
         // Clause 9's position table: the positions in the content-side
         // `NodeRef ∪ Chain ∪ KnownUnread` categories that **can refer to
         // this family**, each tagged with its value shape.
-        let gate_lookup: BTreeMap<((&str, &str), (&str, &str)), bool> = if need_gate {
+        // (element, attribute) position, keyed to whether its value is list-valued.
+        type GateLookup =
+            BTreeMap<((&'static str, &'static str), (&'static str, &'static str)), bool>;
+        let gate_lookup: GateLookup = if need_gate {
             crate::projection::gate_positions(family.as_str())
                 .into_iter()
                 .map(|(element, attribute, is_list)| ((element, attribute), is_list))
@@ -2588,7 +2591,7 @@ fn trees_equal(
     let mut seen: u32 = 0;
     loop {
         seen = seen.wrapping_add(1);
-        if seen % 4096 == 0 {
+        if seen.is_multiple_of(4096) {
             control.check()?;
         }
         match (left_nodes.next(), right_nodes.next()) {
@@ -3157,10 +3160,10 @@ fn check_rename_p1(
 
     let tally = |xot: &Xot, document: Node, counts: &mut BTreeMap<&str, usize>| {
         for node in xot.descendants(document) {
-            if let Some(value) = attribute(xot, node, STYLE_NAMESPACE, "name") {
-                if let Some(slot) = counts.get_mut(value) {
-                    *slot += 1;
-                }
+            if let Some(value) = attribute(xot, node, STYLE_NAMESPACE, "name")
+                && let Some(slot) = counts.get_mut(value)
+            {
+                *slot += 1;
             }
         }
     };
@@ -6986,7 +6989,7 @@ mod tests {
         // Fabricated: deletes the orphan **and** tampers with an attribute
         // of the style that should be kept — P-3 must catch this.
         let sabotaged = odt_content(
-            &r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="normal"/></style:style>"#.to_owned(),
+            r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="normal"/></style:style>"#,
             r#"<text:p text:style-name="P1"><text:span text:style-name="T1">x</text:span></text:p>"#,
         );
         let execution = RepairExecution {
@@ -8055,9 +8058,7 @@ mod tests {
     #[test]
     fn t5c_q7_blocks_difference_in_namespace_declaration() {
         let error = converge_postcondition_result(
-            &format!(
-                r#"<style:style xmlns:zz="urn:zz" style:name="A" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#
-            ),
+            r#"<style:style xmlns:zz="urn:zz" style:name="A" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#,
             &paragraph_style_with_inner("B", r#"<style:paragraph-properties fo:margin-top="1cm"/>"#),
         )
         .expect_err("Q-7 must block this");

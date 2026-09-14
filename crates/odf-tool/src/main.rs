@@ -463,8 +463,7 @@ fn print_json(value: &impl Serialize) {
     match serde_json::to_string(value) {
         Ok(json) => println!("{json}"),
         Err(_) => println!(
-            "{}",
-            r#"{"ok":false,"diagnostic":{"code":"JSON_SERIALIZATION_FAILED","severity":"ERROR"}}"#
+            r#"{{"ok":false,"diagnostic":{{"code":"JSON_SERIALIZATION_FAILED","severity":"ERROR"}}}}"#
         ),
     }
 }

@@ -521,6 +521,10 @@ fn mark_operations_applied(operations: Vec<Value>) -> Vec<Value> {
 }
 
 #[allow(clippy::too_many_arguments)]
+// The loop's index is only read from inside the `protocol-test-operation`
+// feature-gated block below; with that feature disabled (the default), the
+// index looks unused to clippy even though it is not.
+#[allow(clippy::unused_enumerate_index)]
 fn prepare_apply(
     workspace: &Workspace,
     source_path: &RequestPath,
@@ -1691,6 +1695,7 @@ fn validation_resource_code(cause: Option<&str>) -> (ProtocolCode, &'static str)
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_success(
     source: &mut std::fs::File,
     assets_root: &Path,
@@ -2987,7 +2992,7 @@ mod tests {
     /// Runs a real `inspect` request through `run_protocol` (the entry point used by the
     /// `protocol` subcommand) and returns `result.capabilities` — **the copy the caller
     /// actually sees**, not the function that assembles it.
-    fn inspect_capabilities_via_protocol(root: &PathBuf, source: &[u8]) -> Value {
+    fn inspect_capabilities_via_protocol(root: &Path, source: &[u8]) -> Value {
         let request = simple_action_request("inspect", &sha256_hex(source));
         let (exit, stdout) = run_protocol(
             root,

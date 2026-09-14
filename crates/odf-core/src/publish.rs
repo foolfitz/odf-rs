@@ -59,7 +59,7 @@ pub(crate) fn publish_staging(
     ) {
         Ok(()) => {}
         Err(error) if error == Errno::EXIST => return Err(PackageError::code("OUTPUT_RACE")),
-        Err(error) if matches!(error, Errno::NOSYS | Errno::INVAL | Errno::OPNOTSUPP) => {
+        Err(Errno::NOSYS | Errno::INVAL | Errno::OPNOTSUPP) => {
             return Err(PackageError::code("ATOMIC_PUBLISH_UNAVAILABLE"));
         }
         Err(_) => return Err(PackageError::code("ATOMIC_PUBLISH_FAILED")),

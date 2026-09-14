@@ -84,7 +84,7 @@ impl Workspace {
                 device: stat.st_dev,
                 inode: stat.st_ino,
                 bytes,
-                hard_links: u64::from(stat.st_nlink),
+                hard_links: stat.st_nlink,
             },
         })
     }

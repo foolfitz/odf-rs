@@ -1237,10 +1237,12 @@ mod tests {
 
     #[test]
     fn scaled_resource_limits_use_the_same_boundary_comparison() {
-        let mut limits = ResourceLimits::default();
-        limits.max_xml_depth = 2;
-        limits.max_xml_attributes_per_element = 2;
-        limits.max_xml_name_bytes = 4;
+        let mut limits = ResourceLimits {
+            max_xml_depth: 2,
+            max_xml_attributes_per_element: 2,
+            max_xml_name_bytes: 4,
+            ..Default::default()
+        };
         let control = ExecutionControl::default();
         assert!(preflight_xml_with_limits(b"<root><a/></root>", &control, &limits).is_ok());
         assert_eq!(

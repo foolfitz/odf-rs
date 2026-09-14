@@ -1329,6 +1329,7 @@ fn update_representative_operations_inner(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn update_content_xml_inner(
     workspace: &Workspace,
     source_path: &RequestPath,
@@ -2713,7 +2714,7 @@ mod tests {
             "**exactly at** the limit is not over the limit -- the comparison is `>`, not `>="
         );
         // Control case: one byte more must be rejected.
-        let path = package_for_collector(&[("edge.xml", &vec![b'x'; 33])]);
+        let path = package_for_collector(&[("edge.xml", &[b'x'; 33])]);
         let parts = collect(&path, &[("edge.xml", "text/xml")], &limits).unwrap();
         assert_eq!(
             parts.declared_xml[0].1,
@@ -3566,7 +3567,9 @@ mod tests {
             0x0000, 0x0002, 0x0004, 0x0006, 0x0008, 0x000A, 0x0800, 0x0802, 0x080E, 0x0001,
         ];
         let afters: [u16; 6] = [0x0000, 0x0002, 0x0004, 0x0006, 0x0008, 0x000A];
-        let mut tuples: Vec<(&str, u16, u16, (u64, bool, u64, bool))> = Vec::new();
+        // (name, before, after, descriptor) tuple used by the method-axis sweep below.
+        type MethodSweepTuple = (&'static str, u16, u16, (u64, bool, u64, bool));
+        let mut tuples: Vec<MethodSweepTuple> = Vec::new();
         for &delta in deltas.iter() {
             for &after in afters.iter() {
                 for &d in DESC4.iter() {

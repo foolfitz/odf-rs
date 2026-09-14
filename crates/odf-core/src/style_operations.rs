@@ -2178,7 +2178,7 @@ mod tests {
         let s1 = paragraph_style("S1", "1in");
         let s1_other = paragraph_style("S1", "2in");
         // content only has P1, not S1.
-        let content = paragraph_content(&PARA_P1.to_owned(), LEAD);
+        let content = paragraph_content(PARA_P1, LEAD);
         let operation = StyleOperation::SetStyleProperty {
             style_name: "S1".to_owned(),
             assignment: assignment("style:paragraph-properties/fo:margin-left", "3in"),
@@ -2233,7 +2233,7 @@ mod tests {
             "OPERATION_STYLE_ALREADY_EXISTS"
         );
         // (b) Both definitions in styles.xml's `office:styles`.
-        let bare_content = paragraph_content(&PARA_P1.to_owned(), LEAD);
+        let bare_content = paragraph_content(PARA_P1, LEAD);
         assert_eq!(
             code_on(
                 &bare_content,

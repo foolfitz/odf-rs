@@ -863,7 +863,7 @@ fn hash_node(
                     let allowed_ods = kind == Some(ProtectedKind::OdsCell)
                         && namespace == OFFICE_NAMESPACE
                         && matches!(local, "value-type" | "value" | "boolean-value");
-                    (!allowed_ods).then(|| (namespace, local, value.as_str()))
+                    (!allowed_ods).then_some((namespace, local, value.as_str()))
                 })
                 .collect::<Vec<_>>();
             attributes.sort_unstable();
@@ -922,6 +922,7 @@ fn feed(digest: &mut Sha256, value: &str) {
     digest.update(value.as_bytes());
 }
 
+#[allow(clippy::too_many_arguments)]
 fn report(
     index: usize,
     name: &str,

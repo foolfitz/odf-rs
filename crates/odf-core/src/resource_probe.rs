@@ -205,7 +205,7 @@ fn status_value_kib(status: &str, label: &str) -> Result<u64> {
 fn median(mut values: Vec<u64>) -> u64 {
     values.sort_unstable();
     let middle = values.len() / 2;
-    if values.len() % 2 == 0 {
+    if values.len().is_multiple_of(2) {
         values[middle - 1]
             .saturating_add(values[middle])
             .saturating_div(2)

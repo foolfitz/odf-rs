@@ -24,7 +24,7 @@ impl RequestPath {
             if component.is_empty() || matches!(component, "." | "..") {
                 return Err(PackageError::code("PATH_INVALID"));
             }
-            if component.as_bytes().len() > 255 {
+            if component.len() > 255 {
                 return Err(PackageError::new(
                     Diagnostic::error("PATH_COMPONENT_TOO_LONG").boundary(
                         "componentBytes",
@@ -39,7 +39,7 @@ impl RequestPath {
                 Diagnostic::error("PATH_TOO_DEEP").boundary("pathComponents", count as u64, 64),
             ));
         }
-        if value.as_bytes().len() > 4096 {
+        if value.len() > 4096 {
             return Err(PackageError::new(
                 Diagnostic::error("PATH_TOO_LONG").boundary("pathBytes", value.len() as u64, 4096),
             ));

@@ -1020,7 +1020,7 @@ fn check_xlink_references(
                 ) => {}
                 Ok(PackageReferenceTarget::Target(target))
                     if archive_names.contains(&target)
-                        || directory_target_present(&archive_names, &target) => {}
+                        || directory_target_present(archive_names, &target) => {}
                 Ok(PackageReferenceTarget::Target(_)) => diagnostics.push(
                     xlink_dangling_diagnostic(part, &element_namespace, &element_local),
                 ),
@@ -1850,7 +1850,7 @@ mod tests {
                 actuate
             );
             assert!(
-                !(undeclared && !actuate.is_empty()),
+                !undeclared || actuate.is_empty(),
                 "an element can reach both a declared and an undeclared actuate href scope"
             );
             let classification = match actuate.iter().next().map(String::as_str) {
@@ -2722,32 +2722,42 @@ mod tests {
             .unwrap();
 
         let mut pairs = Vec::new();
-        let mut exact = ResourceLimits::default();
-        exact.max_source_bytes = bytes.len() as u64;
+        let exact = ResourceLimits {
+            max_source_bytes: bytes.len() as u64,
+            ..Default::default()
+        };
         let mut exceeded = exact;
         exceeded.max_source_bytes -= 1;
         pairs.push(("sourceBytes", exact, exceeded));
 
-        let mut exact = ResourceLimits::default();
-        exact.max_entries = baseline.entries.len() as u64;
+        let exact = ResourceLimits {
+            max_entries: baseline.entries.len() as u64,
+            ..Default::default()
+        };
         let mut exceeded = exact;
         exceeded.max_entries -= 1;
         pairs.push(("entryCount", exact, exceeded));
 
-        let mut exact = ResourceLimits::default();
-        exact.max_entry_uncompressed_bytes = max_entry;
+        let exact = ResourceLimits {
+            max_entry_uncompressed_bytes: max_entry,
+            ..Default::default()
+        };
         let mut exceeded = exact;
         exceeded.max_entry_uncompressed_bytes -= 1;
         pairs.push(("entryBytes", exact, exceeded));
 
-        let mut exact = ResourceLimits::default();
-        exact.max_total_uncompressed_bytes = baseline.actual_total_uncompressed_bytes;
+        let exact = ResourceLimits {
+            max_total_uncompressed_bytes: baseline.actual_total_uncompressed_bytes,
+            ..Default::default()
+        };
         let mut exceeded = exact;
         exceeded.max_total_uncompressed_bytes -= 1;
         pairs.push(("totalBytes", exact, exceeded));
 
-        let mut exact = ResourceLimits::default();
-        exact.max_compression_ratio = max_ratio;
+        let exact = ResourceLimits {
+            max_compression_ratio: max_ratio,
+            ..Default::default()
+        };
         let mut exceeded = exact;
         exceeded.max_compression_ratio -= 1;
         pairs.push(("compressionRatio", exact, exceeded));
