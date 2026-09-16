@@ -24,6 +24,15 @@ EXTENDED = ROOT / "fixtures/extended-conformance"
 STYLE_CORPUS = ROOT / "fixtures/styles/corpus"
 
 LOEXT = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
+FO = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
+
+# The negative-padding fixture's twelve offending attributes: three
+# `style:graphic-properties` carriers x four sides.
+PADDING_SUBJECTS = {
+    f"{{{FO}}}padding-{side}" for side in ("top", "bottom", "left", "right")
+}
+NOTHING_FILTERED = {"elements": 0, "attributes": 0, "namespaces": []}
+ONE_ELEMENT_ONE_ATTRIBUTE = {"elements": 1, "attributes": 1, "namespaces": [LOEXT]}
 
 
 class ExtendedConformanceTests(unittest.TestCase):
@@ -118,6 +127,86 @@ class ExtendedConformanceTests(unittest.TestCase):
         extended = self.validate(source, "extended-odf").response["result"]["validation"]
         for field in ("valid", "schemaValid", "diagnosticCount"):
             self.assertEqual(strict[field], extended[field], field)
+
+
+    def test_a_negative_length_stays_an_error_under_both_profiles(self) -> None:
+        """`extended-odf` filters foreign content; it does not forgive the schema.
+
+        This fixture is the shape a real LibreOffice save produced: the same
+        part carries `loext:` content **and** twelve `fo:padding-*` values that
+        are negative, while the ODF datatype is a non-negative length.
+        Filtering has to remove the first without touching the second.
+
+        `EXTENDED-REAL-ERROR` cannot stand in for this: it is a *structural*
+        violation, which survives any attribute-level filtering bug. Only a
+        violation carried by an attribute value can catch stripping that is
+        widened to attributes the schema itself decides.
+        """
+        source = EXTENDED / "EXTENDED-NEGATIVE-PADDING.odt"
+        for profile in ("strict-odf", "extended-odf"):
+            with self.subTest(profile=profile):
+                result = self.validate(source, profile)
+                self.assertNotEqual(result.exit_code, 0, result.response)
+                self.assertEqual(
+                    result.response["error"]["code"], "SOURCE_DOCUMENT_INVALID"
+                )
+                validation = result.response["result"]["validation"]
+                self.assertFalse(validation["valid"])
+                self.assertFalse(validation["schemaValid"])
+
+        # `strict-odf` sees both kinds: twelve padding errors plus the two
+        # pieces of foreign content. Pinning it here keeps the profile that
+        # must not change observable next to the one that does.
+        strict = self.validate(source, "strict-odf")
+        self.assertEqual(len(strict.response["diagnostics"]), 14)
+        self.assertEqual(
+            strict.response["result"]["validation"]["filteredForeign"],
+            NOTHING_FILTERED,
+            "strict-odf must not filter anything",
+        )
+
+        # Under `extended-odf`, what survives is exactly the twelve datatype
+        # errors -- not merely "some error", which an over-broad filter that
+        # happened to leave one diagnostic behind would also satisfy.
+        extended = self.validate(source, "extended-odf")
+        diagnostics = extended.response["diagnostics"]
+        self.assertEqual(len(diagnostics), 12)
+        self.assertEqual({item["subject"] for item in diagnostics}, PADDING_SUBJECTS)
+        self.assertEqual({item["code"] for item in diagnostics}, {"ODF_SCHEMA_INVALID"})
+        self.assertEqual(
+            extended.response["result"]["validation"]["filteredForeign"],
+            ONE_ELEMENT_ONE_ATTRIBUTE,
+            "the foreign content was filtered on this very run, so the surviving "
+            "errors are not the result of the filter having failed to run",
+        )
+
+    def test_correcting_only_the_length_makes_it_valid_under_extended(self) -> None:
+        """The other half of the pair: the document becomes valid once fixed.
+
+        The two fixtures differ in one attribute value and nothing else, so the
+        verdict flip has exactly one available cause. `strict-odf` still
+        rejects the corrected document, because its `loext:` content is
+        untouched -- that is what makes this a witness for the filter doing the
+        work, rather than for the document having become unremarkable.
+        """
+        source = EXTENDED / "EXTENDED-NEGATIVE-PADDING-FIXED.odt"
+
+        strict = self.validate(source, "strict-odf")
+        self.assertNotEqual(strict.exit_code, 0, strict.response)
+        self.assertEqual(strict.response["error"]["code"], "SOURCE_DOCUMENT_INVALID")
+        self.assertEqual(len(strict.response["diagnostics"]), 2, "the loext: pair")
+
+        extended = self.validate(source, "extended-odf")
+        self.assertEqual(extended.exit_code, 0, extended.response)
+        validation = extended.response["result"]["validation"]
+        self.assertTrue(validation["valid"])
+        self.assertTrue(validation["schemaValid"])
+        self.assertEqual(validation["diagnosticCount"], 0)
+        self.assertEqual(
+            validation["filteredForeign"],
+            ONE_ELEMENT_ONE_ATTRIBUTE,
+            "the same foreign content as its negative-padding twin",
+        )
 
 
 if __name__ == "__main__":

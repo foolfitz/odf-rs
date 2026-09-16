@@ -418,6 +418,45 @@ mod tests {
         );
     }
 
+    /// **An attribute the ODF schema decides is never stripped**, even on
+    /// an element that also carries a foreign one.
+    ///
+    /// This is the unit-level witness for the property the negative-padding
+    /// fixture pair checks end to end: if stripping were ever widened to
+    /// ODF-namespace attributes, a schema violation carried by one of them
+    /// would silently start passing under `extended-odf`. A structural
+    /// fixture cannot fail that way, so it has to be pinned here.
+    #[test]
+    fn schema_decided_attributes_survive_on_an_element_with_a_foreign_attribute() {
+        let xml = concat!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+            r#"<office:document-content"#,
+            r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#,
+            r#" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0""#,
+            r#" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0""#,
+            r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#,
+            r#"><office:automatic-styles>"#,
+            r#"<style:style style:name="gr1" style:family="graphic">"#,
+            r#"<style:graphic-properties fo:padding-top="-0.004cm" loext:opacity="1"/>"#,
+            r#"</style:style></office:automatic-styles></office:document-content>"#,
+        );
+        let filtered = filter(xml);
+        let output = filtered
+            .xml
+            .expect("the foreign attribute must have been filtered");
+        assert!(!output.contains("loext:opacity"), "{output}");
+        assert!(
+            output.contains(r#"fo:padding-top="-0.004cm""#),
+            "an attribute the schema decides must reach the validator unchanged, \
+             including an invalid value: {output}"
+        );
+        assert_eq!(
+            filtered.counts.attributes, 1,
+            "only the foreign attribute is filtered and counted"
+        );
+        assert_eq!(filtered.counts.elements, 0);
+    }
+
     /// A foreign element **under a paragraph ancestor** has its content
     /// hoisted and kept.
     #[test]
