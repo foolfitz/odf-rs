@@ -83,7 +83,8 @@ which code path runs is never chosen by the caller naming an arbitrary
 operation.
 
 The style operations (`set_style_properties`, `create_paragraph_style`,
-`reanchor_paragraph_style`) can be combined in one `apply` request, but
+`reanchor_paragraph_style`, `set_page_layout_properties`) can be
+combined in one `apply` request, but
 not with the other `apply` operations. They run in request order, each
 on the document as the earlier ones left it: a later operation's
 `expectedStyleName` must name the style its paragraph carries after the
@@ -138,7 +139,8 @@ example, produced by running `odf-tool protocol` against the
         { "name": "replace_text_frame_text", "operationVersion": 4 },
         { "name": "set_style_properties", "operationVersion": 8 },
         { "name": "create_paragraph_style", "operationVersion": 3 },
-        { "name": "reanchor_paragraph_style", "operationVersion": 3 }
+        { "name": "reanchor_paragraph_style", "operationVersion": 3 },
+        { "name": "set_page_layout_properties", "operationVersion": 1 }
       ],
       "repairOperations": [
         { "name": "delete_unused_automatic_styles", "operationVersion": 9 },
@@ -280,6 +282,7 @@ registry and the schema files cannot silently drift apart.
 | `set_style_properties` | 8 | text (ODT) | Sets one or more style properties as one change (setting a paragraph's `fo:margin-left`, `fo:margin-right` or `fo:text-indent` also removes the `loext:` attribute of the same name, which LibreOffice would otherwise honor if it came later), either by editing a specific node's style in place (with copy-on-write if the style is shared) or by editing a named style definition directly, affecting all of its users. The paragraph-path mode can land on a paragraph, a table cell, a graphic frame, or a table, depending on the addressed element. |
 | `create_paragraph_style` | 3 | text (ODT) | Creates a new named paragraph style with a set of properties and an optional parent style. |
 | `reanchor_paragraph_style` | 3 | text (ODT) | Changes which named style a specific paragraph refers to. |
+| `set_page_layout_properties` | 1 | text (ODT) | Sets one or more `style:page-layout-properties` attributes (page size, margins, borders, padding, the `style:layout-grid-*` family) on the page layout a named master page refers to. The target names the **master page**, because LibreOffice renames page layouts on re-save while master page names survive. A page layout shared by several master pages is deep-copied under a `PL7OP<n>` name and only the target master page is moved onto the copy; a page layout with a single user is edited in place. Rewrites `styles.xml` only. |
 
 ### Current production operations (`repair`)
 

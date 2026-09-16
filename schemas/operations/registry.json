@@ -66,6 +66,17 @@
    "canonicalValueKind": "style-reference",
    "schemaPath": "schemas/operations/reanchor_paragraph_style-v3.schema.json",
    "schemaSha256": "545ce3a1cd8c598bee3402c35ec146a6b6561b278144ae39a7d577d7fea30921"
+  },
+  {
+   "name": "set_page_layout_properties",
+   "operationVersion": 1,
+   "production": true,
+   "documentFamily": "text",
+   "targetKind": "master-page-name",
+   "part": "styles.xml",
+   "canonicalValueKind": "style-property",
+   "schemaPath": "schemas/operations/set_page_layout_properties-v1.schema.json",
+   "schemaSha256": "19cf3681b8c480ad9fe93982210ad5f44951ecbb090748000f57d0b07a73f4fe"
   }
  ],
  "repairOperations": [

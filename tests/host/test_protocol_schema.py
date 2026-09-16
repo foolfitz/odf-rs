@@ -159,8 +159,17 @@ class ProtocolSchemaTests(unittest.TestCase):
         # - set_style_properties v8 wraps its assignments in an arguments
         #   object holding the styleProperties list, taking the request from 58
         #   to 59.
-        self.assertEqual(observed["request"], (59, []))
-        self.assertEqual(observed["response"], (54, []))
+        # - Adding setPageLayoutPropertiesOperation took the request from 59 to
+        #   64: the operation object, its target, its arguments and its
+        #   preconditions, plus pageLayoutPropertyAssignment (it cannot reuse
+        #   stylePropertyAssignment, whose key pattern is wider than this
+        #   operation accepts). On the response side, setPageLayoutPropertiesArguments
+        #   and pageLayoutPreconditions took it from 54 to 56; that operation's
+        #   assignment items reuse the existing styleAssignmentArguments, and the
+        #   new `master-page-name` anchorType and operation name are enum members,
+        #   which are not objects.
+        self.assertEqual(observed["request"], (64, []))
+        self.assertEqual(observed["response"], (56, []))
 
 
 if __name__ == "__main__":

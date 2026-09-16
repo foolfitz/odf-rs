@@ -90,6 +90,26 @@ assets are recorded here.
   `loext:` value in charge. Requests naming v7 are rejected with
   `OPERATION_UNSUPPORTED`. Rotated `operationRegistrySha256` and
   `protocolSchemaSha256`.
+- **New `apply` operation: `set_page_layout_properties` v1.** Sets one or
+  more `style:page-layout-properties` attributes (1 to 32 distinct keys,
+  `fo:` or `style:` prefix — page size, margins, borders, padding and the
+  `style:layout-grid-*` family) on the page layout a named master page
+  refers to, as a single change. The motivation is a Word-exported ODT,
+  which carries no text-grid base height, so LibreOffice lays a CJK grid
+  page out with a different line count; the corrected value can now be
+  supplied through the protocol instead of an out-of-band XML edit.
+  The target names the **master page**
+  (`anchorType: "master-page-name"`), not the page layout, because
+  LibreOffice renames page layouts when it re-saves a document
+  (`PL0` becomes `Mpm2`) while master page names survive — a value
+  computed before that re-save can still be addressed after it.
+  `preconditions.expectedPageLayoutName` must equal the master page's
+  current `style:page-layout-name`. A page layout used by exactly one
+  master page is edited in place; one shared by two or more is deep-copied
+  under a `PL7OP<n>` name (header and footer styles included) with only the
+  target master page pointed at the copy. Header and footer properties,
+  `loext:` and `draw:` keys are rejected. Only `styles.xml` is rewritten.
+  Rotated `operationRegistrySha256` and `protocolSchemaSha256`.
 
 ### Fixes
 
@@ -190,6 +210,10 @@ Two changes bumped many operations at once:
 
 - v1 → v2: [header classification](#deflate-header).
 - v2 → v3: [version routing](#version-routing).
+
+#### `set_page_layout_properties` (current: v1)
+
+- v1 is the first version; it replaces nothing.
 
 ### `repair` operations
 

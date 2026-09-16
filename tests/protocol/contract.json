@@ -3,16 +3,16 @@
  "protocolVersion": 1,
  "requestSchema": {
   "path": "schemas/protocol/v1/request.schema.json",
-  "sha256": "3ec8efbfa8e015db54cfb2f13b557761576ff382c48948a6f1d038969c198b9c"
+  "sha256": "d82b1c8536991dca6497b40219cc8c4de9fa52eca95baaad79f25e40e0e7e734"
  },
  "responseSchema": {
   "path": "schemas/protocol/v1/response.schema.json",
-  "sha256": "27a1bb76015462d886f408bdae9fd7246e7a98dee70e03612f009f64bbae1881"
+  "sha256": "85b836fa8787b2a9c210bc4dae9c09c0d2fc5d32fb8add0ef24767270cd67dee"
  },
- "protocolSchemaSha256": "ff04337ff7e642b689d11b3a4838e8523c555c7375864bf1a02d09c4b984ac82",
+ "protocolSchemaSha256": "1685109c8654ae9c9373ef1b27f003107d6a41c75393c130fbec27bcb926017e",
  "operationRegistry": {
   "path": "schemas/operations/registry.json",
-  "sha256": "f1cb071b2594ae3d642c59c4ecf8e177571aaf73d18204a9a95b894d8ed48bc2"
+  "sha256": "cad6d05dd4e8ec0949acd75bb9e2b49756e7233779a2afa32989c17e49fa21a0"
  },
  "schemaLock": {
   "path": "schemas/schema-lock.json",

@@ -210,7 +210,10 @@ fn require_source_parts(
 fn operation_requires_styles(name: &str) -> bool {
     matches!(
         name,
-        "set_style_properties" | "create_paragraph_style" | "reanchor_paragraph_style"
+        "set_style_properties"
+            | "create_paragraph_style"
+            | "reanchor_paragraph_style"
+            | "set_page_layout_properties"
     )
 }
 
@@ -830,6 +833,23 @@ fn style_operation(
                 style_name: arguments.style_name,
             }))
         }
+        ("set_page_layout_properties", 1) => {
+            let target: StyleOperationTarget = decode(&operation.target)?;
+            let arguments: super::SetPageLayoutPropertiesArguments = decode(&operation.arguments)?;
+            let precondition: super::PageLayoutPreconditions = decode(preconditions?)?;
+            if target.document_family != "text" || target.anchor_type != "master-page-name" {
+                return Err(ProtocolFailure::invalid_request());
+            }
+            Ok(Some(StyleOperation::SetPageLayoutProperty {
+                master_page_name: target.anchor,
+                expected_page_layout_name: precondition.expected_page_layout_name,
+                assignments: arguments
+                    .page_layout_properties
+                    .into_iter()
+                    .map(style_assignment)
+                    .collect(),
+            }))
+        }
         _ => Ok(None),
     }
 }
@@ -1089,7 +1109,7 @@ fn operation_failure(error: &PackageError) -> ProtocolFailure {
 }
 
 fn registered_operation(name: &str, version: u64) -> bool {
-    // Only the current version of each of the six `apply`-side production operations is
+    // Only the current version of each of the seven `apply`-side production operations is
     // accepted; every earlier version must be rejected as an unknown operation. Two-way
     // agreement between this table, `active_capabilities()`, and the registry's
     // `productionOperations` is pinned by a test below.
@@ -1099,6 +1119,7 @@ fn registered_operation(name: &str, version: u64) -> bool {
             | ("replace_text_frame_text", 4)
             | ("set_style_properties", 8)
             | ("create_paragraph_style" | "reanchor_paragraph_style", 3)
+            | ("set_page_layout_properties", 1)
     ) || (cfg!(feature = "protocol-test-operation")
         && name == "experimental_replace_text"
         && version == 0)
@@ -2065,6 +2086,7 @@ fn active_capabilities() -> Vec<Value> {
         json!({"name": "set_style_properties", "operationVersion": 8}),
         json!({"name": "create_paragraph_style", "operationVersion": 3}),
         json!({"name": "reanchor_paragraph_style", "operationVersion": 3}),
+        json!({"name": "set_page_layout_properties", "operationVersion": 1}),
     ];
     #[cfg(feature = "protocol-test-operation")]
     {
@@ -2217,9 +2239,9 @@ mod tests {
     fn protocol_capabilities_reflect_only_registered_build_items() {
         let operations = active_capabilities();
         #[cfg(feature = "protocol-test-operation")]
-        assert_eq!(operations.len(), 7);
+        assert_eq!(operations.len(), 8);
         #[cfg(not(feature = "protocol-test-operation"))]
-        assert_eq!(operations.len(), 6);
+        assert_eq!(operations.len(), 7);
         for name in [
             "replace_text_block",
             "set_cell_range_values",
@@ -2227,6 +2249,7 @@ mod tests {
             "set_style_properties",
             "create_paragraph_style",
             "reanchor_paragraph_style",
+            "set_page_layout_properties",
         ] {
             assert!(operations.iter().any(|value| value["name"] == name));
         }
@@ -3251,6 +3274,7 @@ mod tests {
             "replace_text_block",
             "replace_text_frame_text",
             "set_cell_range_values",
+            "set_page_layout_properties",
             "set_style_properties",
         ];
         expected.sort();
@@ -3260,7 +3284,7 @@ mod tests {
              classification for the new operation"
         );
 
-        // Exactly the three style operations need styles.xml (they go through
+        // Exactly the four style operations need styles.xml (they go through
         // mutate_style_operation, which unconditionally reads both parts).
         let styles_required: Vec<&str> = expected
             .iter()
@@ -3272,6 +3296,7 @@ mod tests {
             vec![
                 "create_paragraph_style",
                 "reanchor_paragraph_style",
+                "set_page_layout_properties",
                 "set_style_properties"
             ]
         );

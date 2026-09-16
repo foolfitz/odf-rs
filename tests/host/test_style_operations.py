@@ -16,7 +16,7 @@ import unittest
 import xml.etree.ElementTree as ET
 import zipfile
 
-from odf_rs_host import RustToolHost, ToolConfig
+from odf_rs_host import ProtocolError, RustToolHost, ToolConfig
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(
@@ -1416,6 +1416,216 @@ class StyleOperationProtocolTests(unittest.TestCase):
             ],
             [None] * 6,
         )
+
+    def test_a_page_layout_assignment_lands_through_the_master_page(self) -> None:
+        # This explanation is deliberately a comment, not a docstring, so
+        # that a verbose-output presence check still sees ` ... ok` on the
+        # test name's own line.
+        #
+        # Walks the full protocol boundary for `set_page_layout_properties`:
+        # plan (deterministic) -> commit (with `expectedPlanSha256`) ->
+        # entry-level preservation -> semantic effect. The fixture is
+        # **synthetic**, and is a rewrite of
+        # `fixtures/corpus/CORPUS-ODT-MIN.odt` rather than hand-written XML:
+        # a hand-written one would be blocked by `SOURCE_DOCUMENT_INVALID`
+        # before it ever reached the boundary under test.
+        #
+        # Rebuilding the ZIP preserves each entry's `create_system`, as in
+        # `test_a_table_style_assignment_lands_on_a_table`.
+        #
+        # The fixture's `Mpm1` gains a second master page (=> shared =>
+        # copy-on-write) and a second layout `Mpm2` gets a single one
+        # (=> in-place), so both arms are exercised against the real binary.
+        base = ROOT / "fixtures/corpus/CORPUS-ODT-MIN.odt"
+        with zipfile.ZipFile(base) as archive:
+            original_styles = archive.read("styles.xml").decode("utf-8")
+        self.assertIn('<style:page-layout style:name="Mpm1">', original_styles)
+        self.assertIn(
+            '<style:master-page style:name="Standard" style:page-layout-name="Mpm1"/>',
+            original_styles,
+        )
+
+        second_layout = (
+            '<style:page-layout style:name="Mpm2">'
+            '<style:page-layout-properties fo:page-width="21.001cm"'
+            ' fo:page-height="29.7cm" style:num-format="1"'
+            ' style:print-orientation="portrait" fo:margin-top="3cm"'
+            ' fo:margin-bottom="2cm" fo:margin-left="2cm" fo:margin-right="2cm"'
+            ' style:writing-mode="lr-tb" style:footnote-max-height="0cm"/>'
+            "<style:header-style/><style:footer-style/>"
+            "</style:page-layout>"
+        )
+        extra_masters = (
+            '<style:master-page style:name="Shared" style:page-layout-name="Mpm1"/>'
+            '<style:master-page style:name="Solo" style:page-layout-name="Mpm2"/>'
+        )
+        rewritten_styles = original_styles.replace(
+            "</office:automatic-styles>", f"{second_layout}</office:automatic-styles>", 1
+        ).replace("</office:master-styles>", f"{extra_masters}</office:master-styles>", 1)
+
+        fixture = "SYN-PAGE-LAYOUT-HOST.odt"
+        target = self.workspace / fixture
+        with zipfile.ZipFile(base) as source, zipfile.ZipFile(target, "w") as out:
+            for info in source.infolist():
+                payload = (
+                    rewritten_styles.encode("utf-8")
+                    if info.filename == "styles.xml"
+                    else source.read(info.filename)
+                )
+                written = zipfile.ZipInfo(info.filename, (1980, 1, 1, 0, 0, 0))
+                written.compress_type = info.compress_type
+                written.create_system = info.create_system
+                written.external_attr = info.external_attr
+                out.writestr(written, payload)
+        source_sha256 = sha256(target)
+
+        grid = "style:page-layout-properties/style:layout-grid-base-height"
+
+        def operation(master: str, expected: str, key: str = grid) -> dict:
+            return {
+                "name": "set_page_layout_properties",
+                "operationVersion": 1,
+                "target": {
+                    "documentFamily": "text",
+                    "anchorType": "master-page-name",
+                    "anchor": master,
+                },
+                "arguments": {
+                    "pageLayoutProperties": [
+                        {"propertyKey": key, "propertyValue": "0.635cm"}
+                    ]
+                },
+                "preconditions": {"expectedPageLayoutName": expected},
+            }
+
+        def plan_status(master: str, expected: str) -> tuple[str, dict]:
+            response = self.host.invoke(
+                self.apply_request(
+                    fixture, source_sha256, operation(master, expected), "plan"
+                )
+            )
+            self.assertEqual(response.exit_code, 0, response.response)
+            status = response.response["result"]["operations"][0]
+            self.assertEqual(status["status"], "planned")
+            self.assertEqual(status["matchedTarget"], f"master-page:{master}")
+            self.assertEqual(status["changedPart"], "styles.xml")
+            return response.response["result"]["planSha256"], status
+
+        # A layout with one master page: the in-place arm. `mode` is not a
+        # response field, so its protocol-boundary witness is the audit hash.
+        _, in_place = plan_status("Solo", "Mpm2")
+        self.assertEqual(
+            in_place["replacementValueSha256"],
+            hashlib.sha256(b"in-place").hexdigest(),
+        )
+
+        # A shared layout: must go through the clone. Also pins plan determinism.
+        plan_sha256, shared = plan_status("Shared", "Mpm1")
+        self.assertEqual(plan_sha256, plan_status("Shared", "Mpm1")[0])
+        self.assertEqual(
+            shared["replacementValueSha256"],
+            hashlib.sha256(b"copy-on-write:PL7OP1").hexdigest(),
+        )
+
+        # The precondition names the layout the master page carries *now*.
+        refused = self.host.invoke(
+            self.apply_request(
+                fixture, source_sha256, operation("Standard", "Mpm2"), "plan"
+            )
+        )
+        self.assertNotEqual(refused.exit_code, 0)
+        self.assertEqual(
+            refused.response["error"]["code"],
+            "OPERATION_STYLE_PRECONDITION_MISMATCH",
+        )
+
+        # Key fence: header/footer properties and a prefix outside fo/style are
+        # both outside the *published request schema*, so the Host refuses to
+        # send them at all. That is the stronger statement: the fence lives in
+        # the schema a caller validates against, not only inside the binary.
+        # Both keys below satisfy the generic `stylePropertyKey` pattern that
+        # the other style operations use, so this is exercising the narrowing.
+        for key in (
+            "style:header-footer-properties/fo:min-height",
+            "style:page-layout-properties/draw:fill",
+        ):
+            with self.subTest(key=key):
+                with self.assertRaises(ProtocolError) as caught:
+                    self.host.invoke(
+                        self.apply_request(
+                            fixture, source_sha256, operation("Solo", "Mpm2", key), "plan"
+                        )
+                    )
+                self.assertEqual(caught.exception.code, "HOST_REQUEST_SCHEMA_INVALID")
+
+        commit = self.host.invoke(
+            self.apply_request(
+                fixture,
+                source_sha256,
+                operation("Shared", "Mpm1"),
+                "commit",
+                plan_sha256,
+            )
+        )
+        self.assertEqual(commit.exit_code, 0, commit.response)
+        self.assertTrue(commit.response["result"]["output"]["validation"]["valid"])
+        self.assertEqual(commit.response["result"]["operations"][0]["status"], "applied")
+
+        output = self.workspace / "output/result.odt"
+        self.assertTrue(output.exists())
+        # Entry-level preservation: only the declared styles.xml may differ.
+        with zipfile.ZipFile(target) as a, zipfile.ZipFile(output) as b:
+            self.assertEqual(
+                [i.filename for i in a.infolist()], [i.filename for i in b.infolist()]
+            )
+            for entry in a.infolist():
+                if entry.filename.endswith("/"):
+                    continue
+                same = a.read(entry.filename) == b.read(entry.filename)
+                self.assertEqual(same, entry.filename != "styles.xml", entry.filename)
+
+        styles = part_root(output, "styles.xml")
+
+        def layout_named(name: str) -> ET.Element | None:
+            for element in styles.iter(f"{{{NS_STYLE}}}page-layout"):
+                if element.get(f"{{{NS_STYLE}}}name") == name:
+                    return element
+            return None
+
+        def layout_attr(layout: ET.Element, namespace: str, attr: str) -> str | None:
+            for child in layout:
+                if child.tag == f"{{{NS_STYLE}}}page-layout-properties":
+                    return child.get(f"{{{namespace}}}{attr}")
+            return None
+
+        clone = layout_named("PL7OP1")
+        self.assertIsNotNone(clone)
+        self.assertEqual(layout_attr(clone, NS_STYLE, "layout-grid-base-height"), "0.635cm")
+        # Deep copy: the original's page size and header/footer styles came along.
+        self.assertEqual(layout_attr(clone, NS_FO, "page-width"), "21.001cm")
+        self.assertEqual(
+            [child.tag for child in clone],
+            [
+                f"{{{NS_STYLE}}}page-layout-properties",
+                f"{{{NS_STYLE}}}header-style",
+                f"{{{NS_STYLE}}}footer-style",
+            ],
+        )
+        # The shared definition is untouched.
+        original = layout_named("Mpm1")
+        self.assertIsNone(layout_attr(original, NS_STYLE, "layout-grid-base-height"))
+        self.assertEqual(layout_attr(original, NS_FO, "margin-top"), "2cm")
+        # Only the addressed master page moved.
+        self.assertEqual(
+            {
+                element.get(f"{{{NS_STYLE}}}name"): element.get(
+                    f"{{{NS_STYLE}}}page-layout-name"
+                )
+                for element in styles.iter(f"{{{NS_STYLE}}}master-page")
+            },
+            {"Standard": "Mpm1", "Shared": "PL7OP1", "Solo": "Mpm2"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

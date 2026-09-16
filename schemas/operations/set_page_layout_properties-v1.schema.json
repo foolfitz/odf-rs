@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odf-rs:operation:set_page_layout_properties:v1",
+  "title": "set_page_layout_properties operation v1",
+  "description": "Sets one or more page layout properties (pageLayoutProperties, 1 to 32 distinct keys) on the style:page-layout a named style:master-page refers to, as a single change. The target names the master page rather than the page layout because LibreOffice renames page layouts when it re-saves a document while master page names survive. preconditions.expectedPageLayoutName must equal that master page's current style:page-layout-name. A page layout used by exactly one master page is edited in place; one shared by two or more is deep-copied (header and footer styles included) under a PL7OP<n> name, and only the target master page is pointed at the copy. Property keys are limited to style:page-layout-properties with the fo or style prefix, which covers page size, margins, borders, padding and the style:layout-grid-* family; header and footer properties, loext: and draw: are not accepted. Both lookups have selection semantics: two or more same-named master pages, or two or more same-named page layouts, fail closed with OPERATION_TARGET_AMBIGUOUS. Only styles.xml is rewritten.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments",
+    "preconditions"
+  ],
+  "properties": {
+    "name": {
+      "const": "set_page_layout_properties"
+    },
+    "operationVersion": {
+      "const": 1
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "documentFamily",
+        "anchorType",
+        "anchor"
+      ],
+      "properties": {
+        "documentFamily": {
+          "const": "text"
+        },
+        "anchorType": {
+          "const": "master-page-name"
+        },
+        "anchor": {
+          "$ref": "#/$defs/semanticName"
+        }
+      }
+    },
+    "arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pageLayoutProperties"
+      ],
+      "properties": {
+        "pageLayoutProperties": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/pageLayoutPropertyAssignment"
+          }
+        }
+      }
+    },
+    "preconditions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expectedPageLayoutName"
+      ],
+      "properties": {
+        "expectedPageLayoutName": {
+          "$ref": "#/$defs/semanticName"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "semanticName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\u0000-\\u001F\\u007F/:@*\\[\\]<>\\\"'\\\\]+$"
+    },
+    "pageLayoutPropertyKey": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^style:page-layout-properties/(fo|style):[a-zA-Z][a-zA-Z0-9-]*$"
+    },
+    "pageLayoutPropertyAssignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "propertyKey",
+        "propertyValue"
+      ],
+      "properties": {
+        "propertyKey": {
+          "$ref": "#/$defs/pageLayoutPropertyKey"
+        },
+        "propertyValue": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      }
+    }
+  }
+}

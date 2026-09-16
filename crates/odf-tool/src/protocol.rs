@@ -68,10 +68,10 @@ const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 2] = [
     ),
 ];
 
-/// The six `apply`-side production operations, each at its current version. Earlier
+/// The seven `apply`-side production operations, each at its current version. Earlier
 /// versions are not kept in the registry and the protocol always rejects them; why each
 /// one was replaced is recorded in `CHANGELOG.md`.
-const OPERATION_SCHEMAS: [(&str, &str, &str, u64); 6] = [
+const OPERATION_SCHEMAS: [(&str, &str, &str, u64); 7] = [
     (
         "set_style_properties",
         "schemas/operations/set_style_properties-v8.schema.json",
@@ -89,6 +89,12 @@ const OPERATION_SCHEMAS: [(&str, &str, &str, u64); 6] = [
         "schemas/operations/reanchor_paragraph_style-v3.schema.json",
         env!("ODF_RS_REANCHOR_PARAGRAPH_STYLE_SCHEMA_SHA256"),
         3,
+    ),
+    (
+        "set_page_layout_properties",
+        "schemas/operations/set_page_layout_properties-v1.schema.json",
+        env!("ODF_RS_SET_PAGE_LAYOUT_PROPERTIES_SCHEMA_SHA256"),
+        1,
     ),
     (
         "replace_text_block",
@@ -346,6 +352,18 @@ pub(crate) struct ReanchorArguments {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct StyleNamePreconditions {
     pub expected_style_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct SetPageLayoutPropertiesArguments {
+    pub page_layout_properties: Vec<StyleAssignmentArguments>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PageLayoutPreconditions {
+    pub expected_page_layout_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -959,6 +977,31 @@ fn valid_operation_request(operation: &OperationRequest) -> bool {
                 && valid_semantic_name(&arguments.style_name)
                 && valid_semantic_name(&preconditions.expected_style_name)
         }
+        ("set_page_layout_properties", 1) => {
+            let Ok(target) =
+                serde_json::from_value::<StyleOperationTarget>(operation.target.clone())
+            else {
+                return false;
+            };
+            let Ok(arguments) = serde_json::from_value::<SetPageLayoutPropertiesArguments>(
+                operation.arguments.clone(),
+            ) else {
+                return false;
+            };
+            let Some(preconditions) = operation.preconditions.clone() else {
+                return false;
+            };
+            let Ok(preconditions) =
+                serde_json::from_value::<PageLayoutPreconditions>(preconditions)
+            else {
+                return false;
+            };
+            target.document_family == "text"
+                && target.anchor_type == "master-page-name"
+                && valid_semantic_name(&target.anchor)
+                && valid_page_layout_properties(&arguments.page_layout_properties)
+                && valid_semantic_name(&preconditions.expected_page_layout_name)
+        }
         ("experimental_replace_text", 0) if cfg!(feature = "protocol-test-operation") => {
             let Some(target) = operation.target.as_str() else {
                 return false;
@@ -1059,6 +1102,47 @@ fn valid_style_properties(assignments: &[StyleAssignmentArguments]) -> bool {
 fn valid_style_assignment(assignment: &StyleAssignmentArguments) -> bool {
     valid_style_property_key(&assignment.property_key)
         && (1..=1024).contains(&assignment.property_value.chars().count())
+}
+
+/// `set_page_layout_properties`' `pageLayoutProperties`: 1 to 32 assignments with
+/// distinct keys, each one inside `style:page-layout-properties`.
+fn valid_page_layout_properties(assignments: &[StyleAssignmentArguments]) -> bool {
+    (1..=32).contains(&assignments.len())
+        && assignments.iter().all(|assignment| {
+            valid_page_layout_property_key(&assignment.property_key)
+                && (1..=1024).contains(&assignment.property_value.chars().count())
+        })
+        && assignments
+            .iter()
+            .map(|assignment| assignment.property_key.as_str())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            == assignments.len()
+}
+
+/// Mirrors the operation schema's `pageLayoutPropertyKey` pattern,
+/// `^style:page-layout-properties/(fo|style):[a-zA-Z][a-zA-Z0-9-]*$`. It is
+/// deliberately **narrower** than `valid_style_property_key()`, which accepts any
+/// `style:*-properties` element segment and any lowercase prefix: a page layout has
+/// no `style:family`, so the fence cannot be delegated to a per-family table.
+fn valid_page_layout_property_key(value: &str) -> bool {
+    if value.len() > 128 {
+        return false;
+    }
+    let Some(attribute) = value.strip_prefix("style:page-layout-properties/") else {
+        return false;
+    };
+    let Some((prefix, local)) = attribute.split_once(':') else {
+        return false;
+    };
+    matches!(prefix, "fo" | "style")
+        && local
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphabetic())
+        && local
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
 fn valid_semantic_name(value: &str) -> bool {
@@ -1446,6 +1530,77 @@ mod tests {
         let mut single = request(serde_json::json!([assignment(left)]));
         single.arguments = serde_json::json!({"propertyKey": left, "propertyValue": "1cm"});
         assert!(!valid_operation_request(&single));
+    }
+
+    /// `set_page_layout_properties`' own key fence, mirrored from its schema's
+    /// `pageLayoutPropertyKey` pattern: the element segment must be exactly
+    /// `style:page-layout-properties` and the prefix `fo` or `style`. The generic
+    /// `stylePropertyKey` pattern accepts all three rejected keys below, so this is
+    /// a narrowing the operation must make for itself.
+    #[test]
+    fn set_page_layout_properties_takes_one_to_thirty_two_distinct_page_layout_keys() {
+        let request = |properties: Value| -> OperationRequest {
+            serde_json::from_value(serde_json::json!({
+                "name": "set_page_layout_properties",
+                "operationVersion": 1,
+                "target": {
+                    "documentFamily": "text",
+                    "anchorType": "master-page-name",
+                    "anchor": "Standard"
+                },
+                "arguments": {"pageLayoutProperties": properties},
+                "preconditions": {"expectedPageLayoutName": "Mpm1"}
+            }))
+            .unwrap()
+        };
+        let assignment =
+            |key: &str| serde_json::json!({"propertyKey": key, "propertyValue": "0.6cm"});
+        let grid = "style:page-layout-properties/style:layout-grid-base-height";
+        let margin = "style:page-layout-properties/fo:margin-top";
+        assert!(valid_operation_request(&request(serde_json::json!([
+            assignment(grid),
+            assignment(margin)
+        ]))));
+        assert!(!valid_operation_request(&request(serde_json::json!([]))));
+        assert!(!valid_operation_request(&request(serde_json::json!([
+            assignment(grid),
+            assignment(grid)
+        ]))));
+        let too_many = (0..33)
+            .map(|index| assignment(&format!("style:page-layout-properties/fo:x{index}")))
+            .collect();
+        assert!(!valid_operation_request(&request(Value::Array(too_many))));
+        for rejected in [
+            "style:header-footer-properties/fo:min-height",
+            "style:paragraph-properties/fo:margin-top",
+            "style:page-layout-properties/draw:fill",
+        ] {
+            assert!(
+                valid_style_property_key(rejected),
+                "{rejected} must be accepted by the generic key rule, or this test is \
+                 not exercising the narrowing it claims to"
+            );
+            assert!(
+                !valid_operation_request(&request(serde_json::json!([assignment(rejected)]))),
+                "{rejected}"
+            );
+        }
+        // The anchor type is fixed: the addresses the other style operations take
+        // are not this operation's.
+        for anchor_type in ["paragraph-path", "style-name", "style-catalog"] {
+            let mut moved = request(serde_json::json!([assignment(grid)]));
+            moved.target = serde_json::json!({
+                "documentFamily": "text",
+                "anchorType": anchor_type,
+                "anchor": "Standard"
+            });
+            assert!(!valid_operation_request(&moved), "{anchor_type}");
+        }
+        // The previous-version rejection `registered_operation()` promises has a
+        // counterpart here: no other version is accepted.
+        let mut wrong_version = request(serde_json::json!([assignment(grid)]));
+        wrong_version.operation_version = 2;
+        assert!(!valid_operation_request(&wrong_version));
     }
 
     #[test]

@@ -109,9 +109,9 @@ that the protocol calls into:
   "representative" production operations (`replace_text_block`,
   `set_cell_range_values`, `replace_text_frame_text`): parse target and
   precondition, mutate, and report.
-- **`style_operations`** — the XML-layer mutations for the three style
+- **`style_operations`** — the XML-layer mutations for the four style
   operations (`set_style_properties`, `create_paragraph_style`,
-  `reanchor_paragraph_style`).
+  `reanchor_paragraph_style`, `set_page_layout_properties`).
 - **`repair`** — the XML-layer mechanics for `repair` operations. Per its
   own doc comment, the difference from `operations`/`style_operations` is
   one of *contract*, not mechanism: a repair operation additionally

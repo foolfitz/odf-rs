@@ -22,7 +22,7 @@ REQUEST_LIMIT = 1024 * 1024
 STDOUT_LIMIT = 4 * 1024 * 1024
 STDERR_LIMIT = 16 * 1024 * 1024
 DEFAULT_TIMEOUT_SECONDS = 75.0
-# The current version of each of the six `apply`-side production operations.
+# The current version of each of the seven `apply`-side production operations.
 # Earlier versions are not in the registry and the host must not accept them;
 # `CHANGELOG.md` records why each one was replaced.
 PRODUCTION_OPERATION_ASSETS = {
@@ -32,6 +32,10 @@ PRODUCTION_OPERATION_ASSETS = {
     ("set_style_properties", 8): "schemas/operations/set_style_properties-v8.schema.json",
     ("create_paragraph_style", 3): "schemas/operations/create_paragraph_style-v3.schema.json",
     ("reanchor_paragraph_style", 3): "schemas/operations/reanchor_paragraph_style-v3.schema.json",
+    (
+        "set_page_layout_properties",
+        1,
+    ): "schemas/operations/set_page_layout_properties-v1.schema.json",
 }
 
 

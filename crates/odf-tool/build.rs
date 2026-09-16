@@ -54,6 +54,10 @@ fn main() {
         &root,
         "schemas/operations/reanchor_paragraph_style-v3.schema.json",
     );
+    let set_page_layout_properties = asset(
+        &root,
+        "schemas/operations/set_page_layout_properties-v1.schema.json",
+    );
     let schema_lock = asset(&root, "schemas/schema-lock.json");
 
     let mut protocol_bundle = Vec::with_capacity(request.len() + response.len() + 1);
@@ -100,6 +104,10 @@ fn main() {
     println!(
         "cargo:rustc-env=ODF_RS_REANCHOR_PARAGRAPH_STYLE_SCHEMA_SHA256={}",
         sha256(&reanchor_paragraph_style)
+    );
+    println!(
+        "cargo:rustc-env=ODF_RS_SET_PAGE_LAYOUT_PROPERTIES_SCHEMA_SHA256={}",
+        sha256(&set_page_layout_properties)
     );
     println!(
         "cargo:rustc-env=ODF_RS_DELETE_UNUSED_AUTOMATIC_STYLES_SCHEMA_SHA256={}",

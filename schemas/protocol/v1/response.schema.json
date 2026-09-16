@@ -1165,6 +1165,7 @@
       "set_style_properties",
       "create_paragraph_style",
       "reanchor_paragraph_style",
+      "set_page_layout_properties",
       "experimental_replace_text"
      ]
     },
@@ -1212,6 +1213,9 @@
        "$ref": "#/$defs/reanchorArguments"
       },
       {
+       "$ref": "#/$defs/setPageLayoutPropertiesArguments"
+      },
+      {
        "$ref": "#/$defs/experimentalOperationArguments"
       }
      ]
@@ -1226,6 +1230,9 @@
       },
       {
        "$ref": "#/$defs/createStylePreconditions"
+      },
+      {
+       "$ref": "#/$defs/pageLayoutPreconditions"
       },
       {
        "$ref": "#/$defs/experimentalOperationPreconditions"
@@ -1250,7 +1257,8 @@
      "enum": [
       "paragraph-path",
       "style-name",
-      "style-catalog"
+      "style-catalog",
+      "master-page-name"
      ]
     },
     "anchor": {
@@ -1302,6 +1310,23 @@
     }
    }
   },
+  "setPageLayoutPropertiesArguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "pageLayoutProperties"
+   ],
+   "properties": {
+    "pageLayoutProperties": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 32,
+     "items": {
+      "$ref": "#/$defs/styleAssignmentArguments"
+     }
+    }
+   }
+  },
   "reanchorArguments": {
    "type": "object",
    "additionalProperties": false,
@@ -1324,6 +1349,20 @@
    ],
    "properties": {
     "expectedStyleName": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    }
+   }
+  },
+  "pageLayoutPreconditions": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "expectedPageLayoutName"
+   ],
+   "properties": {
+    "expectedPageLayoutName": {
      "type": "string",
      "minLength": 1,
      "maxLength": 128
