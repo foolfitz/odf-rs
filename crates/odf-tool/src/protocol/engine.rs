@@ -2,8 +2,8 @@ use super::sha256_hex;
 use super::{
     ApplyMode, ApplyRequest, AssetInventory, CellRangeArguments, CellRangeTarget,
     CreateStyleArguments, CreateStylePreconditions, MAX_STDOUT_BYTES, PROTOCOL_VERSION,
-    PresentationTextTarget, ProductionOperationPreconditions, ProtocolCode, ProtocolFailure,
-    ProtocolRequest, Provenance, READ_CONTRACT_INSPECT, READ_CONTRACT_PROJECT,
+    PresentationTextTarget, ProductionOperationPreconditions, PropertyEncoding, ProtocolCode,
+    ProtocolFailure, ProtocolRequest, Provenance, READ_CONTRACT_INSPECT, READ_CONTRACT_PROJECT,
     READ_CONTRACT_VALIDATE, ReanchorArguments, RepairRequest, ScalarOperationValue,
     StyleAssignmentArguments, StyleNamePreconditions, StyleOperationTarget, TextBlockTarget,
     TextOperationArguments, ToolInfo, canonical_sha256, parse_request, serialize_error,
@@ -1145,7 +1145,7 @@ fn inspect_success(
         // Each of the three read-only kinds has its own read contract channel. Because
         // the version is carried as a schema `const`, bumping it necessarily changes the
         // response schema bytes, which rotates the bundle hash and forces the stamps in
-        // `contract.json` and the classification table to be refreshed. The version
+        // `contract.json` to be refreshed. The version
         // number is welded onto an existing, machine-checkable signal.
         "readContracts": {
             "inspect": READ_CONTRACT_INSPECT,
@@ -1729,23 +1729,70 @@ fn project_success(
         serde_json::to_value(&projection.stats).map_err(|_| internal_serialize_failure())?;
     stats["projectionBytes"] = json!(projection_bytes);
 
-    let result = json!({
+    // Filtering and the byte-budgeted cut operate on the inline shape. Encoding
+    // therefore cannot move the window boundary or alter its reported byte count.
+    let returned_node_count = window.len();
+    let (nodes, property_table) = match options.property_encoding {
+        PropertyEncoding::Inline => (window, None),
+        PropertyEncoding::Table => {
+            let (nodes, table) = encode_property_table(window)?;
+            (nodes, Some(table))
+        }
+    };
+
+    let mut result = json!({
         "kind": "project",
         "readContractVersion": READ_CONTRACT_PROJECT,
-        "documentFamily": "text",
+        "documentFamily": projection.document_family,
         "window": {
             "offset": options.offset,
-            "returnedNodeCount": window.len(),
+            "returnedNodeCount": returned_node_count,
             "nextOffset": next_offset
         },
-        "nodes": window,
+        "nodes": nodes,
         "stats": stats
     });
+    if let Some(table) = property_table {
+        result["propertyTable"] = Value::Array(table);
+    }
     Ok(ExecutionSuccess {
         source: source_summary(source_path.as_str(), inspection, &odf_version),
         result,
         diagnostics: Vec::new(),
     })
+}
+
+/// Replace each node's inline property objects with window-local table ids.
+/// Entries are assigned when first encountered, while every original
+/// occurrence remains represented in the node's id sequence.
+fn encode_property_table(window: Vec<Value>) -> Result<(Vec<Value>, Vec<Value>), ProtocolFailure> {
+    let mut table = Vec::new();
+    let mut seen = std::collections::BTreeMap::<String, usize>::new();
+    let mut nodes = Vec::with_capacity(window.len());
+    for node in window {
+        let Value::Object(mut fields) = node else {
+            return Err(internal_serialize_failure());
+        };
+        let Some(Value::Array(properties)) = fields.remove("computedProperties") else {
+            return Err(internal_serialize_failure());
+        };
+        let mut ids = Vec::with_capacity(properties.len());
+        for property in properties {
+            let key = serde_json::to_string(&property).map_err(|_| internal_serialize_failure())?;
+            let id = if let Some(id) = seen.get(&key) {
+                *id
+            } else {
+                let id = table.len();
+                seen.insert(key, id);
+                table.push(property);
+                id
+            };
+            ids.push(Value::from(id));
+        }
+        fields.insert("propertyIds".to_owned(), Value::Array(ids));
+        nodes.push(Value::Object(fields));
+    }
+    Ok((nodes, table))
 }
 
 fn internal_serialize_failure() -> ProtocolFailure {
@@ -2021,6 +2068,9 @@ fn repair_source_projection_message(detail: &str) -> &'static str {
         "PROJECTION_UNSUPPORTED_CELL_DEFAULT_STYLE" => {
             "The source uses a table default cell style the repair cannot verify"
         }
+        "PROJECTION_UNSUPPORTED_DRAWING_PAGE_TEXT_STYLE" => {
+            "The source has drawing-page text or paragraph properties the repair cannot verify"
+        }
         "PROJECTION_UNCLASSIFIED_STYLE_REFERENCE" => {
             "The source contains a style reference the repair cannot classify"
         }
@@ -2045,6 +2095,9 @@ fn projection_source_unsupported_message(cause: &str) -> &'static str {
         }
         "PROJECTION_UNSUPPORTED_CELL_DEFAULT_STYLE" => {
             "The projection does not support a table default cell style source"
+        }
+        "PROJECTION_UNSUPPORTED_DRAWING_PAGE_TEXT_STYLE" => {
+            "The projection does not support drawing-page text or paragraph properties"
         }
         "PROJECTION_UNCLASSIFIED_STYLE_REFERENCE" => {
             "The projection cannot classify a style reference in the source"
@@ -2615,7 +2668,7 @@ mod tests {
     }
 
     #[test]
-    fn six_projection_causes_have_fixed_public_code_message_and_envelope() {
+    fn seven_projection_causes_have_fixed_public_code_message_and_envelope() {
         let cases = [
             (
                 "PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED",
@@ -2624,6 +2677,10 @@ mod tests {
             (
                 "PROJECTION_UNSUPPORTED_CELL_DEFAULT_STYLE",
                 "The projection does not support a table default cell style source",
+            ),
+            (
+                "PROJECTION_UNSUPPORTED_DRAWING_PAGE_TEXT_STYLE",
+                "The projection does not support drawing-page text or paragraph properties",
             ),
             (
                 "PROJECTION_UNCLASSIFIED_STYLE_REFERENCE",
@@ -2744,6 +2801,10 @@ mod tests {
                 "The source uses a table default cell style the repair cannot verify",
             ),
             (
+                "PROJECTION_UNSUPPORTED_DRAWING_PAGE_TEXT_STYLE",
+                "The source has drawing-page text or paragraph properties the repair cannot verify",
+            ),
+            (
                 "PROJECTION_UNCLASSIFIED_STYLE_REFERENCE",
                 "The source contains a style reference the repair cannot classify",
             ),
@@ -2826,9 +2887,10 @@ mod tests {
     /// either table is missing a code, this test fails.
     #[test]
     fn both_projection_message_tables_cover_the_same_set_of_codes() {
-        const PROJECTION_CODES: [&str; 6] = [
+        const PROJECTION_CODES: [&str; 7] = [
             "PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED",
             "PROJECTION_UNSUPPORTED_CELL_DEFAULT_STYLE",
+            "PROJECTION_UNSUPPORTED_DRAWING_PAGE_TEXT_STYLE",
             "PROJECTION_UNCLASSIFIED_STYLE_REFERENCE",
             "PROJECTION_ADDRESS_UNREPRESENTABLE",
             "PROJECTION_STYLE_CHAIN_TOO_DEEP",
@@ -3836,6 +3898,7 @@ mod tests {
             offset: 0,
             addresses: addresses.map(owned),
             property_keys: property_keys.map(owned),
+            property_encoding: PropertyEncoding::Inline,
         }
     }
 
@@ -3867,6 +3930,67 @@ mod tests {
             filter_projection(nodes.clone(), &filter_options(None, None)).unwrap(),
             nodes
         );
+    }
+
+    fn decode_property_table(mut nodes: Vec<Value>, table: &[Value]) -> Vec<Value> {
+        for node in &mut nodes {
+            let fields = node.as_object_mut().expect("encoded node object");
+            let ids = fields
+                .remove("propertyIds")
+                .expect("property ids")
+                .as_array()
+                .expect("property id array")
+                .clone();
+            let properties = ids
+                .into_iter()
+                .map(|id| table[id.as_u64().expect("integer id") as usize].clone())
+                .collect();
+            fields.insert("computedProperties".to_owned(), Value::Array(properties));
+        }
+        nodes
+    }
+
+    #[test]
+    fn table_encoding_round_trips_property_order_and_repeats() {
+        let mut nodes = all_nodes(3, 2);
+        let repeated = nodes[0].computed_properties[0].clone();
+        nodes[0].computed_properties.push(repeated);
+        let (inline, bytes, next) = projection_window(&nodes, 0, usize::MAX).unwrap();
+        let (encoded, table) = encode_property_table(inline.clone()).unwrap();
+
+        assert_eq!(decode_property_table(encoded.clone(), &table), inline);
+        assert_eq!(next, None);
+        assert_eq!(
+            bytes,
+            serde_json::to_vec(&Value::Array(inline.clone()))
+                .unwrap()
+                .len()
+        );
+        assert!(encoded.iter().all(|node| {
+            node.get("propertyIds").is_some() && node.get("computedProperties").is_none()
+        }));
+        assert_eq!(encoded[0]["propertyIds"], json!([0, 1, 0]));
+        assert_eq!(table.len(), 2, "identical objects share a table entry");
+    }
+
+    #[test]
+    fn table_ids_are_local_to_the_filtered_window() {
+        let nodes = all_nodes(4, 3);
+        let filtered = filter_projection(
+            nodes,
+            &filter_options(
+                Some(&["3", "1"]),
+                Some(&["style:paragraph-properties/fo:margin-2"]),
+            ),
+        )
+        .unwrap();
+        let (inline, _, _) = projection_window(&filtered, 1, usize::MAX).unwrap();
+        let (encoded, table) = encode_property_table(inline.clone()).unwrap();
+        assert_eq!(encoded.len(), 1);
+        assert_eq!(encoded[0]["address"], "3");
+        assert_eq!(encoded[0]["propertyIds"], json!([0]));
+        assert_eq!(table.len(), 1);
+        assert_eq!(decode_property_table(encoded, &table), inline);
     }
 
     #[test]

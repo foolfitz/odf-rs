@@ -27,6 +27,16 @@ class ProtocolSchemaTests(unittest.TestCase):
     def test_valid_inspect(self) -> None:
         self.request.validate(self.valid_inspect())
 
+    def test_project_property_encoding_enum_is_closed(self) -> None:
+        value = self.valid_inspect()
+        value["action"] = "project"
+        for encoding in (None, "inline", "table"):
+            value["options"] = {} if encoding is None else {"propertyEncoding": encoding}
+            self.request.validate(value)
+        value["options"] = {"propertyEncoding": "compact"}
+        with self.assertRaises(SchemaViolation):
+            self.request.validate(value)
+
     def test_unknown_field_fails_closed(self) -> None:
         value = self.valid_inspect()
         value["workspace"] = "/untrusted"
@@ -173,8 +183,11 @@ class ProtocolSchemaTests(unittest.TestCase):
         # - Adding bindDocumentSettingsOperation and
         #   completeLayoutGridOperation (each with a target and arguments)
         #   took the request from 67 to 73.
+        # - The table-encoded projection node adds one closed response object;
+        #   propertyTable is an array and propertyEncoding stays inside the
+        #   existing request options object.
         self.assertEqual(observed["request"], (73, []))
-        self.assertEqual(observed["response"], (56, []))
+        self.assertEqual(observed["response"], (57, []))
 
 
 if __name__ == "__main__":

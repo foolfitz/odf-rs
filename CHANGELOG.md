@@ -41,6 +41,16 @@ assets are recorded here.
 
 ### Additions
 
+- **`project` supports presentation documents.** Shape text uses the node,
+  shape, and frame presentation style chains before the paragraph default.
+  Drawing-page text or paragraph properties and table default-cell styles
+  remain fail-closed. The project read contract is bumped from 5 to 6.
+- **`project` has an opt-in property table encoding.**
+  `options.propertyEncoding: "table"` returns window-local `propertyIds`
+  and a first-reference-ordered `propertyTable`; omitted or `"inline"`
+  retains the existing node representation. Filtering and window accounting
+  are completed on the inline form, so encoding does not change node
+  selection, ordering, statistics, or effective indents.
 - **New repair operation: `bind_document_settings` v1.** For an otherwise
   unowned `settings.xml`, it binds the OpenOffice namespace and writes the
   closed two-item Word compatibility setting set. Sources that already bind

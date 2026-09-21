@@ -40,8 +40,10 @@ pub const PROTOCOL_VERSION: u64 = 1;
 /// Reading `draw:text-style-name` as the paragraph-style inheritance layer for text
 /// inside drawing shapes changes computed properties and expands the accepted reference
 /// domain, so the `project` read contract was bumped again (4 → 5).
+/// Presentation projection and the optional table property encoding expand the
+/// observable projection contract, so the project channel advances once more.
 pub const READ_CONTRACT_INSPECT: u64 = 2;
-pub const READ_CONTRACT_PROJECT: u64 = 5;
+pub const READ_CONTRACT_PROJECT: u64 = 6;
 pub const READ_CONTRACT_VALIDATE: u64 = 3;
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 pub const MAX_STDOUT_BYTES: usize = 4 * 1024 * 1024;
@@ -222,10 +224,20 @@ pub struct ProjectRequest {
     pub options: ProjectOptions,
 }
 
+/// How projected computed properties are represented in the response.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PropertyEncoding {
+    #[default]
+    Inline,
+    Table,
+}
+
 /// `offset` is the starting point of the returned window; the window size is chosen by
 /// the tool according to its byte budget. `addresses` keeps only the nodes at those
 /// addresses, and `property_keys` only those computed properties; the window pages
-/// through what remains.
+/// through what remains. `property_encoding` changes only how that finished window is
+/// represented.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectOptions {
@@ -235,6 +247,8 @@ pub struct ProjectOptions {
     pub addresses: Option<Vec<String>>,
     #[serde(default)]
     pub property_keys: Option<Vec<String>>,
+    #[serde(default)]
+    pub property_encoding: PropertyEncoding,
 }
 
 /// A `repair` request. Its shape mirrors `apply`, but at most one operation is allowed,
@@ -738,6 +752,13 @@ pub fn parse_request(bytes: &[u8]) -> Result<ProtocolRequest, ProtocolFailure> {
         .context(&request_id, None));
     }
 
+    // Keep an explicit schema-shaped check in front of typed deserialization.
+    // This makes the accepted string alphabet independently visible at both
+    // boundaries instead of relying on one enum implementation for both.
+    if action.as_deref() == Some("project") && !valid_project_options_value(value.get("options")) {
+        return Err(ProtocolFailure::invalid_request().context(&request_id, Some("project")));
+    }
+
     let request: ProtocolRequest = serde_json::from_value(value).map_err(|_| {
         ProtocolFailure::invalid_request().context(&request_id, trusted_action(action.as_deref()))
     })?;
@@ -804,8 +825,19 @@ fn validate_request(request: &ProtocolRequest) -> Result<(), ProtocolFailure> {
     }
 }
 
-/// Mirrors the request schema's `projectOptions`: `offset` is at most 1000000, and each
-/// filter list, when present, holds 1 to its maximum distinct, well-formed entries.
+fn valid_project_options_value(options: Option<&Value>) -> bool {
+    let Some(Value::Object(options)) = options else {
+        return false;
+    };
+    options
+        .get("propertyEncoding")
+        .is_none_or(|encoding| matches!(encoding.as_str(), Some("inline" | "table")))
+}
+
+/// Mirrors the bounded filter portion of `projectOptions`: `offset` is at most 1000000,
+/// and each filter list, when present, holds 1 to its maximum distinct, well-formed
+/// entries. The encoding alphabet is checked on the raw value before deserialization
+/// and again by [`PropertyEncoding`].
 fn valid_project_options(options: &ProjectOptions) -> bool {
     fn valid_list(values: Option<&Vec<String>>, max: usize, valid: fn(&str) -> bool) -> bool {
         values.is_none_or(|values| {
@@ -1495,6 +1527,7 @@ mod tests {
             offset: 0,
             addresses: addresses.map(owned),
             property_keys: keys.map(owned),
+            property_encoding: PropertyEncoding::Inline,
         };
         let key = "style:paragraph-properties/fo:margin-left";
         assert!(validate_request(&request(options(Some(&["1", "2/0/3"]), Some(&[key])))).is_ok());
@@ -1520,6 +1553,27 @@ mod tests {
             let error = validate_request(&request(rejected.clone())).unwrap_err();
             assert_eq!(error.code, "PROTOCOL_INVALID_REQUEST", "{rejected:?}");
         }
+    }
+
+    #[test]
+    fn project_property_encoding_is_checked_by_schema_mirror_and_typed_enum() {
+        let absent = serde_json::json!({});
+        let inline = serde_json::json!({"propertyEncoding": "inline"});
+        let table = serde_json::json!({"propertyEncoding": "table"});
+        for value in [&absent, &inline, &table] {
+            assert!(valid_project_options_value(Some(value)));
+            assert!(serde_json::from_value::<ProjectOptions>(value.clone()).is_ok());
+        }
+        assert_eq!(
+            serde_json::from_value::<ProjectOptions>(absent)
+                .unwrap()
+                .property_encoding,
+            PropertyEncoding::Inline
+        );
+
+        let invalid = serde_json::json!({"propertyEncoding": "dictionary"});
+        assert!(!valid_project_options_value(Some(&invalid)));
+        assert!(serde_json::from_value::<ProjectOptions>(invalid).is_err());
     }
 
     #[test]

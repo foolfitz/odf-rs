@@ -153,7 +153,7 @@ example, produced by running `odf-tool protocol` against the
       "odfVersions": ["1.1", "1.2", "1.3", "1.4"],
       "validationProfiles": ["strict-odf", "extended-odf"],
       "resourceProfile": "default-v1",
-      "readContracts": { "inspect": 2, "project": 5, "validate": 3 }
+      "readContracts": { "inspect": 2, "project": 6, "validate": 3 }
     }
   }
 }
@@ -185,7 +185,11 @@ too.
   `content.xml` or `styles.xml` to be present.
 - **`project`** — read-only. Returns a windowed slice of the computed-style
   projection (see `crates/odf-core/src/projection.rs`): an ordered outline
-  of nodes with their resolved style and per-property provenance.
+  of nodes with their resolved style and per-property provenance for text
+  and presentation documents. Presentation paragraph styles resolve the
+  node, enclosing shape, and enclosing frame segments in that order before
+  the paragraph default. Drawing-page styles that carry text or paragraph
+  properties and table default-cell styles are refused rather than omitted.
   Paragraph and heading nodes also carry `effectiveIndents`: the left
   margin, right margin and first-line indent in points, as LibreOffice lays
   the paragraph out, each with the attribute and style that decided it.
@@ -202,6 +206,12 @@ too.
   node's `computedProperties` and leaves `effectiveIndents` alone. The
   window pages through the filtered nodes, and `stats.nodeCount` stays the
   document's total.
+  `options.propertyEncoding` is `inline` by default. With `table`, each
+  returned node replaces `computedProperties` with ordered `propertyIds`,
+  and the result carries a window-local `propertyTable` in first-reference
+  order. Decoding those ids reproduces the inline node array exactly. The
+  window boundary and `stats.projectionBytes` are calculated before this
+  encoding step, so selecting `table` changes neither.
   `options.offset` selects where the window starts; the response's window
   carries a `nextOffset` when more nodes remain, so a caller pages through
   a large document by looping on it. If a single node's serialized JSON
@@ -374,7 +384,7 @@ Exit code by category: `protocol` → 2, `policy` → 2, `document` → 3,
 | `POLICY_PATH_REJECTED` | policy | A request path was rejected by policy. |
 | `PROJECTION_ADDRESS_NOT_FOUND` | document | An address in `project`'s `options.addresses` names no projected node. |
 | `PROJECTION_NODE_EXCEEDS_WINDOW_BUDGET` | resource | A single projection node exceeds the window byte budget. |
-| `PROJECTION_SOURCE_UNSUPPORTED` | document | The source document contains a construct the projection cannot represent (for example an unsupported document family, an unclassified style reference, or a table default-cell-style source). |
+| `PROJECTION_SOURCE_UNSUPPORTED` | document | The source document contains a construct the projection cannot represent (for example an unsupported document family, an unclassified style reference, a table default-cell-style source, or drawing-page text properties). |
 | `PROTOCOL_ACTION_UNSUPPORTED` | protocol | Protocol action is not supported. |
 | `PROTOCOL_INVALID_REQUEST` | protocol | Request does not match protocol schema. |
 | `PROTOCOL_VERSION_UNSUPPORTED` | protocol | Protocol version is not supported. |

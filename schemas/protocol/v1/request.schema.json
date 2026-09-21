@@ -72,6 +72,12 @@
      "items": {
       "$ref": "#/$defs/stylePropertyKey"
      }
+    },
+    "propertyEncoding": {
+     "enum": [
+      "inline",
+      "table"
+     ]
     }
    }
   },

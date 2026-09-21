@@ -1,6 +1,6 @@
-//! Computed-style projection for ODT documents.
+//! Computed-style projection for text and presentation documents.
 //!
-//! Read-only. Projects an ODT's `content.xml` + `styles.xml` into an ordered
+//! Read-only. Projects a document's `content.xml` + `styles.xml` into an ordered
 //! node outline, with a flattened computed style and per-property provenance
 //! attached to each node. Style resolution follows the node's own style →
 //! the `style:parent-style-name` chain → the family's `style:default-style`,
@@ -230,6 +230,7 @@ pub struct ProjectionStats {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentProjection {
+    pub document_family: String,
     pub nodes: Vec<ProjectionNode>,
     pub stats: ProjectionStats,
 }
@@ -263,6 +264,9 @@ struct IndentDeclaration {
 #[derive(Debug, Default)]
 struct StyleDb {
     auto_content: BTreeMap<(String, String), StyleDef>,
+    /// Automatic styles from `styles.xml` are observed for presentation
+    /// accounting but never participate in a `content.xml` node's chain.
+    auto_styles: BTreeMap<(String, String), StyleDef>,
     common: BTreeMap<(String, String), StyleDef>,
     defaults: BTreeMap<String, StyleDef>,
     skipped_master_styles: usize,
@@ -413,12 +417,9 @@ fn collect_styles(xot: &Xot, root: Node, file: &'static str, db: &mut StyleDb) {
                 (1, _) => {
                     db.common.insert((family, name), def);
                 }
-                // The `office:automatic-styles` inside `styles.xml` (page-layout
-                // related) is **out of scope** — an automatic style's scope is
-                // the part it lives in, so a `content.xml` node must never
-                // resolve to one defined in `styles.xml`. This is not enforced
-                // as a runtime check; it is pinned by
-                // `automatic_style_in_styles_xml_does_not_participate_in_content_chain_resolution`.
+                (2, "styles.xml") => {
+                    db.auto_styles.insert((family, name), def);
+                }
                 _ => {}
             }
         } else if namespace == STYLE_NAMESPACE && local == "default-style" && next_bucket == 1 {
@@ -499,21 +500,26 @@ fn append_default_level(db: &StyleDb, family: &str, chain: &mut Vec<ChainLevel>)
     Ok(())
 }
 
-/// Resolve the node's own style, the nearest drawing shape's text style, and
-/// one family default in that order. Earlier levels win when properties are
-/// flattened, so this preserves the normal nearest-source precedence.
+#[derive(Clone, Copy)]
+struct StyleSegment<'a> {
+    family: &'a str,
+    start: Option<&'a str>,
+}
+
+/// Resolve all explicit inheritance segments and append one default for the
+/// node family. Earlier levels win when properties are flattened.
 fn resolve_chain(
     db: &StyleDb,
     family: &str,
-    start: Option<&str>,
-    shape_start: Option<&str>,
+    segments: &[StyleSegment<'_>],
     stats: &mut ChainStats,
 ) -> Result<Vec<ChainLevel>> {
-    let mut chain = resolve_style_levels(db, family, start, stats, 0)?;
-    if let Some(shape) = shape_start {
+    let mut chain = Vec::new();
+    for segment in segments {
         let used = chain.len();
-        let mut shape_chain = resolve_style_levels(db, family, Some(shape), stats, used)?;
-        chain.append(&mut shape_chain);
+        let mut segment_chain =
+            resolve_style_levels(db, segment.family, segment.start, stats, used)?;
+        chain.append(&mut segment_chain);
     }
     append_default_level(db, family, &mut chain)?;
     Ok(chain)
@@ -781,6 +787,7 @@ const LOEXT_NAMESPACE: &str =
 const FO_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
 const NUMBER_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0";
 const PRESENTATION_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0";
+const ANIM_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:animation:1.0";
 
 const CONTENT: &str = "content.xml";
 const STYLES: &str = "styles.xml";
@@ -803,7 +810,7 @@ macro_rules! ref_source {
 /// with `PROJECTION_UNCLASSIFIED_STYLE_REFERENCE` — an unknown reference
 /// fails closed rather than being silently ignored.
 ///
-/// The table currently holds 190 triples, pinned by
+/// The table currently holds 254 triples, pinned by
 /// `reference_source_table_has_no_duplicate_triples`. It was built from a
 /// small real-world document sample and later extended to cover
 /// specification-derived rows and the `loext:*` extension namespace; the
@@ -2002,6 +2009,393 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (TABLE_NAMESPACE, "style-name"),
         RefClass::KnownUnread
     ),
+    // Presentation and animation carriers observed by the public scan. Only
+    // the frame presentation style participates in inheritance; the other
+    // style-shaped values remain classified so unknown carriers still fail closed.
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "frame"),
+        (PRESENTATION_NAMESPACE, "style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "frame"),
+        (PRESENTATION_NAMESPACE, "style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "page"),
+        (DRAW_NAMESPACE, "master-page-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "page"),
+        (DRAW_NAMESPACE, "master-page-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "page-thumbnail"),
+        (DRAW_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "page-thumbnail"),
+        (DRAW_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "page-thumbnail"),
+        (PRESENTATION_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "page-thumbnail"),
+        (PRESENTATION_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "page"),
+        (DRAW_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "page"),
+        (DRAW_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (PRESENTATION_NAMESPACE, "date-time-decl"),
+        (STYLE_NAMESPACE, "data-style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (PRESENTATION_NAMESPACE, "date-time-decl"),
+        (STYLE_NAMESPACE, "data-style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (PRESENTATION_NAMESPACE, "notes"),
+        (DRAW_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (PRESENTATION_NAMESPACE, "notes"),
+        (DRAW_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (PRESENTATION_NAMESPACE, "notes"),
+        (STYLE_NAMESPACE, "page-layout-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (PRESENTATION_NAMESPACE, "notes"),
+        (STYLE_NAMESPACE, "page-layout-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (STYLE_NAMESPACE, "graphic-properties"),
+        (DRAW_NAMESPACE, "fill-gradient-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (STYLE_NAMESPACE, "graphic-properties"),
+        (DRAW_NAMESPACE, "fill-gradient-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (STYLE_NAMESPACE, "handout-master"),
+        (DRAW_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (STYLE_NAMESPACE, "handout-master"),
+        (DRAW_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (STYLE_NAMESPACE, "handout-master"),
+        (STYLE_NAMESPACE, "page-layout-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (STYLE_NAMESPACE, "handout-master"),
+        (STYLE_NAMESPACE, "page-layout-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (TABLE_NAMESPACE, "body"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (TABLE_NAMESPACE, "body"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (TABLE_NAMESPACE, "even-columns"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (TABLE_NAMESPACE, "even-columns"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (TABLE_NAMESPACE, "even-rows"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (TABLE_NAMESPACE, "even-rows"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (TABLE_NAMESPACE, "first-column"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (TABLE_NAMESPACE, "first-column"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (TABLE_NAMESPACE, "first-row"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (TABLE_NAMESPACE, "first-row"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (TABLE_NAMESPACE, "last-column"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (TABLE_NAMESPACE, "last-column"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (TABLE_NAMESPACE, "last-row"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (TABLE_NAMESPACE, "last-row"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (TABLE_NAMESPACE, "odd-columns"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (TABLE_NAMESPACE, "odd-columns"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (TABLE_NAMESPACE, "odd-rows"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (TABLE_NAMESPACE, "odd-rows"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        CONTENT,
+        (ANIM_NAMESPACE, "animate"),
+        (ANIM_NAMESPACE, "sub-item"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        STYLES,
+        (ANIM_NAMESPACE, "animate"),
+        (ANIM_NAMESPACE, "sub-item"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        CONTENT,
+        (ANIM_NAMESPACE, "set"),
+        (ANIM_NAMESPACE, "sub-item"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        STYLES,
+        (ANIM_NAMESPACE, "set"),
+        (ANIM_NAMESPACE, "sub-item"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        CONTENT,
+        (ANIM_NAMESPACE, "transitionFilter"),
+        (ANIM_NAMESPACE, "sub-item"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        STYLES,
+        (ANIM_NAMESPACE, "transitionFilter"),
+        (ANIM_NAMESPACE, "sub-item"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "custom-shape"),
+        (DRAW_NAMESPACE, "name"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "custom-shape"),
+        (DRAW_NAMESPACE, "name"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "frame"),
+        (DRAW_NAMESPACE, "name"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "frame"),
+        (DRAW_NAMESPACE, "name"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "frame"),
+        (PRESENTATION_NAMESPACE, "class"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "frame"),
+        (PRESENTATION_NAMESPACE, "class"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "g"),
+        (DRAW_NAMESPACE, "name"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "g"),
+        (DRAW_NAMESPACE, "name"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "gradient"),
+        (DRAW_NAMESPACE, "display-name"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "gradient"),
+        (DRAW_NAMESPACE, "display-name"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "gradient"),
+        (DRAW_NAMESPACE, "name"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "gradient"),
+        (DRAW_NAMESPACE, "name"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        CONTENT,
+        (PRESENTATION_NAMESPACE, "placeholder"),
+        (PRESENTATION_NAMESPACE, "object"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        STYLES,
+        (PRESENTATION_NAMESPACE, "placeholder"),
+        (PRESENTATION_NAMESPACE, "object"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        CONTENT,
+        (STYLE_NAMESPACE, "graphic-properties"),
+        (DRAW_NAMESPACE, "color-mode"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        STYLES,
+        (STYLE_NAMESPACE, "graphic-properties"),
+        (DRAW_NAMESPACE, "color-mode"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        CONTENT,
+        (STYLE_NAMESPACE, "master-page"),
+        (STYLE_NAMESPACE, "display-name"),
+        RefClass::NotAReference
+    ),
+    ref_source!(
+        STYLES,
+        (STYLE_NAMESPACE, "master-page"),
+        (STYLE_NAMESPACE, "display-name"),
+        RefClass::NotAReference
+    ),
 ];
 
 /// Whether this attribute's value shape is a **list** according to the pinned schema.
@@ -2459,20 +2853,27 @@ struct Walker<'a> {
     xot: &'a Xot,
     db: &'a StyleDb,
     control: &'a ExecutionControl,
+    presentation: bool,
     chain_stats: ChainStats,
     skipped_unmapped: usize,
     nodes: Vec<ProjectionNode>,
 }
 
+#[derive(Clone, Copy, Default)]
+struct WalkContext<'a> {
+    shape_style: Option<&'a str>,
+    frame_style: Option<&'a str>,
+}
+
 impl Walker<'_> {
-    /// `shape_style` is the `draw:text-style-name` of the nearest strict
-    /// drawing-shape ancestor. A carrier replaces the context only while its
-    /// descendants are walked, so a shape never inherits its own text style.
+    /// Shape and frame styles apply only to descendants. Entering another
+    /// shape replaces its text context; entering a frame also begins a new
+    /// presentation-style context.
     fn walk(
         &mut self,
         parent: Node,
         path: &mut Vec<usize>,
-        shape_style: Option<&str>,
+        context: WalkContext<'_>,
     ) -> Result<()> {
         let xot = self.xot;
         for (index, child) in element_children(xot, parent).into_iter().enumerate() {
@@ -2482,19 +2883,25 @@ impl Walker<'_> {
             if let Some((namespace, local)) = name.as_ref()
                 && let Some(spec) = node_spec(namespace, local)
             {
-                let node = self.project_node(child, path, spec, shape_style)?;
+                let node = self.project_node(child, path, spec, context)?;
                 self.nodes.push(node);
             }
-            let inner = name.as_ref().and_then(|(namespace, local)| {
-                is_shape_text_style_carrier((namespace, local))
-                    .then(|| attribute(xot, child, DRAW_NAMESPACE, "text-style-name"))
-                    .flatten()
-                    .map(str::to_owned)
-            });
-            match inner.as_deref() {
-                Some(inner) => self.walk(child, path, Some(inner))?,
-                None => self.walk(child, path, shape_style)?,
+            let mut inner = context;
+            if let Some((namespace, local)) = name.as_ref()
+                && is_shape_text_style_carrier((namespace, local))
+            {
+                if let Some(style) = attribute(xot, child, DRAW_NAMESPACE, "text-style-name") {
+                    inner.shape_style = Some(style);
+                }
+                if self.presentation {
+                    inner.frame_style = None;
+                    if is_element(xot, child, DRAW_NAMESPACE, "frame") {
+                        inner.frame_style =
+                            attribute(xot, child, PRESENTATION_NAMESPACE, "style-name");
+                    }
+                }
             }
+            self.walk(child, path, inner)?;
             path.pop();
         }
         Ok(())
@@ -2505,7 +2912,7 @@ impl Walker<'_> {
         node: Node,
         path: &[usize],
         spec: &'static NodeSpec,
-        shape_style: Option<&str>,
+        context: WalkContext<'_>,
     ) -> Result<ProjectionNode> {
         let address = format_address(path)?;
         let mut text = String::new();
@@ -2524,15 +2931,32 @@ impl Walker<'_> {
         // The family comes from the spec table, so there's no `if let Some(family)`
         // branch here — "a node with no computed set" isn't representable in the type.
         let mut computed: BTreeMap<String, ComputedStyleProperty> = BTreeMap::new();
-        let shape_layer = match shape_style {
+        let shape_layer = match context.shape_style {
             Some(name) if spec.primary.family == PARAGRAPH_FAMILY => Some(name),
             _ => None,
         };
+        let frame_layer = match context.frame_style {
+            Some(name) if spec.primary.family == PARAGRAPH_FAMILY => Some(name),
+            _ => None,
+        };
+        let segments = [
+            StyleSegment {
+                family: spec.primary.family,
+                start: style_name.as_deref(),
+            },
+            StyleSegment {
+                family: PARAGRAPH_FAMILY,
+                start: shape_layer,
+            },
+            StyleSegment {
+                family: "presentation",
+                start: frame_layer,
+            },
+        ];
         let chain = resolve_chain(
             self.db,
             spec.primary.family,
-            style_name.as_deref(),
-            shape_layer,
+            &segments,
             &mut self.chain_stats,
         )?;
         for (level, chain_level) in chain.iter().enumerate() {
@@ -2581,7 +3005,7 @@ fn parse_part(bytes: &[u8], control: &ExecutionControl) -> Result<(Xot, Node)> {
     Ok((xot, document))
 }
 
-/// Project a text-family (ODT) document.
+/// Project a text- or presentation-family document.
 ///
 /// Read-only. `content_xml` supplies structure and automatic styles;
 /// `styles_xml` supplies common styles and default-styles. Output nodes
@@ -2614,6 +3038,25 @@ fn reject_cell_default_styles(xot: &Xot, document: Node) -> Result<()> {
     Ok(())
 }
 
+fn reject_drawing_page_text_styles(xot: &Xot, document: Node) -> Result<()> {
+    for node in xot.descendants(document) {
+        if !is_element(xot, node, STYLE_NAMESPACE, "style")
+            || attribute(xot, node, STYLE_NAMESPACE, "family") != Some("drawing-page")
+        {
+            continue;
+        }
+        if element_children(xot, node).into_iter().any(|child| {
+            is_element(xot, child, STYLE_NAMESPACE, "text-properties")
+                || is_element(xot, child, STYLE_NAMESPACE, "paragraph-properties")
+        }) {
+            return Err(projection_error(
+                "PROJECTION_UNSUPPORTED_DRAWING_PAGE_TEXT_STYLE",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn project_text_document(
     content_xml: &[u8],
     styles_xml: &[u8],
@@ -2623,10 +3066,26 @@ pub fn project_text_document(
     let (styles_xot, styles_document) = parse_part(styles_xml, control)?;
     control.check()?;
 
-    let text_root = find_descendant(&content_xot, content_document, OFFICE_NAMESPACE, "text")
-        .ok_or_else(|| projection_error("PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED"))?;
+    let (document_family, body_root) = if let Some(root) =
+        find_descendant(&content_xot, content_document, OFFICE_NAMESPACE, "text")
+    {
+        ("text", root)
+    } else if let Some(root) = find_descendant(
+        &content_xot,
+        content_document,
+        OFFICE_NAMESPACE,
+        "presentation",
+    ) {
+        ("presentation", root)
+    } else {
+        return Err(projection_error("PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED"));
+    };
 
     reject_cell_default_styles(&content_xot, content_document)?;
+    if document_family == "presentation" {
+        reject_drawing_page_text_styles(&content_xot, content_document)?;
+        reject_drawing_page_text_styles(&styles_xot, styles_document)?;
+    }
 
     // An unclassified style reference rejects the whole projection. This runs
     // before building the StyleDb, because the question it asks — "does this
@@ -2666,6 +3125,12 @@ pub fn project_text_document(
     let skipped_unmapped = db
         .auto_content
         .values()
+        .chain(
+            (document_family == "presentation")
+                .then_some(db.auto_styles.values())
+                .into_iter()
+                .flatten(),
+        )
         .chain(db.common.values())
         .chain(db.defaults.values())
         .map(|def| def.skipped)
@@ -2675,12 +3140,13 @@ pub fn project_text_document(
         xot: &content_xot,
         db: &db,
         control,
+        presentation: document_family == "presentation",
         chain_stats: ChainStats::default(),
         skipped_unmapped,
         nodes: Vec::new(),
     };
     let mut path = Vec::new();
-    walker.walk(text_root, &mut path, None)?;
+    walker.walk(body_root, &mut path, WalkContext::default())?;
 
     let stats = ProjectionStats {
         node_count: walker.nodes.len(),
@@ -2694,6 +3160,7 @@ pub fn project_text_document(
     };
 
     Ok(DocumentProjection {
+        document_family: document_family.to_owned(),
         nodes: walker.nodes,
         stats,
     })
@@ -3626,11 +4093,11 @@ mod tests {
         declared
     }
 
-    /// The family-referenceability lookup covers all 72 rows of the
+    /// The family-referenceability lookup covers all 92 rows of the
     /// content-side gate domain, and the 9 determinate rows match
     /// `NODE_SPECS` exactly.
     ///
-    /// This also pins the gate domain's distribution — **9 determinate / 63
+    /// This also pins the gate domain's distribution — **9 determinate / 83
     /// unannotated** — as a regression fact: if the classification table
     /// grows or `NODE_SPECS` changes a family, these numbers stop matching
     /// and this fails.
@@ -3659,7 +4126,7 @@ mod tests {
                     )
             })
             .collect();
-        assert_eq!(gate_domain.len(), 72, "the gate domain should have 72 rows");
+        assert_eq!(gate_domain.len(), 92, "the gate domain should have 92 rows");
 
         let mut determinate = 0usize;
         let mut fail_closed = 0usize;
@@ -3693,7 +4160,7 @@ mod tests {
             }
         }
         assert_eq!(determinate, 9, "9 rows should have a determinate family");
-        assert_eq!(fail_closed, 63, "63 rows should have no family annotation");
+        assert_eq!(fail_closed, 83, "83 rows should have no family annotation");
 
         // The nine determinate positions, one by one.
         for (element, attribute, family) in [
@@ -3798,7 +4265,7 @@ mod tests {
     /// count itself, from 4/5 to 6/7.
     #[test]
     fn gate_positions_filters_node_ref_positions_by_family() {
-        let all = 72usize;
+        let all = 92usize;
         let paragraph = gate_positions("paragraph");
         let text = gate_positions("text");
         assert_eq!(
@@ -3892,7 +4359,7 @@ mod tests {
             count,
             "STYLE_REFERENCE_SOURCES has duplicate triples"
         );
-        assert_eq!(count, 190, "the table should have 190 triples");
+        assert_eq!(count, 254, "the table should have 254 triples");
     }
 
     /// The classification table is **closed** under swapping `part`.
@@ -4001,9 +4468,9 @@ mod tests {
     ///
     /// **This checks three things of different strength, kept separate**:
     ///
-    /// 1. **An arithmetic identity**, `190 == 2 × 95` — derived from the
+    /// 1. **An arithmetic identity**, `254 == 2 × 127` — derived from the
     ///    table itself, so an edit to only one side fails immediately.
-    /// 2. **A frozen expectation of carrier identity** — the 95-row list
+    /// 2. **A frozen expectation of carrier identity** — the 127-row list
     ///    below is the exact carrier set as of the current table.
     /// 3. **A frozen expectation of the class column** — the same list also
     ///    carries the content-side and styles-side class for each carrier;
@@ -4028,7 +4495,7 @@ mod tests {
     /// what's listed here, now.
     #[test]
     fn carrier_set_matches_frozen_expectations_with_exactly_two_parts_each() {
-        let expected_carriers: [(&str, &str, &str, &str, &str, &str); 95] = [
+        let expected_carriers: [(&str, &str, &str, &str, &str, &str); 127] = [
             (
                 OFFICE_NAMESPACE,
                 "annotation",
@@ -4789,6 +5256,262 @@ mod tests {
                 "Chain",
                 "Chain",
             ),
+            (
+                DRAW_NAMESPACE,
+                "frame",
+                PRESENTATION_NAMESPACE,
+                "style-name",
+                "Chain",
+                "Chain",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "page",
+                DRAW_NAMESPACE,
+                "master-page-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "page-thumbnail",
+                DRAW_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "page-thumbnail",
+                PRESENTATION_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "page",
+                DRAW_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                PRESENTATION_NAMESPACE,
+                "date-time-decl",
+                STYLE_NAMESPACE,
+                "data-style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                PRESENTATION_NAMESPACE,
+                "notes",
+                DRAW_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                PRESENTATION_NAMESPACE,
+                "notes",
+                STYLE_NAMESPACE,
+                "page-layout-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "graphic-properties",
+                DRAW_NAMESPACE,
+                "fill-gradient-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "handout-master",
+                DRAW_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "handout-master",
+                STYLE_NAMESPACE,
+                "page-layout-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "body",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "even-columns",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "even-rows",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "first-column",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "first-row",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "last-column",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "last-row",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "odd-columns",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "odd-rows",
+                TABLE_NAMESPACE,
+                "style-name",
+                "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                ANIM_NAMESPACE,
+                "animate",
+                ANIM_NAMESPACE,
+                "sub-item",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                ANIM_NAMESPACE,
+                "set",
+                ANIM_NAMESPACE,
+                "sub-item",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                ANIM_NAMESPACE,
+                "transitionFilter",
+                ANIM_NAMESPACE,
+                "sub-item",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "custom-shape",
+                DRAW_NAMESPACE,
+                "name",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "frame",
+                DRAW_NAMESPACE,
+                "name",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "frame",
+                PRESENTATION_NAMESPACE,
+                "class",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "g",
+                DRAW_NAMESPACE,
+                "name",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "gradient",
+                DRAW_NAMESPACE,
+                "display-name",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "gradient",
+                DRAW_NAMESPACE,
+                "name",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                PRESENTATION_NAMESPACE,
+                "placeholder",
+                PRESENTATION_NAMESPACE,
+                "object",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "graphic-properties",
+                DRAW_NAMESPACE,
+                "color-mode",
+                "NotAReference",
+                "NotAReference",
+            ),
+            (
+                STYLE_NAMESPACE,
+                "master-page",
+                STYLE_NAMESPACE,
+                "display-name",
+                "NotAReference",
+                "NotAReference",
+            ),
         ];
         // (element, attribute) carrier identity.
         type Carrier = ((&'static str, &'static str), (&'static str, &'static str));
@@ -5258,6 +5981,141 @@ mod tests {
             assert_eq!(projection.stats.style_cycles, 0, "{name}");
             assert_eq!(projection.stats.skipped_unmapped_properties, 0, "{name}");
         }
+    }
+
+    #[test]
+    fn presentation_frame_style_is_the_third_paragraph_inheritance_segment() {
+        const NS: &str = concat!(
+            r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#,
+            r#" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0""#,
+            r#" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0""#,
+            r#" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0""#,
+            r#" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0""#,
+            r#" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0""#,
+        );
+        let styles = format!(
+            r#"<?xml version="1.0"?><office:document-styles{NS}>
+<office:styles>
+ <style:style style:name="FrameText" style:family="presentation"><style:paragraph-properties fo:margin-left="3pt"/></style:style>
+ <style:default-style style:family="paragraph"><style:text-properties fo:font-size="10pt"/></style:default-style>
+</office:styles></office:document-styles>"#
+        );
+        let content = format!(
+            r#"<?xml version="1.0"?><office:document-content{NS}>
+<office:automatic-styles>
+ <style:style style:name="Own" style:family="paragraph"><style:paragraph-properties fo:line-height="120%"/></style:style>
+ <style:style style:name="ShapeText" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>
+</office:automatic-styles>
+<office:body><office:presentation><draw:page><draw:frame draw:text-style-name="ShapeText" presentation:style-name="FrameText"><draw:text-box><text:p text:style-name="Own">slide text</text:p></draw:text-box></draw:frame></draw:page></office:presentation></office:body>
+</office:document-content>"#
+        );
+        let projection =
+            project_text_document(content.as_bytes(), styles.as_bytes(), &control()).unwrap();
+        assert_eq!(projection.document_family, "presentation");
+        let paragraph = projection
+            .nodes
+            .iter()
+            .find(|node| node.kind == "paragraph")
+            .expect("presentation paragraph");
+        let by_key: BTreeMap<&str, (&str, usize)> = paragraph
+            .computed_properties
+            .iter()
+            .map(|property| {
+                (
+                    property.property_key.as_str(),
+                    (property.style.as_str(), property.level),
+                )
+            })
+            .collect();
+        assert_eq!(
+            by_key["style:paragraph-properties/fo:line-height"],
+            ("Own", 0)
+        );
+        assert_eq!(
+            by_key["style:paragraph-properties/fo:text-align"],
+            ("ShapeText", 1)
+        );
+        assert_eq!(
+            by_key["style:paragraph-properties/fo:margin-left"],
+            ("FrameText", 2)
+        );
+        assert_eq!(
+            by_key["style:text-properties/fo:font-size"],
+            ("default-style:paragraph", 3)
+        );
+    }
+
+    #[test]
+    fn presentation_refuses_drawing_page_text_properties_in_either_part() {
+        const NS: &str = concat!(
+            r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#,
+            r#" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0""#,
+            r#" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0""#,
+            r#" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0""#,
+        );
+        let clean_content = format!(
+            r#"<?xml version="1.0"?><office:document-content{NS}><office:automatic-styles/><office:body><office:presentation><text:p>x</text:p></office:presentation></office:body></office:document-content>"#
+        );
+        let clean_styles = format!(
+            r#"<?xml version="1.0"?><office:document-styles{NS}><office:styles/></office:document-styles>"#
+        );
+        let unsafe_style = r##"<style:style style:name="Page" style:family="drawing-page"><style:text-properties fo:color="#000000"/></style:style>"##;
+        let content_with_style = clean_content.replace(
+            "<office:automatic-styles/>",
+            &format!("<office:automatic-styles>{unsafe_style}</office:automatic-styles>"),
+        );
+        let styles_with_style = clean_styles.replace(
+            "<office:styles/>",
+            &format!("<office:styles>{unsafe_style}</office:styles>"),
+        );
+        for (content, styles) in [
+            (content_with_style.as_str(), clean_styles.as_str()),
+            (clean_content.as_str(), styles_with_style.as_str()),
+        ] {
+            let error = project_text_document(content.as_bytes(), styles.as_bytes(), &control())
+                .unwrap_err();
+            assert_eq!(
+                error.diagnostic().code,
+                "PROJECTION_UNSUPPORTED_DRAWING_PAGE_TEXT_STYLE"
+            );
+        }
+    }
+
+    #[test]
+    fn presentation_still_refuses_table_default_cell_styles() {
+        let content = br#"<?xml version="1.0"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><office:body><office:presentation><table:table-row table:default-cell-style-name="Cell"/></office:presentation></office:body></office:document-content>"#;
+        let styles = br#"<?xml version="1.0"?><office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"><office:styles/></office:document-styles>"#;
+        let error = project_text_document(content, styles, &control()).unwrap_err();
+        assert_eq!(
+            error.diagnostic().code,
+            "PROJECTION_UNSUPPORTED_CELL_DEFAULT_STYLE"
+        );
+    }
+
+    #[test]
+    fn styles_part_automatic_properties_are_counted_only_for_presentations() {
+        const NS: &str = concat!(
+            r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#,
+            r#" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0""#,
+            r#" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0""#,
+            r#" xmlns:vendor="urn:example:projection-test""#,
+        );
+        let styles = format!(
+            r#"<?xml version="1.0"?><office:document-styles{NS}><office:styles/><office:automatic-styles><style:style style:name="Unused" style:family="paragraph"><style:text-properties vendor:flag="yes"/></style:style></office:automatic-styles></office:document-styles>"#
+        );
+        let content = |family: &str| {
+            format!(
+                r#"<?xml version="1.0"?><office:document-content{NS}><office:automatic-styles/><office:body><office:{family}><text:p>x</text:p></office:{family}></office:body></office:document-content>"#
+            )
+        };
+        let text = content("text");
+        let presentation = content("presentation");
+        let text_projection =
+            project_text_document(text.as_bytes(), styles.as_bytes(), &control()).unwrap();
+        let presentation_projection =
+            project_text_document(presentation.as_bytes(), styles.as_bytes(), &control()).unwrap();
+        assert_eq!(text_projection.stats.skipped_unmapped_properties, 0);
+        assert_eq!(presentation_projection.stats.skipped_unmapped_properties, 1);
     }
 
     #[test]

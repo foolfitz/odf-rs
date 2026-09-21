@@ -105,6 +105,26 @@
    "set": "row-column",
    "sha256": "158bcb597f0aa8420d35ca26106f1e327faeae2451a3b5a75619ed3f73190d1e"
   },
+  "SYN-PRESENTATION-DEFAULT-CELL-REFUSAL.odp": {
+   "bytes": 1204,
+   "set": "presentation",
+   "sha256": "7b37a683af0ee0232391a10bb5ef3dec760fe7ea6e9176040bbce5c3e105d6a6"
+  },
+  "SYN-PRESENTATION-DRAWING-PAGE-REFUSAL.odp": {
+   "bytes": 1175,
+   "set": "presentation",
+   "sha256": "182325edb036e054197af64f7990b3d03791a14515b936c0030b68ae7c9b0b53"
+  },
+  "SYN-PRESENTATION-FRAME-STYLE.odp": {
+   "bytes": 1206,
+   "set": "presentation",
+   "sha256": "1101d3643c92f795751dd3c12c6abbdab82c098bac1d0843c5e60c007ad7390d"
+  },
+  "SYN-PRESENTATION-SHAPE.odp": {
+   "bytes": 1191,
+   "set": "presentation",
+   "sha256": "59850e04e137b0a32dcc68f663443f466126bb4f33cebf65dbc82b96483d6006"
+  },
   "SYN-ROWCOL-BASIC.odt": {
    "bytes": 9041,
    "set": "row-column",
@@ -116,8 +136,8 @@
    "sha256": "ad49f575fb893796e41ae4d7e55288290b8fbfd9410cf83c135945b06f57eaea"
   }
  },
- "note": "Synthetic fixtures; they carry no claim about any real-world document. The directory holds two fixture sets built from different bases, listed under `sets` and named by `fixtures[*].set`: `style-chain` rewrites `fixtures/styles/corpus/STYLES-ODT-STYLE-CHAIN.odt`, and `row-column` rewrites `fixtures/corpus/CORPUS-ODT-MIN.odt`. The generator scripts are not part of this repository; the committed bytes are the reference and must not be regenerated and overwritten.",
- "revision": "2026-09-04.1",
+ "note": "Synthetic fixtures; they carry no claim about any real-world document. The directory holds three fixture sets listed under `sets` and named by `fixtures[*].set`: `style-chain` rewrites `fixtures/styles/corpus/STYLES-ODT-STYLE-CHAIN.odt`, `row-column` rewrites `fixtures/corpus/CORPUS-ODT-MIN.odt`, and `presentation` was assembled from minimal XML parts without a source document. The generator scripts are not part of this repository; the committed bytes are the reference and must not be regenerated and overwritten.",
+ "revision": "2026-09-21.1",
  "schemaVersion": 2,
  "sets": {
   "style-chain": {
@@ -131,6 +151,9 @@
     "path": "fixtures/corpus/CORPUS-ODT-MIN.odt",
     "sha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa"
    }
+  },
+  "presentation": {
+   "base": null
   }
  }
 }

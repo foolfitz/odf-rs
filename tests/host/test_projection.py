@@ -259,7 +259,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         self.assertFalse((self.workspace / "output/result.odt").exists())
 
     def test_non_text_family_documents_are_rejected_fail_closed(self) -> None:
-        for fixture in ("OPERATIONS-ODS-MIN.ods", "OPERATIONS-ODP-MIN.odp"):
+        for fixture in ("OPERATIONS-ODS-MIN.ods",):
             with self.subTest(fixture=fixture):
                 source_sha256 = self.stage(OPERATIONS_CORPUS / fixture)
                 result = self.host.invoke(
@@ -267,6 +267,40 @@ class ProjectionProtocolTests(unittest.TestCase):
                 )
                 self.assertNotEqual(result.exit_code, 0, result.response)
                 self.assertEqual(result.response["status"], "error")
+
+    def test_synthetic_presentations_project_and_keep_frame_inheritance(self) -> None:
+        for fixture in ("SYN-PRESENTATION-SHAPE.odp", "SYN-PRESENTATION-FRAME-STYLE.odp"):
+            with self.subTest(fixture=fixture):
+                source_sha256 = self.stage(PROJECTION_FIXTURES / fixture)
+                response = self.host.invoke(
+                    self.project_request(fixture, source_sha256, "projection-presentation")
+                )
+                self.assertEqual(response.exit_code, 0, response.response)
+                result = response.response["result"]
+                self.assertEqual(result["documentFamily"], "presentation")
+                paragraph = next(node for node in result["nodes"] if node["kind"] == "paragraph")
+                self.assertTrue(paragraph["computedProperties"])
+
+    def test_synthetic_presentation_refusals_keep_their_public_messages(self) -> None:
+        cases = (
+            (
+                "SYN-PRESENTATION-DRAWING-PAGE-REFUSAL.odp",
+                "The projection does not support drawing-page text or paragraph properties",
+            ),
+            (
+                "SYN-PRESENTATION-DEFAULT-CELL-REFUSAL.odp",
+                "The projection does not support a table default cell style source",
+            ),
+        )
+        for fixture, message in cases:
+            with self.subTest(fixture=fixture):
+                source_sha256 = self.stage(PROJECTION_FIXTURES / fixture)
+                response = self.host.invoke(
+                    self.project_request(fixture, source_sha256, "projection-refusal")
+                )
+                self.assertNotEqual(response.exit_code, 0, response.response)
+                self.assertEqual(response.response["error"]["code"], "PROJECTION_SOURCE_UNSUPPORTED")
+                self.assertEqual(response.response["error"]["message"], message)
 
     def collect_windows(self, fixture: str, source_sha256: str) -> list[dict]:
         """Loop over windows until nextOffset is null."""
@@ -347,11 +381,57 @@ class ProjectionProtocolTests(unittest.TestCase):
         self.assertEqual(result["window"]["returnedNodeCount"], 2)
         self.assertEqual(result["stats"]["nodeCount"], len(nodes))
 
+        table_request = self.project_request(fixture, source_sha256, "projection-filtered-table")
+        table_request["options"] = {
+            "addresses": [last["address"], first["address"]],
+            "propertyKeys": [key],
+            "offset": 0,
+            "propertyEncoding": "table",
+        }
+        encoded = self.host.invoke(table_request)
+        self.assertEqual(encoded.exit_code, 0, encoded.response)
+        encoded_result = encoded.response["result"]
+        self.assertEqual(encoded_result["window"], result["window"])
+        self.assertEqual(encoded_result["stats"], result["stats"])
+        table = encoded_result["propertyTable"]
+        decoded = []
+        for node in encoded_result["nodes"]:
+            self.assertNotIn("computedProperties", node)
+            restored = dict(node)
+            restored["computedProperties"] = [table[index] for index in restored.pop("propertyIds")]
+            decoded.append(restored)
+        self.assertEqual(decoded, result["nodes"])
+        referenced = {index for node in encoded_result["nodes"] for index in node["propertyIds"]}
+        self.assertEqual(referenced, set(range(len(table))))
+
         request["requestId"] = "projection-missing"
         request["options"] = {"addresses": [first["address"], "9999"]}
         missing = self.host.invoke(request)
         self.assertNotEqual(missing.exit_code, 0)
         self.assertEqual(missing.response["error"]["code"], "PROJECTION_ADDRESS_NOT_FOUND")
+
+    def test_default_and_explicit_inline_are_identical_and_table_round_trips(self) -> None:
+        fixture = "STYLES-ODT-STYLE-CHAIN.odt"
+        source_sha256 = self.stage(STYLE_CORPUS / fixture)
+        absent_request = self.project_request(fixture, source_sha256, "projection-inline")
+        explicit_request = self.project_request(fixture, source_sha256, "projection-inline")
+        explicit_request["options"] = {"propertyEncoding": "inline"}
+        table_request = self.project_request(fixture, source_sha256, "projection-table")
+        table_request["options"] = {"propertyEncoding": "table"}
+        absent = self.host.invoke(absent_request).response["result"]
+        explicit = self.host.invoke(explicit_request).response["result"]
+        encoded = self.host.invoke(table_request).response["result"]
+        self.assertEqual(absent, explicit)
+        self.assertNotIn("propertyTable", absent)
+        self.assertEqual(encoded["window"], absent["window"])
+        self.assertEqual(encoded["stats"], absent["stats"])
+        table = encoded["propertyTable"]
+        decoded = []
+        for node in encoded["nodes"]:
+            restored = dict(node)
+            restored["computedProperties"] = [table[index] for index in restored.pop("propertyIds")]
+            decoded.append(restored)
+        self.assertEqual(decoded, absent["nodes"])
 
     def test_a_mismatched_source_fingerprint_is_rejected(self) -> None:
         fixture = "STYLES-ODT-AUTOMATIC.odt"
@@ -410,7 +490,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         result = self.host.invoke(self.project_request(fixture, sha256(target), "projection-indents"))
         self.assertEqual(result.exit_code, 0, result.response)
         projection = result.response["result"]
-        self.assertEqual(projection["readContractVersion"], 5)
+        self.assertEqual(projection["readContractVersion"], 6)
         (node,) = [node for node in projection["nodes"] if node["kind"] == "paragraph"]
         indents = node["effectiveIndents"]
         # Both spellings sit on one element; the later one (loext) is what

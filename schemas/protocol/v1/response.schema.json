@@ -338,7 +338,7 @@
        "const": 2
       },
       "project": {
-       "const": 5
+       "const": 6
       },
       "validate": {
        "const": 3
@@ -490,6 +490,64 @@
      "maxItems": 4096,
      "items": {
       "$ref": "#/$defs/computedStyleProperty"
+     }
+    },
+    "effectiveIndents": {
+     "$ref": "#/$defs/effectiveIndents"
+    }
+   }
+  },
+  "projectionNodeTable": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "address",
+    "kind",
+    "excerpt",
+    "styleName",
+    "propertyIds"
+   ],
+   "properties": {
+    "address": {
+     "$ref": "#/$defs/elementPath"
+    },
+    "kind": {
+     "enum": [
+      "paragraph",
+      "heading",
+      "span",
+      "frame",
+      "table",
+      "table-cell",
+      "covered-table-cell",
+      "table-row",
+      "table-column"
+     ]
+    },
+    "excerpt": {
+     "type": "string",
+     "maxLength": 80
+    },
+    "outlineLevel": {
+     "type": "string",
+     "pattern": "^[1-9][0-9]?$"
+    },
+    "styleName": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/semanticName"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "propertyIds": {
+     "type": "array",
+     "maxItems": 4096,
+     "items": {
+      "type": "integer",
+      "minimum": 0
      }
     },
     "effectiveIndents": {
@@ -694,7 +752,10 @@
      "const": "project"
     },
     "documentFamily": {
-     "const": "text"
+     "enum": [
+      "text",
+      "presentation"
+     ]
     },
     "window": {
      "$ref": "#/$defs/projectionWindow"
@@ -703,14 +764,27 @@
      "type": "array",
      "maxItems": 5000,
      "items": {
-      "$ref": "#/$defs/projectionNode"
+      "oneOf": [
+       {
+        "$ref": "#/$defs/projectionNode"
+       },
+       {
+        "$ref": "#/$defs/projectionNodeTable"
+       }
+      ]
      }
     },
     "stats": {
      "$ref": "#/$defs/projectionStats"
     },
     "readContractVersion": {
-     "const": 5
+     "const": 6
+    },
+    "propertyTable": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/computedStyleProperty"
+     }
     }
    }
   },
