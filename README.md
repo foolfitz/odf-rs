@@ -144,6 +144,25 @@ intended entry point for an automated or untrusted caller. See
 the operation registry, and the full diagnostic-code and resource-limit
 reference.
 
+Because each repair request contains one operation, the automatic-style
+sequence has an external driver: [`tools/repair_pipeline.py`](tools/repair_pipeline.py).
+It runs duplicate-definition removal, duplicate-style convergence, and
+unused-style deletion in that fixed order. Operation versions, style families,
+and document families come from the registry, and the driver refuses to start
+if the live production repair set changes without an explicit placement or
+exclusion decision.
+
+```bash
+tools/repair_pipeline.py --binary target/release/odf-tool --assets . \
+  --out-dir /tmp/repaired --json /tmp/repair-report.json a/doc.odt b/doc.odt
+```
+
+The report names every operation and family, its metric and public error code,
+and the input and output digests. Exit status 0 means the pipeline ran even if
+some repair steps found nothing to improve; status 1 reports a driver failure,
+and status 2 reports a pre-run refusal. Run
+`tools/repair_pipeline.py --print-steps` to inspect the registry-derived steps.
+
 ## License
 
 Copyright (c) 2026 OSSII.
