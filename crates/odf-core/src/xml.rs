@@ -106,8 +106,27 @@ pub fn preflight_xml(xml: &[u8], control: &ExecutionControl) -> Result<XmlScanRe
     preflight_xml_with_limits(xml, control, &ResourceLimits::default())
 }
 
+/// Preflight XML while assigning resource-limit diagnostics to its package
+/// part rather than the legacy `content.xml` default.
+pub fn preflight_xml_for_part(
+    xml: &[u8],
+    part: &str,
+    control: &ExecutionControl,
+) -> Result<XmlScanReport> {
+    preflight_xml_with_limits_for_part(xml, part, control, &ResourceLimits::default())
+}
+
 pub fn preflight_xml_with_limits(
     xml: &[u8],
+    control: &ExecutionControl,
+    limits: &ResourceLimits,
+) -> Result<XmlScanReport> {
+    preflight_xml_with_limits_for_part(xml, "content.xml", control, limits)
+}
+
+fn preflight_xml_with_limits_for_part(
+    xml: &[u8],
+    part: &str,
     control: &ExecutionControl,
     limits: &ResourceLimits,
 ) -> Result<XmlScanReport> {
@@ -148,9 +167,11 @@ pub fn preflight_xml_with_limits(
             Event::DocType(_) => return Err(part_error("XML_DTD_FORBIDDEN")),
             Event::Start(start) => {
                 depth += 1;
-                inspect_start(&reader, &start, depth, &mut report, limits)?;
+                inspect_start(&reader, &start, depth, &mut report, part, limits)?;
             }
-            Event::Empty(start) => inspect_start(&reader, &start, depth + 1, &mut report, limits)?,
+            Event::Empty(start) => {
+                inspect_start(&reader, &start, depth + 1, &mut report, part, limits)?
+            }
             Event::End(end) => {
                 let end_name = end.name();
                 let raw_name = std::str::from_utf8(end_name.as_ref())
@@ -213,6 +234,7 @@ fn inspect_start(
     start: &BytesStart<'_>,
     depth: u64,
     report: &mut XmlScanReport,
+    part: &str,
     limits: &ResourceLimits,
 ) -> Result<()> {
     let start_name = start.name();
@@ -221,12 +243,19 @@ fn inspect_start(
     if !is_qname(raw_name) {
         return Err(part_error("XML_ILLEGAL_QNAME"));
     }
-    enforce_limit("XML_LIMIT_DEPTH", "xmlDepth", depth, limits.max_xml_depth)?;
+    enforce_limit(
+        "XML_LIMIT_DEPTH",
+        "xmlDepth",
+        depth,
+        limits.max_xml_depth,
+        part,
+    )?;
     enforce_limit(
         "XML_LIMIT_NAME_BYTES",
         "xmlNameBytes",
         start.name().as_ref().len() as u64,
         limits.max_xml_name_bytes,
+        part,
     )?;
     let (element_namespace, local_name) = reader.resolver().resolve_element(start.name());
     let element_namespace = resolved_namespace(element_namespace)?;
@@ -246,12 +275,14 @@ fn inspect_start(
             "xmlAttributesPerElement",
             attribute_count,
             limits.max_xml_attributes_per_element,
+            part,
         )?;
         enforce_limit(
             "XML_LIMIT_NAME_BYTES",
             "xmlNameBytes",
             attribute.key.as_ref().len() as u64,
             limits.max_xml_name_bytes,
+            part,
         )?;
         report.max_name_bytes = report
             .max_name_bytes
@@ -293,11 +324,11 @@ fn resolved_namespace(result: ResolveResult<'_>) -> Result<Option<Vec<u8>>> {
     }
 }
 
-fn enforce_limit(code: &str, name: &str, actual: u64, allowed: u64) -> Result<()> {
+fn enforce_limit(code: &str, name: &str, actual: u64, allowed: u64, part: &str) -> Result<()> {
     if actual > allowed {
         return Err(PackageError::new(
             Diagnostic::error(code)
-                .part("content.xml")
+                .part(part)
                 .boundary(name, actual, allowed),
         ));
     }

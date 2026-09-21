@@ -1,0 +1,43 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:odf-rs:repair-operation:complete_layout_grid:v1",
+ "title": "complete_layout_grid v1",
+ "description": "Complete text-grid declarations that omit both grid heights by deriving the line pitch from the same page layout.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "name",
+  "operationVersion",
+  "target",
+  "arguments"
+ ],
+ "properties": {
+  "name": {
+   "const": "complete_layout_grid"
+  },
+  "operationVersion": {
+   "const": 1
+  },
+  "target": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "scope"
+   ],
+   "properties": {
+    "documentFamily": {
+     "const": "text"
+    },
+    "scope": {
+     "const": "document"
+    }
+   }
+  },
+  "arguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  }
+ }
+}

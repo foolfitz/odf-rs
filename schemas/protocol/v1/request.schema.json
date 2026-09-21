@@ -1302,6 +1302,84 @@
     }
    }
   },
+  "bindDocumentSettingsOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments"
+   ],
+   "properties": {
+    "name": {
+     "const": "bind_document_settings"
+    },
+    "operationVersion": {
+     "const": 1
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "scope"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "text"
+      },
+      "scope": {
+       "const": "document"
+      }
+     }
+    },
+    "arguments": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {}
+    }
+   }
+  },
+  "completeLayoutGridOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments"
+   ],
+   "properties": {
+    "name": {
+     "const": "complete_layout_grid"
+    },
+    "operationVersion": {
+     "const": 1
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "scope"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "text"
+      },
+      "scope": {
+       "const": "document"
+      }
+     }
+    },
+    "arguments": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {}
+    }
+   }
+  },
   "repairOperation": {
    "oneOf": [
     {
@@ -1318,6 +1396,12 @@
     },
     {
      "$ref": "#/$defs/deleteDuplicateAutomaticStyleDefinitionsOperation"
+    },
+    {
+     "$ref": "#/$defs/bindDocumentSettingsOperation"
+    },
+    {
+     "$ref": "#/$defs/completeLayoutGridOperation"
     },
     {
      "$ref": "#/$defs/experimentalRepairOperation"

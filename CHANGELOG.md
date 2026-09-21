@@ -41,6 +41,14 @@ assets are recorded here.
 
 ### Additions
 
+- **New repair operation: `bind_document_settings` v1.** For an otherwise
+  unowned `settings.xml`, it binds the OpenOffice namespace and writes the
+  closed two-item Word compatibility setting set. Sources that already bind
+  that prefix or carry any configuration item are refused rather than merged.
+- **New repair operation: `complete_layout_grid` v1.** It completes text-grid
+  declarations that omit both grid-height attributes by deriving the line
+  pitch from the page height, margins, and header/footer minimum heights in
+  the same page layout. Existing height declarations are never overwritten.
 - **New repair operation: `delete_duplicate_automatic_style_definitions`
   v1.** For `table-cell` and `table-row`, it removes surplus identical
   same-name definitions directly under the first automatic-style container,

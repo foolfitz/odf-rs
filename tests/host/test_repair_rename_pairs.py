@@ -490,6 +490,40 @@ def build_dedup_row_fixture(dest: pathlib.Path) -> None:
         _repack(source, dest, {"content.xml": content})
 
 
+def build_settings_fixture(dest: pathlib.Path) -> None:
+    """A settings part inside the operation's deliberately narrow applicability fence."""
+    settings = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        f'<office:document-settings xmlns:office="{OFFICE[1:-1]}" office:version="1.4">'
+        "<office:settings/>"
+        "</office:document-settings>"
+    )
+    with zipfile.ZipFile(BASE) as source:
+        _repack(source, dest, {"settings.xml": settings})
+
+
+def build_layout_grid_fixture(dest: pathlib.Path) -> None:
+    """A text page layout with one incomplete, arithmetically valid grid."""
+    styles = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        f'<office:document-styles xmlns:office="{OFFICE[1:-1]}" '
+        f'xmlns:style="{STYLE[1:-1]}" '
+        'xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" '
+        'office:version="1.4">'
+        "<office:font-face-decls/>"
+        "<office:styles/>"
+        '<office:automatic-styles><style:page-layout style:name="GridPage">'
+        '<style:page-layout-properties style:layout-grid-mode="line" '
+        'style:layout-grid-lines="2" fo:page-height="20pt"/>'
+        "</style:page-layout></office:automatic-styles>"
+        '<office:master-styles><style:master-page style:name="Standard" '
+        'style:page-layout-name="GridPage"/></office:master-styles>'
+        "</office:document-styles>"
+    )
+    with zipfile.ZipFile(BASE) as source:
+        _repack(source, dest, {"styles.xml": styles})
+
+
 def copy_fixture(name: str):
     def build(dest: pathlib.Path) -> None:
         shutil.copyfile(FIXTURES / name, dest)
@@ -515,6 +549,8 @@ WITNESSES: dict[tuple[str, str | None], object] = {
     ("delete_duplicate_automatic_style_definitions", "table-row"): build_dedup_row_fixture,
     ("delete_unused_converted_named_styles", None): build_converted_fixture,
     ("rename_converted_named_styles", None): build_converted_fixture,
+    ("bind_document_settings", None): build_settings_fixture,
+    ("complete_layout_grid", None): build_layout_grid_fixture,
 }
 
 

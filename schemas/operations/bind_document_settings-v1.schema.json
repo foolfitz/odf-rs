@@ -1,0 +1,43 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:odf-rs:repair-operation:bind_document_settings:v1",
+ "title": "bind_document_settings v1",
+ "description": "Bind the OpenOffice settings namespace and create the closed two-item Word compatibility setting set when the source settings are otherwise unowned.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "name",
+  "operationVersion",
+  "target",
+  "arguments"
+ ],
+ "properties": {
+  "name": {
+   "const": "bind_document_settings"
+  },
+  "operationVersion": {
+   "const": 1
+  },
+  "target": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "scope"
+   ],
+   "properties": {
+    "documentFamily": {
+     "const": "text"
+    },
+    "scope": {
+     "const": "document"
+    }
+   }
+  },
+  "arguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  }
+ }
+}

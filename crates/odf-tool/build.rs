@@ -54,6 +54,14 @@ fn main() {
         &root,
         "schemas/operations/delete_duplicate_automatic_style_definitions-v1.schema.json",
     );
+    let bind_document_settings = asset(
+        &root,
+        "schemas/operations/bind_document_settings-v1.schema.json",
+    );
+    let complete_layout_grid = asset(
+        &root,
+        "schemas/operations/complete_layout_grid-v1.schema.json",
+    );
     let reanchor_paragraph_style = asset(
         &root,
         "schemas/operations/reanchor_paragraph_style-v3.schema.json",
@@ -124,6 +132,14 @@ fn main() {
     println!(
         "cargo:rustc-env=ODF_RS_DELETE_DUPLICATE_AUTOMATIC_STYLE_DEFINITIONS_SCHEMA_SHA256={}",
         sha256(&delete_duplicate_automatic_style_definitions)
+    );
+    println!(
+        "cargo:rustc-env=ODF_RS_BIND_DOCUMENT_SETTINGS_SCHEMA_SHA256={}",
+        sha256(&bind_document_settings)
+    );
+    println!(
+        "cargo:rustc-env=ODF_RS_COMPLETE_LAYOUT_GRID_SCHEMA_SHA256={}",
+        sha256(&complete_layout_grid)
     );
     println!(
         "cargo:rustc-env=ODF_RS_SCHEMA_LOCK_SHA256={}",

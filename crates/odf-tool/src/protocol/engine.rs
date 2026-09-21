@@ -1250,6 +1250,8 @@ fn active_repair_capabilities() -> Vec<Value> {
         json!({ "name": "delete_unused_automatic_styles", "operationVersion": 11 }),
         json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 16 }),
         json!({ "name": "delete_duplicate_automatic_style_definitions", "operationVersion": 1 }),
+        json!({ "name": "bind_document_settings", "operationVersion": 1 }),
+        json!({ "name": "complete_layout_grid", "operationVersion": 1 }),
         json!({ "name": "rename_converted_named_styles", "operationVersion": 4 }),
         // This operation was pulled from production after a defect was found in an
         // earlier version and later restored under a fixed version (see the version
@@ -1568,6 +1570,8 @@ fn parse_repair_operation(value: &Value) -> Result<RepairOperation, ProtocolFail
                 style_family: repair_style_family(value, DEDUP_STYLE_FAMILIES)?,
             })
         }
+        Some("bind_document_settings") => Ok(RepairOperation::BindDocumentSettings),
+        Some("complete_layout_grid") => Ok(RepairOperation::CompleteLayoutGrid),
         _ => Err(ProtocolFailure::invalid_request()),
     }
 }
@@ -1629,6 +1633,14 @@ fn repair_failure(error: &PackageError) -> ProtocolFailure {
             );
             failure.diagnostics = vec![diagnose_package_error(error)];
             failure
+        }
+        "REPAIR_PRECONDITION_UNSUPPORTED"
+            if error.diagnostic().part.as_deref() == Some("settings.xml") =>
+        {
+            ProtocolFailure::new(
+                ProtocolCode::RepairPreconditionUnsupported,
+                "The repair requires the package part settings.xml",
+            )
         }
         code if code.starts_with("REPAIR_") => ProtocolFailure::new(
             ProtocolCode::RepairPreconditionUnsupported,
@@ -2787,6 +2799,7 @@ mod tests {
             "REPAIR_POSTCONDITION_DANGLING_REFERENCE",
             "REPAIR_POSTCONDITION_COMPUTED_STYLE_CHANGED",
             "REPAIR_POSTCONDITION_DELETION_SET_MISMATCH",
+            "REPAIR_POSTCONDITION_GRID_MODE_MODIFIED",
             "REPAIR_SABOTAGE_PART_UNSUPPORTED",
             "REPAIR_A_CODE_THAT_DOES_NOT_EXIST_YET",
         ];

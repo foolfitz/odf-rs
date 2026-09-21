@@ -7,9 +7,9 @@
 //! operation and measured and compared by the engine — an operation that
 //! cannot claim a measurable improvement may not become a repair operation.
 //!
-//! This module contains **no** production repair operations. The only
-//! operation defined here is a test-only operation, whose registration is
-//! gated by the `protocol-test-operation` feature of `odf-tool`.
+//! Production repairs and the feature-gated test operation share these
+//! mechanics, while protocol registration decides which variants callers may
+//! request.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,9 +19,12 @@ use xot::{Node, Value, Xot};
 use crate::diagnostic::{Diagnostic, PackageError, Result};
 use crate::limits::{ExecutionControl, ResourceCondition, classify_resource_code};
 use crate::projection::{DocumentProjection, project_text_document};
-use crate::xml::preflight_xml;
+use crate::xml::{preflight_xml, preflight_xml_for_part};
 
+const CONFIG_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:config:1.0";
+const FO_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
 const OFFICE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
+const OOO_NAMESPACE: &str = "http://openoffice.org/2004/office";
 const STYLE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
 const TABLE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
 const TEXT_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
@@ -178,6 +181,12 @@ pub enum RepairOperation {
     /// deleting definitions, and unused-style deletion, which removes
     /// definitions only after they have no users.
     DeleteDuplicateAutomaticStyleDefinitions { style_family: StyleFamily },
+    /// Makes the two Word-compatibility settings reachable from an otherwise
+    /// unowned `settings.xml` configuration tree.
+    BindDocumentSettings,
+    /// Completes text-grid declarations whose line pitch can be derived from
+    /// the enclosing page layout.
+    CompleteLayoutGrid,
 }
 
 impl RepairOperation {
@@ -194,6 +203,8 @@ impl RepairOperation {
             Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => {
                 "delete_duplicate_automatic_style_definitions"
             }
+            Self::BindDocumentSettings => "bind_document_settings",
+            Self::CompleteLayoutGrid => "complete_layout_grid",
         }
     }
 
@@ -321,6 +332,7 @@ impl RepairOperation {
             Self::RenameConvertedNamedStyles => 4,
             // v1 starts with the measured table-cell and table-row fence.
             Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => 1,
+            Self::BindDocumentSettings | Self::CompleteLayoutGrid => 1,
         }
     }
 
@@ -335,6 +347,8 @@ impl RepairOperation {
             Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => {
                 "redundantIdenticalStyleDefinitions"
             }
+            Self::BindDocumentSettings => "missingOrUnreachableWordCompatItems",
+            Self::CompleteLayoutGrid => "incompleteTextGridDeclarations",
         }
     }
 
@@ -347,6 +361,7 @@ impl RepairOperation {
             Self::ExperimentalDropUnusedParagraphStyles { .. } => MetricDirection::Decreasing,
             Self::RenameConvertedNamedStyles => MetricDirection::Decreasing,
             Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => MetricDirection::Decreasing,
+            Self::BindDocumentSettings | Self::CompleteLayoutGrid => MetricDirection::Decreasing,
         }
     }
 
@@ -373,6 +388,8 @@ impl RepairOperation {
             Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => {
                 vec!["content.xml".to_owned()]
             }
+            Self::BindDocumentSettings => vec!["settings.xml".to_owned()],
+            Self::CompleteLayoutGrid => vec!["styles.xml".to_owned()],
         }
     }
 
@@ -390,6 +407,32 @@ impl RepairOperation {
             self,
             Self::DeleteUnusedConvertedNamedStyles | Self::RenameConvertedNamedStyles
         )
+    }
+}
+
+/// Original XML streams available to a repair, keyed by package part name.
+/// This keeps support for new declared parts out of the positional API.
+#[derive(Debug, Default)]
+pub struct OriginalXmlParts<'a> {
+    parts: BTreeMap<&'a str, &'a [u8]>,
+}
+
+impl<'a> OriginalXmlParts<'a> {
+    #[must_use]
+    pub fn new(parts: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Self {
+        Self {
+            parts: parts.into_iter().collect(),
+        }
+    }
+
+    pub fn insert(&mut self, name: &'a str, bytes: &'a [u8]) {
+        self.parts.insert(name, bytes);
+    }
+
+    pub fn require(&self, name: &str) -> Result<&'a [u8]> {
+        self.parts.get(name).copied().ok_or_else(|| {
+            PackageError::new(Diagnostic::error("REPAIR_PRECONDITION_UNSUPPORTED").part(name))
+        })
     }
 }
 
@@ -454,6 +497,405 @@ fn attribute<'a>(xot: &'a Xot, node: Node, namespace: &str, local: &str) -> Opti
         let (actual_local, actual_namespace) = xot.name_ns_str(name);
         (actual_local == local && actual_namespace == namespace).then_some(value.as_str())
     })
+}
+
+const WORD_COMPAT_ITEMS: [&str; 2] = ["AdjustTableLineHeightsToGridHeight", "AddExternalLeading"];
+
+fn parse_settings(bytes: &[u8], control: &ExecutionControl) -> Result<(Xot, Node)> {
+    preflight_xml_for_part(bytes, "settings.xml", control)?;
+    let text = std::str::from_utf8(bytes).map_err(|_| {
+        PackageError::new(Diagnostic::error("XML_ENCODING_UNSUPPORTED").part("settings.xml"))
+    })?;
+    let mut xot = Xot::new();
+    let document = xot.parse(text).map_err(|_| {
+        PackageError::new(Diagnostic::error("XML_TREE_PARSE_FAILED").part("settings.xml"))
+    })?;
+    Ok((xot, document))
+}
+
+fn serialize_settings(xot: &Xot, document: Node, control: &ExecutionControl) -> Result<Vec<u8>> {
+    let output = crate::xml::serialize_tree_to_string(xot, document)
+        .map_err(|_| repair_error("XML_SERIALIZE_FAILED"))?;
+    preflight_xml_for_part(output.as_bytes(), "settings.xml", control)?;
+    Ok(output.into_bytes())
+}
+
+fn settings_root(xot: &Xot, document: Node) -> Result<Node> {
+    let root = xot
+        .document_element(document)
+        .map_err(|_| repair_error("REPAIR_PRECONDITION_UNSUPPORTED"))?;
+    if !is_element(xot, root, OFFICE_NAMESPACE, "document-settings") {
+        return Err(repair_error("REPAIR_PRECONDITION_UNSUPPORTED"));
+    }
+    Ok(root)
+}
+
+fn check_settings_applicability(xot: &Xot, document: Node) -> Result<Node> {
+    let root = settings_root(xot, document)?;
+    let ooo_is_bound = xot
+        .namespaces(root)
+        .iter()
+        .any(|(prefix, _)| xot.prefix_str(prefix) == "ooo");
+    let has_config_item = xot
+        .descendants(document)
+        .any(|node| is_element(xot, node, CONFIG_NAMESPACE, "config-item"));
+    if ooo_is_bound || has_config_item {
+        return Err(repair_error("REPAIR_PRECONDITION_UNSUPPORTED"));
+    }
+    Ok(root)
+}
+
+fn configuration_item_set(xot: &Xot, root: Node) -> Option<Node> {
+    xot.children(root)
+        .find(|node| is_element(xot, *node, OFFICE_NAMESPACE, "settings"))
+        .and_then(|settings| {
+            xot.children(settings).find(|node| {
+                is_element(xot, *node, CONFIG_NAMESPACE, "config-item-set")
+                    && attribute(xot, *node, CONFIG_NAMESPACE, "name")
+                        == Some("ooo:configuration-settings")
+            })
+        })
+}
+
+fn missing_word_compat_items(xot: &Xot, document: Node) -> Result<u64> {
+    let root = settings_root(xot, document)?;
+    let item_set = configuration_item_set(xot, root);
+    Ok(WORD_COMPAT_ITEMS
+        .iter()
+        .filter(|expected| {
+            item_set.is_none_or(|set| {
+                !xot.children(set).any(|node| {
+                    is_element(xot, node, CONFIG_NAMESPACE, "config-item")
+                        && attribute(xot, node, CONFIG_NAMESPACE, "name") == Some(**expected)
+                })
+            })
+        })
+        .count() as u64)
+}
+
+fn measure_document_settings(
+    bytes: &[u8],
+    source_side: bool,
+    control: &ExecutionControl,
+) -> Result<u64> {
+    let (xot, document) = parse_settings(bytes, control)?;
+    if source_side {
+        check_settings_applicability(&xot, document)?;
+    }
+    missing_word_compat_items(&xot, document)
+}
+
+fn set_attribute(xot: &mut Xot, node: Node, namespace: xot::NamespaceId, local: &str, value: &str) {
+    let name = xot.add_name_ns(local, namespace);
+    xot.attributes_mut(node).insert(name, value.to_owned());
+}
+
+fn rewrite_document_settings(bytes: &[u8], control: &ExecutionControl) -> Result<Vec<u8>> {
+    let (mut xot, document) = parse_settings(bytes, control)?;
+    let root = check_settings_applicability(&xot, document)?;
+
+    let ooo_prefix = xot.add_prefix("ooo");
+    let ooo_namespace = xot.add_namespace(OOO_NAMESPACE);
+    xot.set_namespace(root, ooo_prefix, ooo_namespace);
+
+    let config_namespace = xot.add_namespace(CONFIG_NAMESPACE);
+    let config_binding_is_exact = xot.namespaces(root).iter().any(|(prefix, namespace)| {
+        xot.prefix_str(prefix) == "config" && xot.namespace_str(*namespace) == CONFIG_NAMESPACE
+    });
+    if !config_binding_is_exact {
+        let config_prefix = xot.add_prefix("config");
+        xot.set_namespace(root, config_prefix, config_namespace);
+    }
+
+    let existing_settings = xot
+        .children(root)
+        .find(|node| is_element(&xot, *node, OFFICE_NAMESPACE, "settings"));
+    let settings = match existing_settings {
+        Some(node) => node,
+        None => {
+            let namespace = xot.add_namespace(OFFICE_NAMESPACE);
+            let name = xot.add_name_ns("settings", namespace);
+            let node = xot.new_element(name);
+            xot.append(root, node)
+                .map_err(|_| repair_error("XML_MUTATION_FAILED"))?;
+            node
+        }
+    };
+
+    let item_set_name = xot.add_name_ns("config-item-set", config_namespace);
+    let item_set = xot.new_element(item_set_name);
+    set_attribute(
+        &mut xot,
+        item_set,
+        config_namespace,
+        "name",
+        "ooo:configuration-settings",
+    );
+    xot.append(settings, item_set)
+        .map_err(|_| repair_error("XML_MUTATION_FAILED"))?;
+
+    for item_name in WORD_COMPAT_ITEMS {
+        let name = xot.add_name_ns("config-item", config_namespace);
+        let item = xot.new_element(name);
+        set_attribute(&mut xot, item, config_namespace, "name", item_name);
+        set_attribute(&mut xot, item, config_namespace, "type", "boolean");
+        let value = xot.new_text("false");
+        xot.append(item, value)
+            .map_err(|_| repair_error("XML_MUTATION_FAILED"))?;
+        xot.append(item_set, item)
+            .map_err(|_| repair_error("XML_MUTATION_FAILED"))?;
+    }
+
+    serialize_settings(&xot, document, control)
+}
+
+fn odf_decimal(text: &str) -> bool {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let mut pieces = digits.split('.');
+    let whole = pieces.next().unwrap_or("");
+    let fraction = pieces.next();
+    if pieces.next().is_some() || !whole.bytes().all(|byte| byte.is_ascii_digit()) {
+        return false;
+    }
+    match fraction {
+        Some(value) => !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()),
+        None => !whole.is_empty(),
+    }
+}
+
+fn length_in_points(value: &str) -> Option<f64> {
+    let unit_start = value.len().checked_sub(2)?;
+    if !value.is_char_boundary(unit_start) {
+        return None;
+    }
+    let (magnitude, unit) = value.split_at(unit_start);
+    let factor = match unit {
+        "pt" => 1.0,
+        "pc" => 12.0,
+        "in" => 72.0,
+        "cm" => 72.0 / 2.54,
+        "mm" => 72.0 / 25.4,
+        _ => return None,
+    };
+    if !odf_decimal(magnitude) {
+        return None;
+    }
+    let number: f64 = magnitude.parse().ok()?;
+    let points = number * factor;
+    points.is_finite().then_some(points)
+}
+
+fn grid_lines(value: &str) -> Option<i64> {
+    value.trim().parse().ok()
+}
+
+fn enclosing_page_layout(xot: &Xot, node: Node) -> Option<Node> {
+    xot.ancestors(node)
+        .find(|ancestor| is_element(xot, *ancestor, STYLE_NAMESPACE, "page-layout"))
+}
+
+#[derive(Debug, Clone)]
+struct GridCandidate {
+    node: Node,
+    base_height: String,
+}
+
+fn execution_grid_pitch(xot: &Xot, node: Node, page_height: f64, lines: i64) -> f64 {
+    let mut area = page_height;
+    for margin in ["margin-top", "margin-bottom"] {
+        area -= attribute(xot, node, FO_NAMESPACE, margin)
+            .and_then(length_in_points)
+            .unwrap_or(0.0);
+    }
+    if let Some(layout) = enclosing_page_layout(xot, node) {
+        for properties in xot.descendants(layout) {
+            if is_element(xot, properties, STYLE_NAMESPACE, "header-footer-properties") {
+                let minimum = attribute(xot, properties, FO_NAMESPACE, "min-height")
+                    .and_then(length_in_points)
+                    .unwrap_or(0.0);
+                area -= minimum.max(0.0);
+            }
+        }
+    }
+    area / lines as f64
+}
+
+fn grid_candidates(xot: &Xot, document: Node) -> Result<Vec<GridCandidate>> {
+    let mut candidates = Vec::new();
+    for node in xot.descendants(document) {
+        if !is_element(xot, node, STYLE_NAMESPACE, "page-layout-properties") {
+            continue;
+        }
+        let Some(mode) = attribute(xot, node, STYLE_NAMESPACE, "layout-grid-mode") else {
+            continue;
+        };
+        if !matches!(mode, "line" | "both") {
+            continue;
+        }
+        let Some(lines) = attribute(xot, node, STYLE_NAMESPACE, "layout-grid-lines")
+            .and_then(grid_lines)
+            .filter(|lines| *lines > 0)
+        else {
+            continue;
+        };
+        if attribute(xot, node, STYLE_NAMESPACE, "layout-grid-base-height").is_some()
+            || attribute(xot, node, STYLE_NAMESPACE, "layout-grid-ruby-height").is_some()
+        {
+            continue;
+        }
+        let Some(page_height) = attribute(xot, node, FO_NAMESPACE, "page-height")
+            .and_then(length_in_points)
+            .filter(|height| *height > 0.0)
+        else {
+            return Err(repair_error_with_detail(
+                "REPAIR_PRECONDITION_UNSUPPORTED",
+                "style:page-layout-properties@fo:page-height",
+            ));
+        };
+        let pitch = execution_grid_pitch(xot, node, page_height, lines);
+        if pitch.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+            return Err(repair_error_with_detail(
+                "REPAIR_PRECONDITION_UNSUPPORTED",
+                "style:page-layout-properties@style:layout-grid-base-height",
+            ));
+        }
+        candidates.push(GridCandidate {
+            node,
+            base_height: format!("{pitch:.2}pt"),
+        });
+    }
+    Ok(candidates)
+}
+
+fn measure_layout_grid(styles_xml: &[u8], control: &ExecutionControl) -> Result<u64> {
+    let (xot, document) = parse(styles_xml, control)?;
+    Ok(grid_candidates(&xot, document)?.len() as u64)
+}
+
+fn rewrite_layout_grid(styles_xml: &[u8], control: &ExecutionControl) -> Result<Vec<u8>> {
+    let (mut xot, document) = parse(styles_xml, control)?;
+    let candidates = grid_candidates(&xot, document)?;
+    let namespace = xot.add_namespace(STYLE_NAMESPACE);
+    for candidate in candidates {
+        set_attribute(
+            &mut xot,
+            candidate.node,
+            namespace,
+            "layout-grid-base-height",
+            &candidate.base_height,
+        );
+        set_attribute(
+            &mut xot,
+            candidate.node,
+            namespace,
+            "layout-grid-ruby-height",
+            "0pt",
+        );
+    }
+    serialize(&xot, document, control)
+}
+
+// This deliberately does not call the execution-side pitch function. A
+// single arithmetic defect must not change both the writer and its checker.
+fn independently_recomputed_base_height(xot: &Xot, node: Node) -> Option<String> {
+    let page_height = attribute(xot, node, FO_NAMESPACE, "page-height")
+        .and_then(length_in_points)
+        .filter(|height| *height > 0.0)?;
+    let lines = attribute(xot, node, STYLE_NAMESPACE, "layout-grid-lines")
+        .and_then(grid_lines)
+        .filter(|lines| *lines > 0)?;
+    let mut usable = page_height;
+    usable -= attribute(xot, node, FO_NAMESPACE, "margin-top")
+        .and_then(length_in_points)
+        .unwrap_or(0.0);
+    usable -= attribute(xot, node, FO_NAMESPACE, "margin-bottom")
+        .and_then(length_in_points)
+        .unwrap_or(0.0);
+    for properties in enclosing_page_layout(xot, node)
+        .into_iter()
+        .flat_map(|layout| xot.descendants(layout))
+    {
+        if is_element(xot, properties, STYLE_NAMESPACE, "header-footer-properties") {
+            let declared = attribute(xot, properties, FO_NAMESPACE, "min-height")
+                .and_then(length_in_points)
+                .unwrap_or(0.0);
+            usable -= if declared > 0.0 { declared } else { 0.0 };
+        }
+    }
+    let pitch = usable / lines as f64;
+    (pitch > 0.0).then(|| format!("{pitch:.2}pt"))
+}
+
+fn verify_layout_grid_output(
+    original_styles: &[u8],
+    rewritten_styles: &[u8],
+    control: &ExecutionControl,
+) -> Result<()> {
+    let (original_xot, original_document) = parse(original_styles, control)?;
+    let (mut output_xot, output_document) = parse(rewritten_styles, control)?;
+    let candidates = grid_candidates(&original_xot, original_document)?;
+    let original_nodes: Vec<Node> = original_xot.descendants(original_document).collect();
+    let output_nodes: Vec<Node> = output_xot.descendants(output_document).collect();
+    if original_nodes.len() != output_nodes.len() {
+        return Err(repair_error("REPAIR_POSTCONDITION_UNEXPECTED_REWRITE"));
+    }
+    let touched: BTreeSet<usize> = candidates
+        .iter()
+        .map(|candidate| {
+            original_nodes
+                .iter()
+                .position(|node| *node == candidate.node)
+                .ok_or_else(|| repair_error("REPAIR_POSTCONDITION_UNEXPECTED_REWRITE"))
+        })
+        .collect::<Result<_>>()?;
+
+    for &index in &touched {
+        let node = output_nodes[index];
+        let expected = independently_recomputed_base_height(&output_xot, node)
+            .ok_or_else(|| repair_error("REPAIR_POSTCONDITION_FAILED"))?;
+        if attribute(
+            &output_xot,
+            node,
+            STYLE_NAMESPACE,
+            "layout-grid-base-height",
+        ) != Some(expected.as_str())
+            || attribute(
+                &output_xot,
+                node,
+                STYLE_NAMESPACE,
+                "layout-grid-ruby-height",
+            ) != Some("0pt")
+        {
+            return Err(repair_error("REPAIR_POSTCONDITION_FAILED"));
+        }
+    }
+
+    for (before, after) in original_nodes.iter().zip(&output_nodes) {
+        if attribute(&original_xot, *before, STYLE_NAMESPACE, "layout-grid-mode")
+            != attribute(&output_xot, *after, STYLE_NAMESPACE, "layout-grid-mode")
+        {
+            return Err(repair_error("REPAIR_POSTCONDITION_GRID_MODE_MODIFIED"));
+        }
+    }
+
+    let namespace = output_xot.add_namespace(STYLE_NAMESPACE);
+    let base_height = output_xot.add_name_ns("layout-grid-base-height", namespace);
+    let ruby_height = output_xot.add_name_ns("layout-grid-ruby-height", namespace);
+    for &index in &touched {
+        let node = output_nodes[index];
+        output_xot.attributes_mut(node).remove(base_height);
+        output_xot.attributes_mut(node).remove(ruby_height);
+    }
+    if !trees_equal(
+        &original_xot,
+        original_document,
+        &output_xot,
+        output_document,
+        control,
+    )? {
+        return Err(repair_error("REPAIR_POSTCONDITION_UNEXPECTED_REWRITE"));
+    }
+    Ok(())
 }
 
 /// `style:style` nodes directly under `office:automatic-styles` with
@@ -1043,10 +1485,13 @@ pub fn measure_repair_metric(
     extra: &crate::package_update::ExtraParts,
     control: &ExecutionControl,
 ) -> Result<u64> {
+    let originals =
+        OriginalXmlParts::new([("content.xml", content_xml), ("styles.xml", styles_xml)]);
     measure_repair_metric_side(
         operation,
         content_xml,
         styles_xml,
+        &originals,
         extra,
         control,
         MetricSide::Source,
@@ -1057,6 +1502,7 @@ fn measure_repair_metric_side(
     operation: &RepairOperation,
     content_xml: &[u8],
     styles_xml: &[u8],
+    originals: &OriginalXmlParts<'_>,
     extra: &crate::package_update::ExtraParts,
     control: &ExecutionControl,
     side: MetricSide,
@@ -1134,6 +1580,15 @@ fn measure_repair_metric_side(
                     .len() as u64,
             )
         }
+        RepairOperation::BindDocumentSettings => measure_document_settings(
+            originals.require("settings.xml")?,
+            side == MetricSide::Source,
+            control,
+        ),
+        RepairOperation::CompleteLayoutGrid => {
+            let _ = (content_xml, extra, side);
+            measure_layout_grid(styles_xml, control)
+        }
     }
 }
 
@@ -1150,10 +1605,24 @@ pub fn execute_repair_operation(
     operation: &RepairOperation,
     control: &ExecutionControl,
 ) -> Result<RepairExecution> {
+    let originals =
+        OriginalXmlParts::new([("content.xml", content_xml), ("styles.xml", styles_xml)]);
+    execute_repair_operation_with_parts(&originals, extra, operation, control)
+}
+
+pub fn execute_repair_operation_with_parts(
+    originals: &OriginalXmlParts<'_>,
+    extra: &crate::package_update::ExtraParts,
+    operation: &RepairOperation,
+    control: &ExecutionControl,
+) -> Result<RepairExecution> {
+    let content_xml = originals.require("content.xml")?;
+    let styles_xml = originals.require("styles.xml")?;
     let before = measure_repair_metric_side(
         operation,
         content_xml,
         styles_xml,
+        originals,
         extra,
         control,
         MetricSide::Source,
@@ -1174,6 +1643,7 @@ pub fn execute_repair_operation(
                 operation,
                 &content,
                 styles_xml,
+                originals,
                 extra,
                 control,
                 MetricSide::Rewritten,
@@ -1203,6 +1673,7 @@ pub fn execute_repair_operation(
                 operation,
                 content_xml,
                 &styles,
+                originals,
                 extra,
                 control,
                 MetricSide::Rewritten,
@@ -1273,6 +1744,7 @@ pub fn execute_repair_operation(
                 operation,
                 &content,
                 styles_xml,
+                originals,
                 extra,
                 control,
                 MetricSide::Rewritten,
@@ -1357,6 +1829,7 @@ pub fn execute_repair_operation(
                 operation,
                 &content,
                 &styles,
+                originals,
                 extra,
                 control,
                 MetricSide::Rewritten,
@@ -1390,6 +1863,7 @@ pub fn execute_repair_operation(
                 operation,
                 &content,
                 styles_xml,
+                originals,
                 extra,
                 control,
                 MetricSide::Rewritten,
@@ -1418,6 +1892,7 @@ pub fn execute_repair_operation(
                 operation,
                 &content,
                 styles_xml,
+                originals,
                 extra,
                 control,
                 MetricSide::Rewritten,
@@ -1438,6 +1913,44 @@ pub fn execute_repair_operation(
 
             Ok(RepairExecution {
                 rewritten,
+                declared_parts: operation.declared_parts(),
+                metric: RepairMetric {
+                    name: operation.metric_name().to_owned(),
+                    direction: operation.metric_direction(),
+                    before,
+                    after,
+                },
+                renamed: Vec::new(),
+            })
+        }
+        RepairOperation::BindDocumentSettings => {
+            let settings = rewrite_document_settings(originals.require("settings.xml")?, control)?;
+            let after = measure_document_settings(&settings, false, control)?;
+            Ok(RepairExecution {
+                rewritten: vec![("settings.xml".to_owned(), settings)],
+                declared_parts: operation.declared_parts(),
+                metric: RepairMetric {
+                    name: operation.metric_name().to_owned(),
+                    direction: operation.metric_direction(),
+                    before,
+                    after,
+                },
+                renamed: Vec::new(),
+            })
+        }
+        RepairOperation::CompleteLayoutGrid => {
+            let styles = rewrite_layout_grid(styles_xml, control)?;
+            let after = measure_repair_metric_side(
+                operation,
+                content_xml,
+                &styles,
+                originals,
+                extra,
+                control,
+                MetricSide::Rewritten,
+            )?;
+            Ok(RepairExecution {
+                rewritten: vec![("styles.xml".to_owned(), styles)],
                 declared_parts: operation.declared_parts(),
                 metric: RepairMetric {
                     name: operation.metric_name().to_owned(),
@@ -1470,6 +1983,22 @@ pub fn verify_repair_postconditions(
     execution: &RepairExecution,
     control: &ExecutionControl,
 ) -> Result<()> {
+    let originals = OriginalXmlParts::new([
+        ("content.xml", original_content),
+        ("styles.xml", original_styles),
+    ]);
+    verify_repair_postconditions_with_parts(operation, &originals, extra, execution, control)
+}
+
+pub fn verify_repair_postconditions_with_parts(
+    operation: &RepairOperation,
+    originals: &OriginalXmlParts<'_>,
+    extra: &crate::package_update::ExtraParts,
+    execution: &RepairExecution,
+    control: &ExecutionControl,
+) -> Result<()> {
+    let original_content = originals.require("content.xml")?;
+    let original_styles = originals.require("styles.xml")?;
     match operation {
         // The test-only operation exists to exercise the gate machinery; it
         // declares no postconditions of its own.
@@ -1554,6 +2083,78 @@ pub fn verify_repair_postconditions(
                 *style_family,
                 control,
             )
+        }
+        RepairOperation::CompleteLayoutGrid => {
+            let rewritten = execution
+                .rewritten
+                .iter()
+                .find(|(name, _)| name == "styles.xml")
+                .map(|(_, bytes)| bytes.as_slice())
+                .ok_or_else(|| repair_error("REPAIR_POSTCONDITION_INPUT_MISSING"))?;
+            if execution.rewritten.len() != 1
+                || execution.metric.name != operation.metric_name()
+                || execution.metric.direction != MetricDirection::Decreasing
+                || execution.metric.after != 0
+            {
+                return Err(repair_error("REPAIR_POSTCONDITION_FAILED"));
+            }
+            verify_layout_grid_output(original_styles, rewritten, control)
+        }
+        RepairOperation::BindDocumentSettings => {
+            let original = originals.require("settings.xml")?;
+            let (source_xot, source_document) = parse_settings(original, control)?;
+            check_settings_applicability(&source_xot, source_document)?;
+            let rewritten = execution
+                .rewritten
+                .iter()
+                .find(|(name, _)| name == "settings.xml")
+                .map(|(_, bytes)| bytes.as_slice())
+                .ok_or_else(|| repair_error("REPAIR_POSTCONDITION_INPUT_MISSING"))?;
+            if execution.rewritten.len() != 1
+                || execution.metric.name != operation.metric_name()
+                || execution.metric.direction != MetricDirection::Decreasing
+                || execution.metric.before != 2
+                || execution.metric.after != 0
+            {
+                return Err(repair_error("REPAIR_POSTCONDITION_FAILED"));
+            }
+
+            let (xot, document) = parse_settings(rewritten, control)?;
+            let root = settings_root(&xot, document)?;
+            let ooo_binding_is_exact = xot.namespaces(root).iter().any(|(prefix, namespace)| {
+                xot.prefix_str(prefix) == "ooo" && xot.namespace_str(*namespace) == OOO_NAMESPACE
+            });
+            let Some(item_set) = configuration_item_set(&xot, root) else {
+                return Err(repair_error("REPAIR_POSTCONDITION_FAILED"));
+            };
+            let items: Vec<Node> = xot
+                .children(item_set)
+                .filter(|node| is_element(&xot, *node, CONFIG_NAMESPACE, "config-item"))
+                .collect();
+            let closed_set_is_exact = items.len() == WORD_COMPAT_ITEMS.len()
+                && WORD_COMPAT_ITEMS.iter().all(|expected| {
+                    let matches: Vec<Node> = items
+                        .iter()
+                        .copied()
+                        .filter(|node| {
+                            attribute(&xot, *node, CONFIG_NAMESPACE, "name") == Some(*expected)
+                        })
+                        .collect();
+                    matches.len() == 1
+                        && attribute(&xot, matches[0], CONFIG_NAMESPACE, "type") == Some("boolean")
+                        && xot
+                            .descendants(matches[0])
+                            .filter_map(|node| xot.text(node).map(|text| text.get().to_owned()))
+                            .collect::<String>()
+                            == "false"
+                });
+            if !ooo_binding_is_exact
+                || !closed_set_is_exact
+                || missing_word_compat_items(&xot, document)? != 0
+            {
+                return Err(repair_error("REPAIR_POSTCONDITION_FAILED"));
+            }
+            Ok(())
         }
     }
 }
@@ -9477,6 +10078,8 @@ mod tests {
             .needs_reference_corpus(),
             "definition deduplication scans content.xml and styles.xml directly"
         );
+        assert!(!RepairOperation::BindDocumentSettings.needs_reference_corpus());
+        assert!(!RepairOperation::CompleteLayoutGrid.needs_reference_corpus());
         // **Exhaustiveness gate**: adding a variant makes this `match` fail
         // to compile, forcing a look back at this test.
         fn assert_every_variant_is_covered_above(op: &RepairOperation) {
@@ -9486,7 +10089,9 @@ mod tests {
                 | RepairOperation::DeleteDuplicateAutomaticStyleDefinitions { .. }
                 | RepairOperation::ExperimentalDropUnusedParagraphStyles { .. }
                 | RepairOperation::RenameConvertedNamedStyles
-                | RepairOperation::DeleteUnusedConvertedNamedStyles => {}
+                | RepairOperation::DeleteUnusedConvertedNamedStyles
+                | RepairOperation::BindDocumentSettings
+                | RepairOperation::CompleteLayoutGrid => {}
             }
         }
         assert_every_variant_is_covered_above(&RepairOperation::DeleteUnusedConvertedNamedStyles);
@@ -10707,6 +11312,372 @@ mod tests {
         assert_eq!(
             dedup_error_with_styles(&dedup_content(&dedup_view(), None), &styles).as_deref(),
             Some("REPAIR_DUPLICATE_DEFINITION_OUTSIDE_VIEW")
+        );
+    }
+
+    fn settings_source(inner: &str, root_extra: &str) -> Vec<u8> {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-settings xmlns:office="{OFFICE_NAMESPACE}" xmlns:config="{CONFIG_NAMESPACE}" {root_extra}><office:settings>{inner}</office:settings></office:document-settings>"#
+        )
+        .into_bytes()
+    }
+
+    fn bind_originals(settings: &[u8]) -> OriginalXmlParts<'_> {
+        OriginalXmlParts::new([
+            ("content.xml", b"<c/>".as_slice()),
+            ("styles.xml", b"<s/>".as_slice()),
+            ("settings.xml", settings),
+        ])
+    }
+
+    fn bind_execution(settings: &[u8]) -> RepairExecution {
+        execute_repair_operation_with_parts(
+            &bind_originals(settings),
+            &crate::package_update::ExtraParts::default(),
+            &RepairOperation::BindDocumentSettings,
+            &control(),
+        )
+        .expect("settings source should be repairable")
+    }
+
+    fn verify_bind(settings: &[u8], execution: &RepairExecution) -> Result<()> {
+        verify_repair_postconditions_with_parts(
+            &RepairOperation::BindDocumentSettings,
+            &bind_originals(settings),
+            &crate::package_update::ExtraParts::default(),
+            execution,
+            &control(),
+        )
+    }
+
+    #[test]
+    fn document_settings_writes_the_closed_set_and_reports_two_to_zero() {
+        let source = settings_source("", "");
+        let execution = bind_execution(&source);
+        assert_eq!((execution.metric.before, execution.metric.after), (2, 0));
+        assert_eq!(execution.rewritten.len(), 1);
+        assert_eq!(execution.rewritten[0].0, "settings.xml");
+        verify_bind(&source, &execution).expect("engine output must satisfy its contract");
+
+        let output = std::str::from_utf8(&execution.rewritten[0].1).unwrap();
+        let first = output.find(WORD_COMPAT_ITEMS[0]).unwrap();
+        let second = output.find(WORD_COMPAT_ITEMS[1]).unwrap();
+        assert!(first < second, "the closed set has a specified order");
+    }
+
+    #[test]
+    fn document_settings_refuses_an_existing_ooo_binding() {
+        let source = settings_source("", &format!(r#"xmlns:ooo="{OOO_NAMESPACE}""#));
+        let error = execute_repair_operation_with_parts(
+            &bind_originals(&source),
+            &crate::package_update::ExtraParts::default(),
+            &RepairOperation::BindDocumentSettings,
+            &control(),
+        )
+        .unwrap_err();
+        assert_eq!(error.diagnostic().code, "REPAIR_PRECONDITION_UNSUPPORTED");
+    }
+
+    #[test]
+    fn document_settings_refuses_any_existing_config_item() {
+        let source = settings_source(
+            r#"<config:config-item config:name="unrelated" config:type="string">keep</config:config-item>"#,
+            "",
+        );
+        let error = execute_repair_operation_with_parts(
+            &bind_originals(&source),
+            &crate::package_update::ExtraParts::default(),
+            &RepairOperation::BindDocumentSettings,
+            &control(),
+        )
+        .unwrap_err();
+        assert_eq!(error.diagnostic().code, "REPAIR_PRECONDITION_UNSUPPORTED");
+    }
+
+    #[test]
+    fn document_settings_postcondition_rejects_binding_set_type_and_text_tampering() {
+        let source = settings_source("", "");
+        let execution = bind_execution(&source);
+        let output = std::str::from_utf8(&execution.rewritten[0].1).unwrap();
+        let third =
+            r#"<config:config-item config:name="third" config:type="boolean">false</config:config-item>"#
+                .to_owned();
+        let cases = [
+            output.replace(&format!(r#" xmlns:ooo="{OOO_NAMESPACE}""#), ""),
+            output.replace(
+                "</config:config-item-set>",
+                &format!("{third}</config:config-item-set>"),
+            ),
+            output.replacen("config:type=\"boolean\"", "config:type=\"string\"", 1),
+            output.replacen(
+                ">false</config:config-item>",
+                ">true</config:config-item>",
+                1,
+            ),
+        ];
+        for tampered in cases {
+            let mut forged = execution.clone();
+            forged.rewritten[0].1 = tampered.into_bytes();
+            let error = verify_bind(&source, &forged).unwrap_err();
+            assert_eq!(error.diagnostic().code, "REPAIR_POSTCONDITION_FAILED");
+        }
+    }
+
+    #[test]
+    fn document_settings_keeps_unrelated_existing_content() {
+        let source = settings_source(
+            r#"<office:script-data office:language="keep">payload</office:script-data>"#,
+            "",
+        );
+        let execution = bind_execution(&source);
+        let output = std::str::from_utf8(&execution.rewritten[0].1).unwrap();
+        assert!(output.contains("office:script-data"));
+        assert!(output.contains("payload"));
+    }
+
+    #[test]
+    fn document_settings_uses_the_shared_xml_limits_and_names_the_part() {
+        let attributes = (0..=crate::xml::MAX_XML_ATTRIBUTES_PER_ELEMENT)
+            .map(|index| format!(" a{index}=\"x\""))
+            .collect::<String>();
+        let source = settings_source("", &attributes);
+        let error = execute_repair_operation_with_parts(
+            &bind_originals(&source),
+            &crate::package_update::ExtraParts::default(),
+            &RepairOperation::BindDocumentSettings,
+            &control(),
+        )
+        .unwrap_err();
+        assert_eq!(error.diagnostic().code, "XML_LIMIT_ATTRIBUTES");
+        assert_eq!(error.diagnostic().part.as_deref(), Some("settings.xml"));
+    }
+
+    fn grid_styles(properties: &str, surrounding: &str) -> Vec<u8> {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:fo="{FO_NAMESPACE}"><office:automatic-styles><style:page-layout style:name="page"><style:page-layout-properties {properties}/>{surrounding}</style:page-layout></office:automatic-styles></office:document-styles>"#
+        )
+        .into_bytes()
+    }
+
+    fn candidate_grid(extra: &str, surrounding: &str) -> Vec<u8> {
+        grid_styles(
+            &format!(
+                r#"style:layout-grid-mode="line" style:layout-grid-lines="36" fo:page-height="792pt" fo:margin-top="72pt" fo:margin-bottom="72pt" {extra}"#
+            ),
+            surrounding,
+        )
+    }
+
+    fn grid_originals(styles: &[u8]) -> OriginalXmlParts<'_> {
+        OriginalXmlParts::new([("content.xml", b"<c/>".as_slice()), ("styles.xml", styles)])
+    }
+
+    fn grid_execution(styles: &[u8]) -> RepairExecution {
+        execute_repair_operation_with_parts(
+            &grid_originals(styles),
+            &crate::package_update::ExtraParts::default(),
+            &RepairOperation::CompleteLayoutGrid,
+            &control(),
+        )
+        .expect("grid source should be repairable")
+    }
+
+    fn verify_grid(styles: &[u8], execution: &RepairExecution) -> Result<()> {
+        verify_repair_postconditions_with_parts(
+            &RepairOperation::CompleteLayoutGrid,
+            &grid_originals(styles),
+            &crate::package_update::ExtraParts::default(),
+            execution,
+            &control(),
+        )
+    }
+
+    fn grid_attribute(output: &[u8], local: &str) -> String {
+        let (xot, document) = parse(output, &control()).unwrap();
+        let node = xot
+            .descendants(document)
+            .find(|node| is_element(&xot, *node, STYLE_NAMESPACE, "page-layout-properties"))
+            .unwrap();
+        attribute(&xot, node, STYLE_NAMESPACE, local)
+            .unwrap()
+            .to_owned()
+    }
+
+    #[test]
+    fn layout_grid_writes_exactly_the_two_heights_and_reports_one_to_zero() {
+        let source = candidate_grid("", "");
+        let execution = grid_execution(&source);
+        assert_eq!((execution.metric.before, execution.metric.after), (1, 0));
+        assert_eq!(execution.rewritten.len(), 1);
+        assert_eq!(execution.rewritten[0].0, "styles.xml");
+        assert_eq!(
+            grid_attribute(&execution.rewritten[0].1, "layout-grid-base-height"),
+            "18.00pt"
+        );
+        assert_eq!(
+            grid_attribute(&execution.rewritten[0].1, "layout-grid-ruby-height"),
+            "0pt"
+        );
+        verify_grid(&source, &execution).expect("engine output must satisfy its contract");
+    }
+
+    #[test]
+    fn layout_grid_subtracts_header_and_footer_minimum_heights() {
+        let source = candidate_grid(
+            "",
+            r#"<style:header-style><style:header-footer-properties fo:min-height="12pt"/></style:header-style><style:footer-style><style:header-footer-properties fo:min-height="6pt"/></style:footer-style>"#,
+        );
+        let execution = grid_execution(&source);
+        assert_eq!(
+            grid_attribute(&execution.rewritten[0].1, "layout-grid-base-height"),
+            "17.50pt"
+        );
+    }
+
+    #[test]
+    fn layout_grid_clamps_negative_minimum_height_to_zero() {
+        let source = candidate_grid(
+            "",
+            r#"<style:header-style><style:header-footer-properties fo:min-height="-40pt"/></style:header-style>"#,
+        );
+        let execution = grid_execution(&source);
+        assert_eq!(
+            grid_attribute(&execution.rewritten[0].1, "layout-grid-base-height"),
+            "18.00pt"
+        );
+        verify_grid(&source, &execution).expect("the checker uses the same specified clamp");
+    }
+
+    #[test]
+    fn layout_grid_skips_existing_heights_modes_and_non_positive_line_counts() {
+        let cases = [
+            r#"style:layout-grid-mode="line" style:layout-grid-lines="36" fo:page-height="792pt" style:layout-grid-base-height="1pt""#,
+            r#"style:layout-grid-mode="line" style:layout-grid-lines="36" fo:page-height="792pt" style:layout-grid-ruby-height="1pt""#,
+            r#"style:layout-grid-mode="none" style:layout-grid-lines="36" fo:page-height="792pt""#,
+            r#"style:layout-grid-mode="line" style:layout-grid-lines="0" fo:page-height="792pt""#,
+            r#"style:layout-grid-mode="both" style:layout-grid-lines="-2" fo:page-height="792pt""#,
+        ];
+        for properties in cases {
+            let styles = grid_styles(properties, "");
+            assert_eq!(measure_layout_grid(&styles, &control()).unwrap(), 0);
+        }
+    }
+
+    #[test]
+    fn layout_grid_refuses_missing_unparsable_and_non_positive_arithmetic() {
+        let cases = [
+            (
+                r#"style:layout-grid-mode="line" style:layout-grid-lines="2""#,
+                "style:page-layout-properties@fo:page-height",
+            ),
+            (
+                r#"style:layout-grid-mode="line" style:layout-grid-lines="2" fo:page-height="1e9pt""#,
+                "style:page-layout-properties@fo:page-height",
+            ),
+            (
+                r#"style:layout-grid-mode="line" style:layout-grid-lines="2" fo:page-height="10pt" fo:margin-top="6pt" fo:margin-bottom="4pt""#,
+                "style:page-layout-properties@style:layout-grid-base-height",
+            ),
+        ];
+        for (properties, detail) in cases {
+            let styles = grid_styles(properties, "");
+            let error = execute_repair_operation_with_parts(
+                &grid_originals(&styles),
+                &crate::package_update::ExtraParts::default(),
+                &RepairOperation::CompleteLayoutGrid,
+                &control(),
+            )
+            .unwrap_err();
+            assert_eq!(error.diagnostic().code, "REPAIR_PRECONDITION_UNSUPPORTED");
+            assert_eq!(error.diagnostic().detail.as_deref(), Some(detail));
+        }
+    }
+
+    #[test]
+    fn layout_grid_keeps_every_grid_mode_unchanged() {
+        let source = format!(
+            r#"<?xml version="1.0"?><office:document-styles xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:fo="{FO_NAMESPACE}"><style:page-layout><style:page-layout-properties style:layout-grid-mode="line" style:layout-grid-lines="2" fo:page-height="20pt"/><style:page-layout-properties style:layout-grid-mode="none"/></style:page-layout></office:document-styles>"#
+        )
+        .into_bytes();
+        let execution = grid_execution(&source);
+        let modes = |bytes: &[u8]| {
+            let (xot, document) = parse(bytes, &control()).unwrap();
+            xot.descendants(document)
+                .filter_map(|node| {
+                    attribute(&xot, node, STYLE_NAMESPACE, "layout-grid-mode").map(str::to_owned)
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(modes(&source), modes(&execution.rewritten[0].1));
+        verify_grid(&source, &execution).unwrap();
+    }
+
+    #[test]
+    fn layout_grid_accepts_exactly_the_five_length_units() {
+        let cases = [
+            ("72pt", 72.0),
+            ("6pc", 72.0),
+            ("1in", 72.0),
+            ("2.54cm", 72.0),
+            ("25.4mm", 72.0),
+        ];
+        for (value, expected) in cases {
+            assert!((length_in_points(value).unwrap() - expected).abs() < 1e-9);
+        }
+        for rejected in ["72px", "1e9pt", "infpt", "NaNpt", "1.pt", " 1pt"] {
+            assert_eq!(length_in_points(rejected), None, "{rejected}");
+        }
+        let overflowing_conversion = format!("{}in", "9".repeat(307));
+        assert_eq!(length_in_points(&overflowing_conversion), None);
+    }
+
+    #[test]
+    fn layout_grid_postcondition_rejects_value_location_mode_and_metric_tampering() {
+        let source = format!(
+            r#"<?xml version="1.0"?><office:document-styles xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:fo="{FO_NAMESPACE}"><style:page-layout><style:page-layout-properties style:layout-grid-mode="line" style:layout-grid-lines="2" fo:page-height="20pt"/><style:page-layout-properties style:layout-grid-mode="none"/></style:page-layout></office:document-styles>"#
+        )
+        .into_bytes();
+        let execution = grid_execution(&source);
+        let output = std::str::from_utf8(&execution.rewritten[0].1).unwrap();
+        let tamperings = [
+            output.replacen("layout-grid-base-height=\"10.00pt\"", "layout-grid-base-height=\"9.99pt\"", 1),
+            output.replacen("layout-grid-ruby-height=\"0pt\"", "layout-grid-ruby-height=\"1pt\"", 1),
+            output.replacen(
+                "style:layout-grid-mode=\"none\"",
+                "style:layout-grid-mode=\"none\" style:layout-grid-base-height=\"1pt\" style:layout-grid-ruby-height=\"0pt\"",
+                1,
+            ),
+        ];
+        for tampered in tamperings {
+            let mut forged = execution.clone();
+            forged.rewritten[0].1 = tampered.into_bytes();
+            assert!(verify_grid(&source, &forged).is_err());
+        }
+
+        let mut mode_change = execution.clone();
+        mode_change.rewritten[0].1 = output
+            .replacen(
+                "style:layout-grid-mode=\"none\"",
+                "style:layout-grid-mode=\"both\"",
+                1,
+            )
+            .into_bytes();
+        assert_eq!(
+            verify_grid(&source, &mode_change)
+                .unwrap_err()
+                .diagnostic()
+                .code,
+            "REPAIR_POSTCONDITION_GRID_MODE_MODIFIED"
+        );
+
+        let mut bad_metric = execution;
+        bad_metric.metric.after = 1;
+        assert_eq!(
+            verify_grid(&source, &bad_metric)
+                .unwrap_err()
+                .diagnostic()
+                .code,
+            "REPAIR_POSTCONDITION_FAILED"
         );
     }
 }

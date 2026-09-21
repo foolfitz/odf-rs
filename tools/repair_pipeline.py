@@ -62,9 +62,13 @@ PIPELINE = (
     "delete_unused_automatic_styles",
 )
 
-# The pipeline includes the three automatic-style operations above. The two
-# named-style operations are intentionally independent. Any change to this set
-# must force a review of that placement or exclusion.
+# The pipeline is the automatic-style chain: deduplication clears the
+# duplicate-name precondition, convergence removes users, and deletion then
+# removes unused definitions. The named-style repairs are independent, while
+# bind_document_settings rewrites settings.xml and complete_layout_grid fills a
+# page-layout declaration in styles.xml. Neither has a dependency on that
+# chain, so imposing an order would be arbitrary; all four run on their own.
+# Any change to this set must force a review of that placement or exclusion.
 KNOWN_PRODUCTION_REPAIR_OPS = frozenset(
     {
         "delete_duplicate_automatic_style_definitions",
@@ -72,6 +76,8 @@ KNOWN_PRODUCTION_REPAIR_OPS = frozenset(
         "delete_unused_automatic_styles",
         "delete_unused_converted_named_styles",
         "rename_converted_named_styles",
+        "bind_document_settings",
+        "complete_layout_grid",
     }
 )
 

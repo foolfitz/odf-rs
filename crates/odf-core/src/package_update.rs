@@ -8,8 +8,8 @@ use crate::operations::{
 use crate::projection::{DocumentProjection, project_text_document};
 use crate::publish::{create_staging, ensure_output_absent, publish_staging};
 use crate::repair::{
-    RenamedStyle, RepairExecution, RepairMetric, RepairOperation, execute_repair_operation,
-    verify_repair_postconditions,
+    OriginalXmlParts, RenamedStyle, RepairExecution, RepairMetric, RepairOperation,
+    execute_repair_operation_with_parts, verify_repair_postconditions_with_parts,
 };
 use crate::request_path::RequestPath;
 use crate::roundtrip::ContainerDifference;
@@ -680,6 +680,44 @@ fn check_declared_parts(execution: &RepairExecution) -> Result<()> {
     }
 }
 
+fn read_additional_original_parts(
+    source: &File,
+    operation: &RepairOperation,
+    limits: &ResourceLimits,
+    control: &ExecutionControl,
+) -> Result<Vec<(String, Vec<u8>)>> {
+    operation
+        .declared_parts()
+        .into_iter()
+        .filter(|name| name != TARGET_PART && name != "styles.xml")
+        .map(|name| {
+            read_part(source, &name, limits, control)
+                .map(|bytes| (name.clone(), bytes))
+                .map_err(|error| {
+                    if error.diagnostic().code.as_str() == "TARGET_PART_COUNT_INVALID" {
+                        PackageError::new(
+                            Diagnostic::error("REPAIR_PRECONDITION_UNSUPPORTED").part(&name),
+                        )
+                    } else {
+                        error
+                    }
+                })
+        })
+        .collect()
+}
+
+fn original_xml_parts<'a>(
+    content: &'a [u8],
+    styles: &'a [u8],
+    additional: &'a [(String, Vec<u8>)],
+) -> OriginalXmlParts<'a> {
+    let mut originals = OriginalXmlParts::new([(TARGET_PART, content), ("styles.xml", styles)]);
+    for (name, bytes) in additional {
+        originals.insert(name, bytes);
+    }
+    originals
+}
+
 /// Plans a repair (dry-run: no staging is created, nothing is
 /// published).
 ///
@@ -700,6 +738,8 @@ pub fn plan_repair_operation(
     }
     let content = read_part(&source.file, TARGET_PART, limits, control)?;
     let styles = read_part(&source.file, "styles.xml", limits, control)?;
+    let additional = read_additional_original_parts(&source.file, operation, limits, control)?;
+    let originals = original_xml_parts(&content, &styles, &additional);
     // `before` comes from `inspect_package`, whose manifest has already
     // been cross-checked against the ZIP in both directions.
     let extras = if operation.needs_reference_corpus() {
@@ -713,15 +753,14 @@ pub fn plan_repair_operation(
     } else {
         ExtraParts::default()
     };
-    let execution = execute_repair_operation(&content, &styles, &extras, operation, control)?;
+    let execution = execute_repair_operation_with_parts(&originals, &extras, operation, control)?;
     // plan must predict commit: the declared-parts check and the
     // per-operation postconditions are enforced right here, otherwise
     // plan could succeed while commit fails.
     check_declared_parts(&execution)?;
-    verify_repair_postconditions(
+    verify_repair_postconditions_with_parts(
         operation,
-        &content,
-        &styles,
+        &originals,
         &extras,
         &execution,
         &postcondition_control(limits),
@@ -824,6 +863,8 @@ pub fn update_repair_operation_validated_detailed(
 
     let original_content = read_part(&source.file, TARGET_PART, limits, control)?;
     let original_styles = read_part(&source.file, "styles.xml", limits, control)?;
+    let additional = read_additional_original_parts(&source.file, operation, limits, control)?;
+    let originals = original_xml_parts(&original_content, &original_styles, &additional);
     // `before` comes from `inspect_package`, whose manifest has already
     // been cross-checked against the ZIP in both directions.
     let extras = if operation.needs_reference_corpus() {
@@ -837,13 +878,7 @@ pub fn update_repair_operation_validated_detailed(
     } else {
         ExtraParts::default()
     };
-    let execution = execute_repair_operation(
-        &original_content,
-        &original_styles,
-        &extras,
-        operation,
-        control,
-    )?;
+    let execution = execute_repair_operation_with_parts(&originals, &extras, operation, control)?;
 
     // The improvement gate: strictly better, otherwise nothing is written.
     if !execution
@@ -860,10 +895,9 @@ pub fn update_repair_operation_validated_detailed(
 
     // Per-operation postconditions. Given a dedicated budget; timing
     // out fails closed.
-    verify_repair_postconditions(
+    verify_repair_postconditions_with_parts(
         operation,
-        &original_content,
-        &original_styles,
+        &originals,
         &extras,
         &execution,
         &postcondition_control(limits),
@@ -2490,6 +2524,50 @@ mod tests {
              actually build the corpus, it gets counted as unreferenced and deleted (after becomes \
              0). This pins down whether the `needs_reference_corpus()` gate actually takes effect \
              on the production path"
+        );
+    }
+
+    #[test]
+    fn missing_declared_settings_part_is_named_on_plan_and_commit() {
+        let root = package_for_corpus_gate();
+        let workspace = Workspace::open(&root).unwrap();
+        let source = RequestPath::parse("input.odt").unwrap();
+        let plan_error = plan_repair_operation(
+            &workspace,
+            &source,
+            &RepairOperation::BindDocumentSettings,
+            &ResourceLimits::default(),
+            &ExecutionControl::default(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            plan_error.diagnostic().code,
+            "REPAIR_PRECONDITION_UNSUPPORTED"
+        );
+        assert_eq!(
+            plan_error.diagnostic().part.as_deref(),
+            Some("settings.xml")
+        );
+
+        let commit_error = update_repair_operation_validated(
+            &workspace,
+            &source,
+            &RequestPath::parse("output/missing-settings.odt").unwrap(),
+            &RepairOperation::BindDocumentSettings,
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            ValidationProfile::StrictOdf,
+            None,
+            &ResourceLimits::default(),
+            &ExecutionControl::default(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            commit_error.diagnostic().code,
+            "REPAIR_PRECONDITION_UNSUPPORTED"
+        );
+        assert_eq!(
+            commit_error.diagnostic().part.as_deref(),
+            Some("settings.xml")
         );
     }
 

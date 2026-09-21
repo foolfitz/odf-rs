@@ -51,7 +51,7 @@ const REQUEST_SCHEMA_PATH: &str = "schemas/protocol/v1/request.schema.json";
 const RESPONSE_SCHEMA_PATH: &str = "schemas/protocol/v1/response.schema.json";
 const REGISTRY_PATH: &str = "schemas/operations/registry.json";
 const SCHEMA_LOCK_PATH: &str = "schemas/schema-lock.json";
-const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 3] = [
+const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 5] = [
     (
         "delete_unused_automatic_styles",
         // Bumping this schema version touches roughly ten places: the registry, the
@@ -74,6 +74,18 @@ const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 3] = [
         "delete_duplicate_automatic_style_definitions",
         "schemas/operations/delete_duplicate_automatic_style_definitions-v1.schema.json",
         env!("ODF_RS_DELETE_DUPLICATE_AUTOMATIC_STYLE_DEFINITIONS_SCHEMA_SHA256"),
+        1,
+    ),
+    (
+        "bind_document_settings",
+        "schemas/operations/bind_document_settings-v1.schema.json",
+        env!("ODF_RS_BIND_DOCUMENT_SETTINGS_SCHEMA_SHA256"),
+        1,
+    ),
+    (
+        "complete_layout_grid",
+        "schemas/operations/complete_layout_grid-v1.schema.json",
+        env!("ODF_RS_COMPLETE_LAYOUT_GRID_SCHEMA_SHA256"),
         1,
     ),
 ];
@@ -828,6 +840,8 @@ fn valid_repair_operation_request(operation: &Value) -> bool {
         (Some("delete_unused_automatic_styles"), Some(11)) => true,
         (Some("converge_duplicate_automatic_styles"), Some(16)) => true,
         (Some("delete_duplicate_automatic_style_definitions"), Some(1)) => true,
+        (Some("bind_document_settings"), Some(1)) => true,
+        (Some("complete_layout_grid"), Some(1)) => true,
         (Some("delete_unused_converted_named_styles"), Some(4)) => true,
         (Some("experimental_drop_unused_paragraph_styles"), Some(0)) => {
             cfg!(feature = "protocol-test-operation")
@@ -2199,6 +2213,8 @@ mod tests {
             odf_core::RepairOperation::DeleteDuplicateAutomaticStyleDefinitions {
                 style_family: odf_core::StyleFamily::TableCell,
             },
+            odf_core::RepairOperation::BindDocumentSettings,
+            odf_core::RepairOperation::CompleteLayoutGrid,
         ]
         .into_iter()
         .map(|operation| (operation.name().to_owned(), operation.version()))
@@ -2596,10 +2612,11 @@ mod tests {
             .collect();
         assert_eq!(
             declaring.len(),
-            8,
-            "eight records must declare a hash: current and superseded automatic-style \
+            10,
+            "ten records must declare a hash: current and superseded automatic-style \
              operations, definition deduplication, the two converted-style operations, \
-             and the test-build-only experimental operation"
+             the two document-scoped additions, and the test-build-only experimental \
+             operation"
         );
         assert!(
             declaring

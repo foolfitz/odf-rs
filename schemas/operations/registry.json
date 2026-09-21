@@ -81,6 +81,34 @@
  ],
  "repairOperations": [
   {
+   "name": "bind_document_settings",
+   "operationVersion": 1,
+   "production": true,
+   "documentFamily": "text",
+   "targetKind": "document-scope",
+   "metricName": "missingOrUnreachableWordCompatItems",
+   "metricDirection": "decreasing",
+   "declaredParts": [
+    "settings.xml"
+   ],
+   "schemaPath": "schemas/operations/bind_document_settings-v1.schema.json",
+   "schemaSha256": "98645ac2182b5cf8bf04ca0347374183539bcb0846b18c6b6b202e24ab211ba3"
+  },
+  {
+   "name": "complete_layout_grid",
+   "operationVersion": 1,
+   "production": true,
+   "documentFamily": "text",
+   "targetKind": "document-scope",
+   "metricName": "incompleteTextGridDeclarations",
+   "metricDirection": "decreasing",
+   "declaredParts": [
+    "styles.xml"
+   ],
+   "schemaPath": "schemas/operations/complete_layout_grid-v1.schema.json",
+   "schemaSha256": "f09908cdef5af908e5c3040bdf97a2d22972e9ae250a1af953249b568f589da0"
+  },
+  {
    "name": "experimental_drop_unused_paragraph_styles",
    "operationVersion": 0,
    "production": false,

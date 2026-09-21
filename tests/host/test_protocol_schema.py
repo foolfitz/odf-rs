@@ -170,7 +170,10 @@ class ProtocolSchemaTests(unittest.TestCase):
         #   which are not objects.
         # - Adding deleteDuplicateAutomaticStyleDefinitionsOperation (with
         #   target/arguments) took the request from 64 to 67.
-        self.assertEqual(observed["request"], (67, []))
+        # - Adding bindDocumentSettingsOperation and
+        #   completeLayoutGridOperation (each with a target and arguments)
+        #   took the request from 67 to 73.
+        self.assertEqual(observed["request"], (73, []))
         self.assertEqual(observed["response"], (56, []))
 
 

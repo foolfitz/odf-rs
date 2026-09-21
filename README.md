@@ -150,7 +150,9 @@ It runs duplicate-definition removal, duplicate-style convergence, and
 unused-style deletion in that fixed order. Operation versions, style families,
 and document families come from the registry, and the driver refuses to start
 if the live production repair set changes without an explicit placement or
-exclusion decision.
+exclusion decision. Repairs that do not feed that automatic-style chain,
+including document-settings binding and layout-grid completion, are invoked
+independently rather than assigned an arbitrary pipeline order.
 
 ```bash
 tools/repair_pipeline.py --binary target/release/odf-tool --assets . \
