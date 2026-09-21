@@ -7,8 +7,8 @@ any corpus.
 Three load-bearing cases:
 
 - `test_text_family_orphans_are_deleted_without_affecting_other_families`.
-- `test_families_outside_the_fence_are_rejected`: values such as `table-row`
-  must not be accepted.
+- `test_families_outside_the_fence_are_rejected`: unsupported families remain
+  blocked while `table-row` reaches the operation layer.
 - `test_every_earlier_version_is_rejected`: every version before the current
   one, starting at v1, must be rejected by the protocol.
 """
@@ -126,11 +126,14 @@ class DeleteTextFamilyTests(unittest.TestCase):
         self.assertEqual(plan.response["error"]["code"], "REPAIR_METRIC_NOT_IMPROVED")
 
     def test_families_outside_the_fence_are_rejected(self) -> None:
-        """Values such as `table-row` are still outside the acceptance fence, blocked at the schema layer."""
-        for family in ("table-row", "table-column", "table", "graphic"):
+        for family in ("table-column", "table", "graphic"):
             with self.subTest(family=family):
                 with self.assertRaises(ProtocolError):
                     self.host.invoke(self.request("plan", style_family=family))
+
+        row = self.host.invoke(self.request("plan", style_family="table-row"))
+        self.assertNotEqual(row.exit_code, 0)
+        self.assertEqual(row.response["error"]["code"], "REPAIR_METRIC_NOT_IMPROVED")
 
     def test_every_earlier_version_is_rejected(self) -> None:
         earlier = range(1, DELETE_VERSION)
@@ -145,15 +148,20 @@ class DeleteTextFamilyTests(unittest.TestCase):
             for entry in REGISTRY["repairOperations"]
             if entry["name"] == "delete_unused_automatic_styles"
         ]
-        self.assertEqual(len(entries), 1, entries)
-        (entry,) = entries
+        current = [entry for entry in entries if entry["production"] is True]
+        retired = [entry for entry in entries if entry["production"] is False]
+        self.assertEqual(len(current), 1, entries)
+        self.assertEqual([entry["operationVersion"] for entry in retired], [9])
+        (entry,) = current
         self.assertIs(entry["production"], True)
         self.assertEqual(entry["operationVersion"], DELETE_VERSION)
         self.assertEqual(
             entry["schemaPath"],
             f"schemas/operations/delete_unused_automatic_styles-v{DELETE_VERSION}.schema.json",
         )
-        self.assertEqual(entry["styleFamily"], ["paragraph", "text", "table-cell"])
+        self.assertEqual(
+            entry["styleFamily"], ["paragraph", "text", "table-cell", "table-row"]
+        )
         # A name in repairOperations must not appear in either of the other two sections.
         for section in ("productionOperations", "testOperations"):
             names = {entry["name"] for entry in REGISTRY[section]}

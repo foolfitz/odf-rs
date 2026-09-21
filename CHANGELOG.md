@@ -10,14 +10,11 @@ assets are recorded here.
 - **Operation registry has three sections.** `schemas/operations/registry.json`
   now holds `productionOperations`, `repairOperations` and
   `testOperations`. The `supersededOperations` section is removed.
-- **Superseded operation versions are removed.** Every row for an
-  operation version that is no longer accepted is gone from the registry,
-  together with its `supersededBy`/`reason` fields, and its schema file is
-  deleted from `schemas/operations/`. Only the current version of each
-  operation remains (plus the test-build-only
-  `experimental_drop_unused_paragraph_styles` v0). Requests naming an older
-  version were already rejected and still are. Why each old version was
-  replaced is summarized under [Operation version history](#operation-version-history).
+- **Superseded apply-operation versions are removed.** Repair operations may
+  retain a superseded schema row with `production: false` when the registry
+  is used to verify both sides of a contract transition. Requests naming an
+  older version remain rejected. Why each old version was replaced is
+  summarized under [Operation version history](#operation-version-history).
 - **The `phase` field is removed** from every registry row.
 - Rotated `operationRegistrySha256` (the registry file changed).
 - **Breaking: the `preservation-lab` validation profile is removed.** It
@@ -43,6 +40,18 @@ assets are recorded here.
   changed).
 
 ### Additions
+
+- **Automatic-style repair covers table rows and covered cells.**
+  `converge_duplicate_automatic_styles` v16 counts and rewrites
+  `table:covered-table-cell/@table:style-name`; both it and
+  `delete_unused_automatic_styles` v11 accept the `table-row` family in
+  addition to paragraph, text, and table-cell.
+- **Drawing-shape text styles participate in projection and repair gates.**
+  Paragraph and heading nodes inherit the nearest strict drawing-shape
+  ancestor's `draw:text-style-name` chain after their own style and before
+  the paragraph default. Because this changes computed properties and the
+  accepted reference domain, the `project` read contract is bumped from 4
+  to 5.
 
 - **`project` reports effective paragraph indents.** Paragraph and heading
   nodes carry `effectiveIndents` (`marginLeft`, `marginRight`,
@@ -217,7 +226,7 @@ Two changes bumped many operations at once:
 
 ### `repair` operations
 
-#### `delete_unused_automatic_styles` (current: v9)
+#### `delete_unused_automatic_styles` (current: v11)
 
 - v1 → v2: the style-family fence widens to `paragraph | text`, and the
   metric is renamed accordingly (`unreferencedParagraphAutomaticStyles` →
@@ -238,8 +247,12 @@ Two changes bumped many operations at once:
 - v7 → v8: [version routing](#version-routing).
 - v8 → v9: `styleFamily` now accepts `table-cell` (accepted-input surface
   expanded).
+- v9 → v10: `styleFamily` now also accepts `table-row` (accepted-input
+  surface expanded).
+- v10 → v11: drawing-shape paragraph-style inheritance is now classified
+  and resolved by the projection used as the repair verification basis.
 
-#### `converge_duplicate_automatic_styles` (current: v12)
+#### `converge_duplicate_automatic_styles` (current: v16)
 
 - v1 → v2: the canonical serialization used for duplicate-group
   fingerprints is now injective and covers every child node, changing
@@ -268,6 +281,14 @@ Two changes bumped many operations at once:
   blocked to success (accepted-input surface expanded).
 - v11 → v12: `styleFamily` now accepts `table-cell` (accepted-input
   surface expanded).
+- v12 → v13: covered cells become projected table-cell-family nodes, so
+  their references are family-determinate instead of fail-closed.
+- v13 → v14: covered cells become rewritable carriers and participate in
+  the convergence metric and canonical-name rewrite.
+- v14 → v15: `styleFamily` now also accepts `table-row` (accepted-input
+  surface expanded).
+- v15 → v16: drawing-shape paragraph-style inheritance is now classified
+  and resolved by the projection used as the repair verification basis.
 
 #### `delete_unused_converted_named_styles` (current: v4)
 

@@ -249,16 +249,18 @@ class ConvergeDuplicateStylesTests(unittest.TestCase):
         self.assertNotIn('style:name="CONV-C"', content)
 
     def test_families_outside_the_fence_are_rejected(self) -> None:
-        # `table-cell` has been inside the fence since v12; witnesses for
-        # outside the fence are now `table-row` (projected but not accepted)
-        # and `graphic`.
         source_sha256 = self.stage(CONVERGE)
-        for family in ("table-row", "graphic"):
+        for family in ("table-column", "graphic"):
             with self.subTest(family=family):
                 with self.assertRaises(ProtocolError):
                     self.host.invoke(
                         self.request(source_sha256, "plan", style_family=family)
                     )
+        row = self.host.invoke(
+            self.request(source_sha256, "plan", style_family="table-row")
+        )
+        self.assertNotEqual(row.exit_code, 0)
+        self.assertEqual(row.response["error"]["code"], "REPAIR_METRIC_NOT_IMPROVED")
 
     def test_apply_does_not_accept_repair_operations(self) -> None:
         """converge belongs to the repair vocabulary; `apply` must not accept it."""
@@ -301,9 +303,9 @@ class ConvergeDuplicateStylesTests(unittest.TestCase):
     def test_every_earlier_version_is_rejected(self) -> None:
         """**Every** version before the current one is rejected by the protocol.
 
-        Earlier versions are not kept in the registry, so the population is
-        every version from 1 up to (excluding) the registry's production
-        version rather than a hardcoded list.
+        Superseded schemas can remain recorded in the registry, but the
+        protocol accepts only the live production version. The population is
+        therefore every earlier integer version rather than a hardcoded list.
         """
         digest = self.stage(CONVERGE)
         earlier = range(1, CONVERGE_VERSION)
@@ -320,8 +322,11 @@ class ConvergeDuplicateStylesTests(unittest.TestCase):
             for entry in REGISTRY["repairOperations"]
             if entry["name"] == "converge_duplicate_automatic_styles"
         ]
-        self.assertEqual(len(entries), 1, entries)
-        (entry,) = entries
+        current = [entry for entry in entries if entry["production"] is True]
+        retired = [entry for entry in entries if entry["production"] is False]
+        self.assertEqual(len(current), 1, entries)
+        self.assertEqual([entry["operationVersion"] for entry in retired], [12])
+        (entry,) = current
         self.assertIs(entry["production"], True)
         self.assertEqual(entry["operationVersion"], CONVERGE_VERSION)
         self.assertEqual(

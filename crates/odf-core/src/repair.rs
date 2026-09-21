@@ -70,19 +70,21 @@ pub struct RepairMetric {
 /// `paragraph` for `text:p` / `text:h` and `text` for `text:span`. Extending
 /// this enum requires its own design review: projection coverage is
 /// **necessary but not sufficient** for this fence — the reference table
-/// also lists `table`, `table-cell`, and `graphic` families that are not in
+/// also lists `table`, `table-column`, and `graphic` families that are not in
 /// this enum yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StyleFamily {
     Paragraph,
     Text,
-    /// `table-cell`. Accepted by `converge`, and also accepted by `delete` —
-    /// all three public entry points still go through the same exhaustive,
-    /// three-armed `match` in `check_delete_preconditions()`; the
-    /// classification, scanning, precondition, and postcondition logic is
-    /// unchanged for this family.
+    /// `table-cell`. Both automatic-style operations accept ordinary and
+    /// covered table-cell carriers. All public entry points share the same
+    /// classification, scanning, precondition, and postcondition logic.
     TableCell,
+    /// `table-row`. Both automatic-style operations accept this family. Its
+    /// only rewritable carrier is `table:table-row/@table:style-name`;
+    /// extension-namespace rows remain outside the repair fence.
+    TableRow,
 }
 
 impl StyleFamily {
@@ -92,6 +94,7 @@ impl StyleFamily {
             Self::Paragraph => "paragraph",
             Self::Text => "text",
             Self::TableCell => "table-cell",
+            Self::TableRow => "table-row",
         }
     }
 
@@ -111,9 +114,9 @@ impl StyleFamily {
     /// should not be assumed fixed. Call sites can be enumerated with
     /// `grep -n '\.carriers()' crates/odf-core/src/repair.rs`.
     ///
-    /// The carrier attribute for `table-cell` is `table:style-name`, so
-    /// extending to that family requires every call site to be updated to
-    /// match on `(namespace, local)` together.
+    /// Both table-cell element kinds use `table:style-name`; matching the
+    /// full element QName keeps ordinary and covered cells in the same family
+    /// without admitting unrelated carriers that use the same attribute.
     const fn carriers(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Self::Paragraph => &[
@@ -126,6 +129,12 @@ impl StyleFamily {
             Self::TableCell => &[
                 (TABLE_NAMESPACE, "table-cell"),
                 (TABLE_NAMESPACE, "style-name"),
+                (TABLE_NAMESPACE, "covered-table-cell"),
+                (TABLE_NAMESPACE, "style-name"),
+            ],
+            Self::TableRow => &[
+                (TABLE_NAMESPACE, "table-row"),
+                (TABLE_NAMESPACE, "style-name"),
             ],
         }
     }
@@ -135,8 +144,8 @@ impl StyleFamily {
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum RepairOperation {
     /// Deletes automatic styles in `content.xml` that have no reference.
-    /// From v2 on, the family is specified by the request (`paragraph` or
-    /// `text`).
+    /// From v2 on, the family is specified by the request; the current fence
+    /// is paragraph, text, table-cell, or table-row.
     DeleteUnusedAutomaticStyles { style_family: StyleFamily },
     /// Converges the users of a group of fully duplicate automatic styles
     /// onto a single canonical style. **Does not delete any definitions**
@@ -207,7 +216,11 @@ impl RepairOperation {
             // acceptance surface.
             // v9: accepting the `table-cell` family expands the acceptance
             // surface.
-            Self::DeleteUnusedAutomaticStyles { .. } => 9,
+            // v10: accepting the `table-row` family expands the operation's
+            // request and rewrite domain.
+            // v11: reading drawing-shape paragraph-style inheritance changes
+            // the reference gate used to decide whether a source is safe.
+            Self::DeleteUnusedAutomaticStyles { .. } => 11,
             // v2: the fingerprint definition changed.
             // v3: a new gate clause turns a previously accepted mixed-content
             // input into a rejection. **This value must stay in sync with
@@ -250,7 +263,15 @@ impl RepairOperation {
             // expanding the acceptance surface.
             // v12: accepting the `table-cell` family — expanding the
             // acceptance surface.
-            Self::ConvergeDuplicateAutomaticStyles { .. } => 12,
+            // v13: projecting covered cells makes their table-cell reference
+            // family determinate instead of fail-closed.
+            // v14: covered cells become rewritable table-cell carriers, so
+            // they participate in the metric and canonical-name rewrite.
+            // v15: accepting the `table-row` family expands the operation's
+            // request and rewrite domain.
+            // v16: reading drawing-shape paragraph-style inheritance changes
+            // the reference gate used to decide whether a source is safe.
+            Self::ConvergeDuplicateAutomaticStyles { .. } => 16,
             // v1: first version. **This value must stay in sync with
             // `schemas/operations/registry.json`** (same note as for
             // `ConvergeDuplicateAutomaticStyles`: that file is the source of
@@ -878,6 +899,9 @@ fn check_delete_preconditions(xot: &Xot, document: Node, family: StyleFamily) ->
     match family {
         StyleFamily::Paragraph | StyleFamily::Text => {}
         StyleFamily::TableCell => {}
+        // Keep this explicit so adding another family forces every public
+        // entry point through a deliberate precondition decision.
+        StyleFamily::TableRow => {}
     }
     // Non-text families are rejected below. The family test is keyed off
     // direct children of `office:body` and shared with the other two call
@@ -5909,10 +5933,9 @@ mod tests {
     /// — two pairs of contrasting cases that once revealed a real gap are
     /// checked in here so the gap cannot silently come back.
     ///
-    /// `R14`: `table:covered-table-cell@table:style-name` refers to
-    /// **the same family as `R13` (`table-cell`)**, but it is classified as
-    /// `KnownUnread` — meaning it carries no family annotation, so it is
-    /// counted fail-closed ⇒ **rejected**, whereas `R13` is accepted.
+    /// `R14`: `table:covered-table-cell@table:style-name` refers to the same
+    /// family as an ordinary cell and is now a determinate `NodeRef`, so the
+    /// paragraph-family gate filters it out rather than failing closed.
     /// `R19`: `text:span@text:class-names` is **the same element, referring
     /// to the same family** as `R2`, but it goes through `KnownUnread` ⇒
     /// **rejected**, whereas `R2` is accepted.
@@ -5931,7 +5954,8 @@ mod tests {
             clean_group_styles()
         );
 
-        // R14: a covered cell (KnownUnread, also table-cell family) => rejected.
+        // R14: covered cells are determinate table-cell references, so a
+        // paragraph-family operation accepts this document.
         let covered = clause9_content(
             "",
             &styles,
@@ -5948,8 +5972,8 @@ mod tests {
         );
         assert_eq!(
             measure_converge_source_metric(&converge_op(), &covered),
-            Err("REPAIR_REFERENCE_OUTSIDE_PROJECTION".to_owned()),
-            "R14: same family as R13 but a different classification => different result"
+            Ok(1),
+            "covered-cell references must be filtered by their table-cell family"
         );
 
         // R14-CONTROL: same shape but only 1 member hit => condition two < 2 => still accepted.
@@ -6417,6 +6441,128 @@ mod tests {
         r#"<style:style style:name="Tbl" style:family="table"><style:table-properties table:align="left"/></style:style>"#.to_owned()
     }
 
+    fn table_content(auto_styles: &str, rows: &str) -> Vec<u8> {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}" xmlns:table="{TABLE_NAMESPACE}" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:automatic-styles>{auto_styles}</office:automatic-styles><office:body><office:text><table:table table:name="T1"><table:table-column/><table:table-column/>{rows}</table:table></office:text></office:body></office:document-content>"#
+        )
+        .into_bytes()
+    }
+
+    fn converge_table_cell_op() -> RepairOperation {
+        RepairOperation::ConvergeDuplicateAutomaticStyles {
+            style_family: StyleFamily::TableCell,
+        }
+    }
+
+    #[test]
+    fn covered_cell_is_counted_and_rewritten_to_the_canonical_cell_style() {
+        let styles = format!("{}{}", cell_style("C1", "0.1cm"), cell_style("C2", "0.1cm"));
+        let content = table_content(
+            &styles,
+            concat!(
+                r#"<table:table-row><table:table-cell table:style-name="C1"><text:p>a</text:p></table:table-cell><table:table-cell table:style-name="C2"><text:p>b</text:p></table:table-cell></table:table-row>"#,
+                r#"<table:table-row><table:table-cell table:style-name="C1"><text:p>c</text:p></table:table-cell><table:covered-table-cell table:style-name="C2"/></table:table-row>"#
+            ),
+        );
+        assert_eq!(
+            measure_repair_metric(
+                &converge_table_cell_op(),
+                &content,
+                &minimal_styles(),
+                &crate::package_update::ExtraParts::default(),
+                &control(),
+            )
+            .unwrap(),
+            2,
+            "both ordinary and covered uses of C2 count toward the metric"
+        );
+        let execution = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &converge_table_cell_op(),
+            &control(),
+        )
+        .unwrap();
+        assert_eq!((execution.metric.before, execution.metric.after), (2, 0));
+        let output = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
+        assert!(output.contains(r#"<table:covered-table-cell table:style-name="C1"/>"#));
+        assert!(!output.contains(r#"table:style-name="C2""#));
+        assert!(
+            output.contains(r#"style:name="C2""#),
+            "converge keeps definitions"
+        );
+    }
+
+    fn row_style(name: &str, height: &str) -> String {
+        format!(
+            r#"<style:style style:name="{name}" style:family="table-row"><style:table-row-properties style:row-height="{height}"/></style:style>"#
+        )
+    }
+
+    fn converge_row_op() -> RepairOperation {
+        RepairOperation::ConvergeDuplicateAutomaticStyles {
+            style_family: StyleFamily::TableRow,
+        }
+    }
+
+    fn delete_row_op() -> RepairOperation {
+        RepairOperation::DeleteUnusedAutomaticStyles {
+            style_family: StyleFamily::TableRow,
+        }
+    }
+
+    #[test]
+    fn table_row_family_is_accepted_counted_rewritten_and_deleted() {
+        assert_eq!(
+            StyleFamily::TableRow.carriers(),
+            &[
+                (TABLE_NAMESPACE, "table-row"),
+                (TABLE_NAMESPACE, "style-name")
+            ]
+        );
+        let duplicate_styles = format!("{}{}", row_style("R1", "0.5cm"), row_style("R2", "0.5cm"));
+        let duplicate_content = table_content(
+            &duplicate_styles,
+            concat!(
+                r#"<table:table-row table:style-name="R1"><table:table-cell><text:p>a</text:p></table:table-cell></table:table-row>"#,
+                r#"<table:table-row table:style-name="R2"><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row>"#
+            ),
+        );
+        let converged = execute_repair_operation(
+            &duplicate_content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &converge_row_op(),
+            &control(),
+        )
+        .unwrap();
+        assert_eq!((converged.metric.before, converged.metric.after), (1, 0));
+        let output = String::from_utf8(converged.rewritten[0].1.clone()).unwrap();
+        assert_eq!(output.matches(r#"table:style-name="R1""#).count(), 2);
+
+        let delete_content = table_content(
+            &format!(
+                "{}{}",
+                row_style("R_USED", "0.5cm"),
+                row_style("R_UNUSED", "1cm")
+            ),
+            r#"<table:table-row table:style-name="R_USED"><table:table-cell><text:p>a</text:p></table:table-cell></table:table-row>"#,
+        );
+        let deleted = execute_repair_operation(
+            &delete_content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &delete_row_op(),
+            &control(),
+        )
+        .unwrap();
+        assert_eq!((deleted.metric.before, deleted.metric.after), (1, 0));
+        let output = String::from_utf8(deleted.rewritten[0].1.clone()).unwrap();
+        assert!(output.contains(r#"style:name="R_USED""#));
+        assert!(!output.contains(r#"style:name="R_UNUSED""#));
+    }
+
     fn print_row_diagnostic_detail(row: u32, error: &PackageError) {
         let diagnostic = error.diagnostic();
         let detail = diagnostic
@@ -6499,14 +6645,11 @@ mod tests {
         );
     }
 
-    /// Row 16: the injected selection includes `C`, which is referenced
-    /// **only** by `table:covered-table-cell` (the token scan alone would
-    /// keep it) => `P-1`/`P-2` are blind to covered cells, `P-3`/`P-4` pass
-    /// because the selection was injected, and **`P-5`** blocks on the
-    /// output tree, with a locator-shaped detail:
-    /// `C@<table ns>:covered-table-cell@<table ns>:style-name`.
+    /// Row 16: the injected selection includes `C`, which is referenced only
+    /// by a covered cell. Covered cells are now visible table-cell carriers,
+    /// so the first dangling-reference postcondition blocks the deletion.
     #[test]
-    fn row16_injected_deletion_of_covered_cell_exclusive_style_blocked_by_p5_with_locator_detail() {
+    fn row16_injected_deletion_of_covered_cell_exclusive_style_blocked_by_p1() {
         let full = format!(
             "{}{}{}{}",
             table_style(),
@@ -6529,14 +6672,9 @@ mod tests {
             error.diagnostic().code,
             "REPAIR_POSTCONDITION_DANGLING_REFERENCE"
         );
-        let detail = error
-            .diagnostic()
-            .detail
-            .clone()
-            .expect("P-5 carries the locator");
-        assert_eq!(
-            detail,
-            format!("C@{TABLE_NAMESPACE}:covered-table-cell@{TABLE_NAMESPACE}:style-name")
+        assert!(
+            error.diagnostic().detail.is_none(),
+            "the visible-carrier postcondition reports no locator detail"
         );
     }
 
@@ -6929,7 +7067,9 @@ mod tests {
         // expands the acceptance surface.
         // v9: accepting the table-cell family expands the acceptance
         // surface.
-        assert_eq!(delete_op().version(), 9);
+        // v10: accepting table-row expands it again.
+        // v11: shape text-style inheritance changes the reference gate.
+        assert_eq!(delete_op().version(), 11);
     }
 
     #[test]

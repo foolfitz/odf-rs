@@ -143,15 +143,15 @@ example, produced by running `odf-tool protocol` against the
         { "name": "set_page_layout_properties", "operationVersion": 1 }
       ],
       "repairOperations": [
-        { "name": "delete_unused_automatic_styles", "operationVersion": 9 },
-        { "name": "converge_duplicate_automatic_styles", "operationVersion": 12 },
+        { "name": "delete_unused_automatic_styles", "operationVersion": 11 },
+        { "name": "converge_duplicate_automatic_styles", "operationVersion": 16 },
         { "name": "rename_converted_named_styles", "operationVersion": 4 },
         { "name": "delete_unused_converted_named_styles", "operationVersion": 4 }
       ],
       "odfVersions": ["1.1", "1.2", "1.3", "1.4"],
       "validationProfiles": ["strict-odf", "extended-odf"],
       "resourceProfile": "default-v1",
-      "readContracts": { "inspect": 2, "project": 4, "validate": 3 }
+      "readContracts": { "inspect": 2, "project": 5, "validate": 3 }
     }
   }
 }
@@ -159,9 +159,9 @@ example, produced by running `odf-tool protocol` against the
 
 This is why an operation's version is part of its identity everywhere in
 the protocol: whenever the accepted-input surface of an operation
-changes, its version number changes too, its previous version is removed
-from the registry (the reason is recorded in `CHANGELOG.md`), and the
-protocol rejects every request naming that older version outright
+changes, its version number changes too, its previous version stops being
+production (the reason is recorded in `CHANGELOG.md`), and the protocol
+rejects every request naming that older version outright
 (`OPERATION_UNSUPPORTED` for `apply`, or the equivalent rejection for
 `repair`). A caller that
 fetches capabilities before building a request, rather than hard-coding
@@ -288,8 +288,8 @@ registry and the schema files cannot silently drift apart.
 
 | Name | Version | What it does |
 | --- | --- | --- |
-| `delete_unused_automatic_styles` | 9 | Deletes automatic styles (paragraph, text, or table-cell family) in `content.xml` that have no reference. |
-| `converge_duplicate_automatic_styles` | 12 | Converges the users of a group of fully duplicate automatic styles onto a single canonical style. Does not delete any definitions. |
+| `delete_unused_automatic_styles` | 11 | Deletes automatic styles in the paragraph, text, table-cell, or table-row family in `content.xml` that have no reference. Covered table-cell references and drawing-shape paragraph-style inheritance participate in its safety checks. |
+| `converge_duplicate_automatic_styles` | 16 | Converges the users of a group of fully duplicate automatic styles in the paragraph, text, table-cell, or table-row family onto a single canonical style. Covered table cells are rewritable table-cell carriers, and drawing-shape paragraph-style inheritance participates in its safety checks. Does not delete any definitions. |
 | `rename_converted_named_styles` | 4 | Renames named styles under `office:styles` in `styles.xml` that match the converted-document fingerprint and have at least one reference, rewriting all of their references. |
 | `delete_unused_converted_named_styles` | 4 | Deletes named styles under `office:styles` in `styles.xml` that match the converted-document fingerprint and have zero references anywhere in the package. |
 

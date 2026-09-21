@@ -86,13 +86,13 @@ other and will fail if only some of them are updated.
 1. **Add the new schema file** under `schemas/operations/`, following the
    existing `<name>-v<N>.schema.json` naming, with the request schema's
    `const` for `operationVersion` set to the new version.
-2. **Update `schemas/operations/registry.json`**: replace the operation's
-   row (in `productionOperations` for `apply`, `repairOperations` for
-   `repair`) with a row for the new version, `production: true`, whose
-   `schemaPath` points at the new schema file and whose `schemaSha256` is
-   that file's actual SHA-256. The registry keeps only the current
-   version, so **delete the previous version's schema file** from
-   `schemas/operations/`, and **add an entry to `CHANGELOG.md`** (under
+2. **Update `schemas/operations/registry.json`** with a row for the new
+   version, `production: true`, whose `schemaPath` points at the new schema
+   file and whose `schemaSha256` is that file's actual SHA-256. For an
+   `apply` operation, replace the old row and delete its schema file. For a
+   `repair` operation, retain the prior row and schema with
+   `production: false` so contract transitions remain independently
+   verifiable. In either case, **add an entry to `CHANGELOG.md`** (under
    `## Unreleased`, and under the operation in `## Operation version
    history`) saying why the previous version was replaced.
 3. **Update the request schema's own operation `$defs` entry** (in

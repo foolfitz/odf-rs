@@ -410,7 +410,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         result = self.host.invoke(self.project_request(fixture, sha256(target), "projection-indents"))
         self.assertEqual(result.exit_code, 0, result.response)
         projection = result.response["result"]
-        self.assertEqual(projection["readContractVersion"], 4)
+        self.assertEqual(projection["readContractVersion"], 5)
         (node,) = [node for node in projection["nodes"] if node["kind"] == "paragraph"]
         indents = node["effectiveIndents"]
         # Both spellings sit on one element; the later one (loext) is what

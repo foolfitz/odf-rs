@@ -89,7 +89,7 @@ def main() -> int:
                 "odfVersions": ["1.1", "1.2", "1.3", "1.4"],
                 "validationProfiles": ["strict-odf", "extended-odf"],
                 "resourceProfile": "default-v1",
-                "readContracts": {"inspect": 2, "project": 4, "validate": 3},
+                "readContracts": {"inspect": 2, "project": 5, "validate": 3},
             },
         },
         "diagnostics": [],

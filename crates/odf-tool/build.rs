@@ -44,11 +44,11 @@ fn main() {
     );
     let delete_unused_automatic_styles = asset(
         &root,
-        "schemas/operations/delete_unused_automatic_styles-v9.schema.json",
+        "schemas/operations/delete_unused_automatic_styles-v11.schema.json",
     );
     let converge_duplicate_automatic_styles = asset(
         &root,
-        "schemas/operations/converge_duplicate_automatic_styles-v12.schema.json",
+        "schemas/operations/converge_duplicate_automatic_styles-v16.schema.json",
     );
     let reanchor_paragraph_style = asset(
         &root,

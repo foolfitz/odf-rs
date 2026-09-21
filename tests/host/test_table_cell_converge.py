@@ -41,9 +41,6 @@ CLAUSE_4_MESSAGE = (
     "The source contains a style whose parent style name matches an automatic style"
 )
 CLAUSE_5_MESSAGE = "The source declares an automatic style without a name"
-CLAUSE_7_AND_9_MESSAGE = (
-    "The source uses an automatic style name in an attribute the repair cannot verify"
-)
 CLAUSE_8_MESSAGE = (
     "The source reuses one automatic style name across style families"
 )
@@ -117,7 +114,9 @@ class TableCellConvergeTests(unittest.TestCase):
         source_sha256 = self.stage(fixture)
         return source_sha256, self.host.invoke(self.request(source_sha256, "plan"))
 
-    def assert_success(self, fixture: str) -> tuple[dict, dict]:
+    def assert_success(
+        self, fixture: str, expected_before: int = 2
+    ) -> tuple[dict, dict]:
         source_sha256, plan = self.plan(fixture)
         self.assertEqual(plan.exit_code, 0, plan.response)
         metric = plan.response["result"]["operations"][0]["metric"]
@@ -126,7 +125,7 @@ class TableCellConvergeTests(unittest.TestCase):
             {
                 "name": "nonCanonicalDuplicateStyleReferences",
                 "direction": "decreasing",
-                "before": 2,
+                "before": expected_before,
                 "after": 0,
             },
         )
@@ -162,10 +161,8 @@ class TableCellConvergeTests(unittest.TestCase):
             after = automatic_styles(output.read("content.xml"))
         self.assertEqual(after, before)
 
-    def test_row_2_covered_cell_group_member_is_clause_7(self) -> None:
-        self.assert_refused(
-            PREFIX + "COVERED-IN-GROUP.odt", CLAUSE_7_AND_9_MESSAGE
-        )
+    def test_row_2_covered_cell_group_member_converges(self) -> None:
+        self.assert_success(PREFIX + "COVERED-IN-GROUP.odt", expected_before=3)
 
     def test_row_3_covered_cell_non_group_member_converges(self) -> None:
         self.assert_success(PREFIX + "COVERED-OUTSIDE-GROUP.odt")
@@ -188,8 +185,8 @@ class TableCellConvergeTests(unittest.TestCase):
     def test_row_7_column_default_style_transfers_projection_failure(self) -> None:
         self.assert_refused(PREFIX + "COLUMN-DEFAULT.odt", PROJECTION_TRANSFER_MESSAGE)
 
-    def test_row_11_non_group_covered_cell_references_are_clause_9(self) -> None:
-        self.assert_refused(PREFIX + "GATE-9.odt", CLAUSE_7_AND_9_MESSAGE)
+    def test_row_11_non_group_covered_cell_references_are_counted(self) -> None:
+        self.assert_success(PREFIX + "GATE-9.odt", expected_before=3)
 
 
 if __name__ == "__main__":

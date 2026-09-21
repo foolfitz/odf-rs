@@ -36,8 +36,12 @@ pub const PROTOCOL_VERSION: u64 = 1;
 ///
 /// Adding `effectiveIndents` to paragraph and heading nodes changed `project`'s result
 /// shape, so the `project` read contract was bumped (3 → 4).
+///
+/// Reading `draw:text-style-name` as the paragraph-style inheritance layer for text
+/// inside drawing shapes changes computed properties and expands the accepted reference
+/// domain, so the `project` read contract was bumped again (4 → 5).
 pub const READ_CONTRACT_INSPECT: u64 = 2;
-pub const READ_CONTRACT_PROJECT: u64 = 4;
+pub const READ_CONTRACT_PROJECT: u64 = 5;
 pub const READ_CONTRACT_VALIDATE: u64 = 3;
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 pub const MAX_STDOUT_BYTES: usize = 4 * 1024 * 1024;
@@ -56,15 +60,15 @@ const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 2] = [
         // this file plus `valid_*_operation_request()`, the capabilities/parse
         // arm/`registered_operation()` in `engine.rs`, `PRODUCTION_OPERATION_ASSETS` in
         // `odf_rs_host/protocol.py`, and the README.
-        "schemas/operations/delete_unused_automatic_styles-v9.schema.json",
+        "schemas/operations/delete_unused_automatic_styles-v11.schema.json",
         env!("ODF_RS_DELETE_UNUSED_AUTOMATIC_STYLES_SCHEMA_SHA256"),
-        9,
+        11,
     ),
     (
         "converge_duplicate_automatic_styles",
-        "schemas/operations/converge_duplicate_automatic_styles-v12.schema.json",
+        "schemas/operations/converge_duplicate_automatic_styles-v16.schema.json",
         env!("ODF_RS_CONVERGE_DUPLICATE_AUTOMATIC_STYLES_SCHEMA_SHA256"),
-        12,
+        16,
     ),
 ];
 
@@ -815,8 +819,8 @@ fn valid_repair_operation_request(operation: &Value) -> bool {
     match (name, version) {
         // Only the current version of each repair operation is accepted; every earlier
         // version falls through to the rejecting arm below.
-        (Some("delete_unused_automatic_styles"), Some(9)) => true,
-        (Some("converge_duplicate_automatic_styles"), Some(12)) => true,
+        (Some("delete_unused_automatic_styles"), Some(11)) => true,
+        (Some("converge_duplicate_automatic_styles"), Some(16)) => true,
         (Some("delete_unused_converted_named_styles"), Some(4)) => true,
         (Some("experimental_drop_unused_paragraph_styles"), Some(0)) => {
             cfg!(feature = "protocol-test-operation")
@@ -2582,11 +2586,10 @@ mod tests {
             .collect();
         assert_eq!(
             declaring.len(),
-            5,
-            "five records must declare a hash: delete_unused_automatic_styles v9 / \
-             converge_duplicate_automatic_styles v12 / \
-             delete_unused_converted_named_styles v4 / rename_converted_named_styles v4 \
-             (all current) / experimental_drop_unused_paragraph_styles v0 (test build only)"
+            7,
+            "seven records must declare a hash: current and superseded automatic-style \
+             operations, the two converted-style operations, and the test-build-only \
+             experimental operation"
         );
         assert!(
             declaring

@@ -1096,7 +1096,7 @@
      "const": "delete_unused_automatic_styles"
     },
     "operationVersion": {
-     "const": 9
+     "const": 11
     },
     "target": {
      "type": "object",
@@ -1117,7 +1117,8 @@
        "enum": [
         "paragraph",
         "text",
-        "table-cell"
+        "table-cell",
+        "table-row"
        ]
       }
      }
@@ -1143,7 +1144,7 @@
      "const": "converge_duplicate_automatic_styles"
     },
     "operationVersion": {
-     "const": 12
+     "const": 16
     },
     "target": {
      "type": "object",
@@ -1164,7 +1165,8 @@
        "enum": [
         "paragraph",
         "text",
-        "table-cell"
+        "table-cell",
+        "table-row"
        ]
       }
      }

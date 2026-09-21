@@ -112,7 +112,7 @@
   {
    "name": "delete_unused_automatic_styles",
    "operationVersion": 9,
-   "production": true,
+   "production": false,
    "documentFamily": "text",
    "targetKind": "document-scope",
    "styleFamily": [
@@ -129,9 +129,29 @@
    "schemaSha256": "ef4cb888123178e198521948356d25f2d6c61531f02c00d65402a7e9cf2323e2"
   },
   {
+   "name": "delete_unused_automatic_styles",
+   "operationVersion": 11,
+   "production": true,
+   "documentFamily": "text",
+   "targetKind": "document-scope",
+   "styleFamily": [
+    "paragraph",
+    "text",
+    "table-cell",
+    "table-row"
+   ],
+   "metricName": "unreferencedAutomaticStyles",
+   "metricDirection": "decreasing",
+   "declaredParts": [
+    "content.xml"
+   ],
+   "schemaPath": "schemas/operations/delete_unused_automatic_styles-v11.schema.json",
+   "schemaSha256": "3040890971bb22514f6d5591db7b032bb599a9f107f9bc0f2766dd8b244d22e9"
+  },
+  {
    "name": "converge_duplicate_automatic_styles",
    "operationVersion": 12,
-   "production": true,
+   "production": false,
    "documentFamily": "text",
    "targetKind": "document-scope",
    "styleFamily": [
@@ -146,6 +166,26 @@
    ],
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v12.schema.json",
    "schemaSha256": "2281794652eef76ddf67092d25189f6d643d1518d00a95b154ea25ce4037bd92"
+  },
+  {
+   "name": "converge_duplicate_automatic_styles",
+   "operationVersion": 16,
+   "production": true,
+   "documentFamily": "text",
+   "targetKind": "document-scope",
+   "styleFamily": [
+    "paragraph",
+    "text",
+    "table-cell",
+    "table-row"
+   ],
+   "metricName": "nonCanonicalDuplicateStyleReferences",
+   "metricDirection": "decreasing",
+   "declaredParts": [
+    "content.xml"
+   ],
+   "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v16.schema.json",
+   "schemaSha256": "07e753c8671f97fa551266315821d92091c214a24acd76f08101fd7997744d84"
   },
   {
    "name": "rename_converted_named_styles",

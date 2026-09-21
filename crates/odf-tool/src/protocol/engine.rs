@@ -1247,8 +1247,8 @@ fn projection_window(
 fn active_repair_capabilities() -> Vec<Value> {
     // Test operations never appear in capabilities, regardless of the build.
     vec![
-        json!({ "name": "delete_unused_automatic_styles", "operationVersion": 9 }),
-        json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 12 }),
+        json!({ "name": "delete_unused_automatic_styles", "operationVersion": 11 }),
+        json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 16 }),
         json!({ "name": "rename_converted_named_styles", "operationVersion": 4 }),
         // This operation was pulled from production after a defect was found in an
         // earlier version and later restored under a fixed version (see the version
@@ -1513,6 +1513,7 @@ const DELETE_STYLE_FAMILIES: &[(&str, StyleFamily)] = &[
     ("paragraph", StyleFamily::Paragraph),
     ("text", StyleFamily::Text),
     ("table-cell", StyleFamily::TableCell),
+    ("table-row", StyleFamily::TableRow),
 ];
 
 /// The accepted set for `converge_duplicate_automatic_styles`.
@@ -1520,6 +1521,7 @@ const CONVERGE_STYLE_FAMILIES: &[(&str, StyleFamily)] = &[
     ("paragraph", StyleFamily::Paragraph),
     ("text", StyleFamily::Text),
     ("table-cell", StyleFamily::TableCell),
+    ("table-row", StyleFamily::TableRow),
 ];
 
 fn parse_repair_operation(value: &Value) -> Result<RepairOperation, ProtocolFailure> {
@@ -2100,12 +2102,11 @@ fn active_capabilities() -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
-    /// `repair_style_family` resolves per operation: `delete`'s table has exactly the
-    /// three values `paragraph`/`text`/`table-cell` and **accepts** `table-cell`;
-    /// `converge`'s table also accepts `table-cell`. The two tables are written and
+    /// `repair_style_family` resolves per operation: both tables have exactly
+    /// `paragraph`/`text`/`table-cell`/`table-row`. The two tables are written and
     /// tested separately.
     #[test]
-    fn delete_style_family_has_exactly_three_entries_and_accepts_table_cell() {
+    fn automatic_style_repairs_accept_exactly_four_families() {
         use super::{CONVERGE_STYLE_FAMILIES, DELETE_STYLE_FAMILIES, parse_repair_operation};
         use serde_json::json;
         let names: Vec<&str> = DELETE_STYLE_FAMILIES
@@ -2114,15 +2115,17 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["paragraph", "text", "table-cell"],
-            "delete accepts exactly these three"
+            ["paragraph", "text", "table-cell", "table-row"],
+            "delete accepts exactly these four"
         );
         let delete = json!({"name": "delete_unused_automatic_styles", "target": {"styleFamily": "table-cell"}});
         assert!(
             parse_repair_operation(&delete).is_ok(),
             "delete × table-cell is accepted by the parser"
         );
-        for outside in ["table-row", "table-column", "table", "graphic"] {
+        let row = json!({"name": "delete_unused_automatic_styles", "target": {"styleFamily": "table-row"}});
+        assert!(parse_repair_operation(&row).is_ok());
+        for outside in ["table-column", "table", "graphic"] {
             let request = json!({"name": "delete_unused_automatic_styles", "target": {"styleFamily": outside}});
             assert!(
                 parse_repair_operation(&request).is_err(),
@@ -2136,6 +2139,8 @@ mod tests {
                 .iter()
                 .any(|(name, _)| *name == "table-cell")
         );
+        let converge_row = json!({"name": "converge_duplicate_automatic_styles", "target": {"styleFamily": "table-row"}});
+        assert!(parse_repair_operation(&converge_row).is_ok());
     }
 
     use super::*;
@@ -2335,7 +2340,7 @@ mod tests {
             "output": "output/result.odt",
             "operations": [{
                 "name": "delete_unused_automatic_styles",
-                "operationVersion": 9,
+                "operationVersion": 11,
                 "target": {"styleFamily": "paragraph"},
                 "arguments": {}
             }],

@@ -32,6 +32,9 @@ const MAX_ADDRESS_DEPTH: usize = 16;
 const MAX_ADDRESS_SEGMENT: usize = 9999;
 /// Style chain length limit, aligned with the response schema's `level` upper bound.
 const MAX_CHAIN_LEVEL: usize = 64;
+/// Style family used by paragraph and heading nodes, and by drawing shapes'
+/// `draw:text-style-name` inheritance layer.
+const PARAGRAPH_FAMILY: &str = "paragraph";
 
 fn projection_error(code: &str) -> PackageError {
     PackageError::new(Diagnostic::error(code))
@@ -432,13 +435,15 @@ fn collect_styles(xot: &Xot, root: Node, file: &'static str, db: &mut StyleDb) {
     walk(xot, root, file, db, 0);
 }
 
-/// Resolve from a node's own style along the parent chain, finally appending
-/// the family's default-style.
-fn resolve_chain(
+/// Resolve one parent-style chain without appending the family default.
+/// `used` is the number of levels already occupied by earlier inheritance
+/// layers, so the response schema's level limit applies to the merged chain.
+fn resolve_style_levels(
     db: &StyleDb,
     family: &str,
     start: Option<&str>,
     stats: &mut ChainStats,
+    used: usize,
 ) -> Result<Vec<ChainLevel>> {
     let mut chain = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -448,7 +453,7 @@ fn resolve_chain(
             stats.cycles += 1;
             break;
         }
-        if chain.len() >= MAX_CHAIN_LEVEL {
+        if used + chain.len() >= MAX_CHAIN_LEVEL {
             return Err(projection_error("PROJECTION_STYLE_CHAIN_TOO_DEEP"));
         }
         let key = (family.to_owned(), name.clone());
@@ -470,19 +475,47 @@ fn resolve_chain(
             }
         }
     }
-    if let Some(def) = db.defaults.get(family) {
-        if chain.len() >= MAX_CHAIN_LEVEL {
-            return Err(projection_error("PROJECTION_STYLE_CHAIN_TOO_DEEP"));
-        }
-        chain.push(ChainLevel {
-            style: format!("default-style:{family}"),
-            file: def.file,
-            origin: "default-style",
-            list_style_name: def.list_style_name.clone(),
-            properties: def.properties.clone(),
-            indents: def.indents.clone(),
-        });
+    Ok(chain)
+}
+
+/// Append the family default exactly once, after all explicit inheritance
+/// layers. Appending it between layers would let the default hide properties
+/// supplied by a drawing shape's text style.
+fn append_default_level(db: &StyleDb, family: &str, chain: &mut Vec<ChainLevel>) -> Result<()> {
+    let Some(def) = db.defaults.get(family) else {
+        return Ok(());
+    };
+    if chain.len() >= MAX_CHAIN_LEVEL {
+        return Err(projection_error("PROJECTION_STYLE_CHAIN_TOO_DEEP"));
     }
+    chain.push(ChainLevel {
+        style: format!("default-style:{family}"),
+        file: def.file,
+        origin: "default-style",
+        list_style_name: def.list_style_name.clone(),
+        properties: def.properties.clone(),
+        indents: def.indents.clone(),
+    });
+    Ok(())
+}
+
+/// Resolve the node's own style, the nearest drawing shape's text style, and
+/// one family default in that order. Earlier levels win when properties are
+/// flattened, so this preserves the normal nearest-source precedence.
+fn resolve_chain(
+    db: &StyleDb,
+    family: &str,
+    start: Option<&str>,
+    shape_start: Option<&str>,
+    stats: &mut ChainStats,
+) -> Result<Vec<ChainLevel>> {
+    let mut chain = resolve_style_levels(db, family, start, stats, 0)?;
+    if let Some(shape) = shape_start {
+        let used = chain.len();
+        let mut shape_chain = resolve_style_levels(db, family, Some(shape), stats, used)?;
+        chain.append(&mut shape_chain);
+    }
+    append_default_level(db, family, &mut chain)?;
     Ok(chain)
 }
 
@@ -549,8 +582,7 @@ impl NodeSpec {
     }
 }
 
-/// The node kinds the projection understands: 6 originally, now 8 after
-/// adding `table:table-row`/`table:table-column`. Behavior matches the
+/// The node kinds the projection understands. Behavior matches the
 /// element-classification logic exactly.
 ///
 /// The two added rows have the same shape as the existing six (a primary
@@ -561,8 +593,9 @@ impl NodeSpec {
 /// styles then common styles, ending at `default-style:{family}`. **No new
 /// parsing code path was added.**
 ///
-/// **`table:covered-table-cell` is deliberately absent**: it's a
-/// merged-and-covered position whose style doesn't participate in rendering.
+/// A covered table cell has its own table-cell-family style reference. It is
+/// represented independently from an ordinary table-cell node so its style
+/// can be resolved and safely rewritten.
 /// **`loext:table-row`/`loext:table-column` are also absent** — they aren't
 /// `table:` elements, so the walk counts them toward the index without
 /// emitting a node for them.
@@ -572,7 +605,7 @@ pub const NODE_SPECS: &[NodeSpec] = &[
         kind: "paragraph",
         primary: StyleRef {
             attr: (TEXT_NAMESPACE, "style-name"),
-            family: "paragraph",
+            family: PARAGRAPH_FAMILY,
             role: "primary",
         },
         secondary: &[],
@@ -582,7 +615,7 @@ pub const NODE_SPECS: &[NodeSpec] = &[
         kind: "heading",
         primary: StyleRef {
             attr: (TEXT_NAMESPACE, "style-name"),
-            family: "paragraph",
+            family: PARAGRAPH_FAMILY,
             role: "primary",
         },
         secondary: &[],
@@ -610,6 +643,16 @@ pub const NODE_SPECS: &[NodeSpec] = &[
     NodeSpec {
         element: (TABLE_NAMESPACE, "table-cell"),
         kind: "table-cell",
+        primary: StyleRef {
+            attr: (TABLE_NAMESPACE, "style-name"),
+            family: "table-cell",
+            role: "primary",
+        },
+        secondary: &[],
+    },
+    NodeSpec {
+        element: (TABLE_NAMESPACE, "covered-table-cell"),
+        kind: "covered-table-cell",
         primary: StyleRef {
             attr: (TABLE_NAMESPACE, "style-name"),
             family: "table-cell",
@@ -688,6 +731,17 @@ pub(crate) fn content_reference_carriers()
         .collect()
 }
 
+/// Whether an element carries the paragraph style inherited by text inside
+/// a drawing shape. The classification table is the single source of truth:
+/// adding or removing a classified carrier changes this predicate with it.
+fn is_shape_text_style_carrier(element: (&str, &str)) -> bool {
+    STYLE_REFERENCE_SOURCES.iter().any(|source| {
+        source.part == CONTENT
+            && source.element == element
+            && source.attribute == (DRAW_NAMESPACE, "text-style-name")
+    })
+}
+
 /// The projection spec for this element; `None` if it doesn't produce a node.
 fn node_spec(namespace: &str, local: &str) -> Option<&'static NodeSpec> {
     NODE_SPECS
@@ -701,7 +755,9 @@ pub enum RefClass {
     /// Read by the projection as a node's style reference. **Matches the refs
     /// of [`NODE_SPECS`] exactly.**
     NodeRef,
-    /// An inheritance source handled by `resolve_chain()`, not a node reference.
+    /// An inheritance source handled by `resolve_chain()`, not a node
+    /// reference. This includes both `style:parent-style-name` and the nearest
+    /// drawing-shape ancestor's `draw:text-style-name`.
     Chain,
     /// **Known** to be a style reference, but **deliberately not read** in this version.
     KnownUnread,
@@ -747,7 +803,7 @@ macro_rules! ref_source {
 /// with `PROJECTION_UNCLASSIFIED_STYLE_REFERENCE` — an unknown reference
 /// fails closed rather than being silently ignored.
 ///
-/// The table currently holds 172 triples, pinned by
+/// The table currently holds 190 triples, pinned by
 /// `reference_source_table_has_no_duplicate_triples`. It was built from a
 /// small real-world document sample and later extended to cover
 /// specification-derived rows and the `loext:*` extension namespace; the
@@ -793,6 +849,12 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (TABLE_NAMESPACE, "style-name"),
         RefClass::NodeRef
     ),
+    ref_source!(
+        CONTENT,
+        (TABLE_NAMESPACE, "covered-table-cell"),
+        (TABLE_NAMESPACE, "style-name"),
+        RefClass::NodeRef
+    ),
     // The two rows below flip from `KnownUnread` to `NodeRef`. Their
     // `styles.xml` twin rows **stay `KnownUnread`** (the total function maps
     // `NodeRef` to `KnownUnread`), so this flip doesn't change the size of
@@ -816,7 +878,7 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (DRAW_NAMESPACE, "style-name"),
         RefClass::NodeRef
     ),
-    // --- chain (2 triples) ---
+    // --- inheritance chains ---
     ref_source!(
         CONTENT,
         (STYLE_NAMESPACE, "style"),
@@ -829,15 +891,21 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (STYLE_NAMESPACE, "parent-style-name"),
         RefClass::Chain
     ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "custom-shape"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "frame"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
     // --- known-unread: this element isn't projected ---
     // `table:table-row`/`table:table-column`'s content-side rows used to be
     // here; they now live in the node-ref section above.
-    ref_source!(
-        CONTENT,
-        (TABLE_NAMESPACE, "covered-table-cell"),
-        (TABLE_NAMESPACE, "style-name"),
-        RefClass::KnownUnread
-    ),
     // --- known-unread: LibreOffice extension namespace; validation behavior undecided ---
     ref_source!(
         CONTENT,
@@ -868,12 +936,6 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         CONTENT,
         (DRAW_NAMESPACE, "custom-shape"),
         (DRAW_NAMESPACE, "style-name"),
-        RefClass::KnownUnread
-    ),
-    ref_source!(
-        CONTENT,
-        (DRAW_NAMESPACE, "custom-shape"),
-        (DRAW_NAMESPACE, "text-style-name"),
         RefClass::KnownUnread
     ),
     ref_source!(
@@ -912,13 +974,7 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (TEXT_NAMESPACE, "style-name"),
         RefClass::KnownUnread
     ),
-    // --- known-unread: a node's second reference (this version's refs are always length 1) ---
-    ref_source!(
-        CONTENT,
-        (DRAW_NAMESPACE, "frame"),
-        (DRAW_NAMESPACE, "text-style-name"),
-        RefClass::KnownUnread
-    ),
+    // --- known-unread: a node's second reference (none remain in this version) ---
     // --- known-unread: index/table-of-contents templates (no kind) ---
     ref_source!(
         CONTENT,
@@ -1203,13 +1259,13 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         STYLES,
         (DRAW_NAMESPACE, "custom-shape"),
         (DRAW_NAMESPACE, "text-style-name"),
-        RefClass::KnownUnread
+        RefClass::Chain
     ),
     ref_source!(
         STYLES,
         (DRAW_NAMESPACE, "frame"),
         (DRAW_NAMESPACE, "text-style-name"),
-        RefClass::KnownUnread
+        RefClass::Chain
     ),
     ref_source!(
         STYLES,
@@ -1321,13 +1377,13 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         CONTENT,
         (DRAW_NAMESPACE, "connector"),
         (DRAW_NAMESPACE, "text-style-name"),
-        RefClass::KnownUnread
+        RefClass::Chain
     ),
     ref_source!(
         STYLES,
         (DRAW_NAMESPACE, "connector"),
         (DRAW_NAMESPACE, "text-style-name"),
-        RefClass::KnownUnread
+        RefClass::Chain
     ),
     ref_source!(
         CONTENT,
@@ -1369,13 +1425,13 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         CONTENT,
         (DRAW_NAMESPACE, "line"),
         (DRAW_NAMESPACE, "text-style-name"),
-        RefClass::KnownUnread
+        RefClass::Chain
     ),
     ref_source!(
         STYLES,
         (DRAW_NAMESPACE, "line"),
         (DRAW_NAMESPACE, "text-style-name"),
-        RefClass::KnownUnread
+        RefClass::Chain
     ),
     ref_source!(
         CONTENT,
@@ -1489,13 +1545,13 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         CONTENT,
         (DRAW_NAMESPACE, "polyline"),
         (DRAW_NAMESPACE, "text-style-name"),
-        RefClass::KnownUnread
+        RefClass::Chain
     ),
     ref_source!(
         STYLES,
         (DRAW_NAMESPACE, "polyline"),
         (DRAW_NAMESPACE, "text-style-name"),
-        RefClass::KnownUnread
+        RefClass::Chain
     ),
     ref_source!(
         CONTENT,
@@ -1513,13 +1569,13 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         CONTENT,
         (DRAW_NAMESPACE, "rect"),
         (DRAW_NAMESPACE, "text-style-name"),
-        RefClass::KnownUnread
+        RefClass::Chain
     ),
     ref_source!(
         STYLES,
         (DRAW_NAMESPACE, "rect"),
         (DRAW_NAMESPACE, "text-style-name"),
-        RefClass::KnownUnread
+        RefClass::Chain
     ),
     ref_source!(
         CONTENT,
@@ -1760,6 +1816,118 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (STYLE_NAMESPACE, "text-properties"),
         (STYLE_NAMESPACE, "font-weight-asian"),
         RefClass::NotAReference
+    ),
+    // --- drawing-shape paragraph-style inheritance carriers ---
+    // These are the remaining schema-defined carriers of
+    // `draw:text-style-name`. Classifying every carrier prevents equivalent
+    // shapes from receiving different acceptance and inheritance behavior.
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "caption"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "caption"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "circle"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "circle"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "control"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "control"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "ellipse"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "ellipse"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "measure"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "measure"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "path"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "path"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "polygon"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "polygon"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        CONTENT,
+        (DRAW_NAMESPACE, "regular-polygon"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        STYLES,
+        (DRAW_NAMESPACE, "regular-polygon"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        CONTENT,
+        (OFFICE_NAMESPACE, "annotation"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
+    ),
+    ref_source!(
+        STYLES,
+        (OFFICE_NAMESPACE, "annotation"),
+        (DRAW_NAMESPACE, "text-style-name"),
+        RefClass::Chain
     ),
     // --- `loext:*` placement ---
     ref_source!(
@@ -2297,17 +2465,36 @@ struct Walker<'a> {
 }
 
 impl Walker<'_> {
-    fn walk(&mut self, parent: Node, path: &mut Vec<usize>) -> Result<()> {
-        for (index, child) in element_children(self.xot, parent).into_iter().enumerate() {
+    /// `shape_style` is the `draw:text-style-name` of the nearest strict
+    /// drawing-shape ancestor. A carrier replaces the context only while its
+    /// descendants are walked, so a shape never inherits its own text style.
+    fn walk(
+        &mut self,
+        parent: Node,
+        path: &mut Vec<usize>,
+        shape_style: Option<&str>,
+    ) -> Result<()> {
+        let xot = self.xot;
+        for (index, child) in element_children(xot, parent).into_iter().enumerate() {
             self.control.check()?;
             path.push(index);
-            if let Some((namespace, local)) = element_name(self.xot, child)
-                && let Some(spec) = node_spec(&namespace, &local)
+            let name = element_name(xot, child);
+            if let Some((namespace, local)) = name.as_ref()
+                && let Some(spec) = node_spec(namespace, local)
             {
-                let node = self.project_node(child, path, spec)?;
+                let node = self.project_node(child, path, spec, shape_style)?;
                 self.nodes.push(node);
             }
-            self.walk(child, path)?;
+            let inner = name.as_ref().and_then(|(namespace, local)| {
+                is_shape_text_style_carrier((namespace, local))
+                    .then(|| attribute(xot, child, DRAW_NAMESPACE, "text-style-name"))
+                    .flatten()
+                    .map(str::to_owned)
+            });
+            match inner.as_deref() {
+                Some(inner) => self.walk(child, path, Some(inner))?,
+                None => self.walk(child, path, shape_style)?,
+            }
             path.pop();
         }
         Ok(())
@@ -2318,6 +2505,7 @@ impl Walker<'_> {
         node: Node,
         path: &[usize],
         spec: &'static NodeSpec,
+        shape_style: Option<&str>,
     ) -> Result<ProjectionNode> {
         let address = format_address(path)?;
         let mut text = String::new();
@@ -2336,10 +2524,15 @@ impl Walker<'_> {
         // The family comes from the spec table, so there's no `if let Some(family)`
         // branch here — "a node with no computed set" isn't representable in the type.
         let mut computed: BTreeMap<String, ComputedStyleProperty> = BTreeMap::new();
+        let shape_layer = match shape_style {
+            Some(name) if spec.primary.family == PARAGRAPH_FAMILY => Some(name),
+            _ => None,
+        };
         let chain = resolve_chain(
             self.db,
             spec.primary.family,
             style_name.as_deref(),
+            shape_layer,
             &mut self.chain_stats,
         )?;
         for (level, chain_level) in chain.iter().enumerate() {
@@ -2359,7 +2552,7 @@ impl Walker<'_> {
             }
         }
 
-        let effective_indents = (spec.primary.family == "paragraph").then(|| {
+        let effective_indents = (spec.primary.family == PARAGRAPH_FAMILY).then(|| {
             let numbering = numbering_may_apply(self.xot, node, &chain);
             effective_indents(&chain, &computed, numbering)
         });
@@ -2487,7 +2680,7 @@ pub fn project_text_document(
         nodes: Vec::new(),
     };
     let mut path = Vec::new();
-    walker.walk(text_root, &mut path)?;
+    walker.walk(text_root, &mut path, None)?;
 
     let stats = ProjectionStats {
         node_count: walker.nodes.len(),
@@ -3433,11 +3626,11 @@ mod tests {
         declared
     }
 
-    /// The family-referenceability lookup **covers** all 63 rows of the
-    /// content-side gate domain, and the 8 determinate rows match
+    /// The family-referenceability lookup covers all 72 rows of the
+    /// content-side gate domain, and the 9 determinate rows match
     /// `NODE_SPECS` exactly.
     ///
-    /// This also pins the gate domain's distribution — **8 determinate / 55
+    /// This also pins the gate domain's distribution — **9 determinate / 63
     /// unannotated** — as a regression fact: if the classification table
     /// grows or `NODE_SPECS` changes a family, these numbers stop matching
     /// and this fails.
@@ -3466,7 +3659,7 @@ mod tests {
                     )
             })
             .collect();
-        assert_eq!(gate_domain.len(), 63, "the gate domain should have 63 rows");
+        assert_eq!(gate_domain.len(), 72, "the gate domain should have 72 rows");
 
         let mut determinate = 0usize;
         let mut fail_closed = 0usize;
@@ -3499,10 +3692,10 @@ mod tests {
                 }
             }
         }
-        assert_eq!(determinate, 8, "8 rows should have a determinate family");
-        assert_eq!(fail_closed, 55, "55 rows should have no family annotation");
+        assert_eq!(determinate, 9, "9 rows should have a determinate family");
+        assert_eq!(fail_closed, 63, "63 rows should have no family annotation");
 
-        // The eight determinate positions, one by one.
+        // The nine determinate positions, one by one.
         for (element, attribute, family) in [
             (
                 (TEXT_NAMESPACE, "p"),
@@ -3526,6 +3719,11 @@ mod tests {
             ),
             (
                 (TABLE_NAMESPACE, "table-cell"),
+                (TABLE_NAMESPACE, "style-name"),
+                "table-cell",
+            ),
+            (
+                (TABLE_NAMESPACE, "covered-table-cell"),
                 (TABLE_NAMESPACE, "style-name"),
                 "table-cell",
             ),
@@ -3580,14 +3778,14 @@ mod tests {
                 (DRAW_NAMESPACE, "text-style-name")
             ),
             None,
-            "draw:frame@draw:text-style-name is KnownUnread with no family annotation"
+            "draw:frame@draw:text-style-name is an inheritance chain with no node-family annotation"
         );
     }
 
     /// How well `gate_positions()` filters node-ref positions for two fenced families.
     ///
-    /// `paragraph` excludes six node-ref positions: `text:span`,
-    /// `table:table`, `table:table-cell`, `table:table-row`,
+    /// `paragraph` excludes seven node-ref positions: `text:span`,
+    /// `table:table`, `table:table-cell`, `table:covered-table-cell`, `table:table-row`,
     /// `table:table-column`, and `draw:frame`; `text` excludes `text:p`,
     /// `text:h`, and those same five others.
     ///
@@ -3600,18 +3798,18 @@ mod tests {
     /// count itself, from 4/5 to 6/7.
     #[test]
     fn gate_positions_filters_node_ref_positions_by_family() {
-        let all = 63usize;
+        let all = 72usize;
         let paragraph = gate_positions("paragraph");
         let text = gate_positions("text");
         assert_eq!(
             paragraph.len(),
-            all - 6,
-            "paragraph should exclude 6 node-ref positions"
+            all - 7,
+            "paragraph should exclude 7 node-ref positions"
         );
         assert_eq!(
             text.len(),
-            all - 7,
-            "text should exclude 7 node-ref positions"
+            all - 8,
+            "text should exclude 8 node-ref positions"
         );
 
         let span = (
@@ -3635,6 +3833,15 @@ mod tests {
             "table-cell cannot reference paragraph"
         );
         assert!(!text.contains(&cell));
+
+        let covered = (
+            (TABLE_NAMESPACE, "covered-table-cell"),
+            (TABLE_NAMESPACE, "style-name"),
+            false,
+        );
+        assert!(!paragraph.contains(&covered));
+        assert!(!text.contains(&covered));
+        assert!(gate_positions("table-cell").contains(&covered));
 
         // List-valued arm: `text:class-names` stays in both families
         // (KnownUnread, fail-closed), and its value shape is a list.
@@ -3685,7 +3892,7 @@ mod tests {
             count,
             "STYLE_REFERENCE_SOURCES has duplicate triples"
         );
-        assert_eq!(count, 172, "the table should have 172 triples");
+        assert_eq!(count, 190, "the table should have 190 triples");
     }
 
     /// The classification table is **closed** under swapping `part`.
@@ -3794,9 +4001,9 @@ mod tests {
     ///
     /// **This checks three things of different strength, kept separate**:
     ///
-    /// 1. **An arithmetic identity**, `172 == 2 × 86` — derived from the
+    /// 1. **An arithmetic identity**, `190 == 2 × 95` — derived from the
     ///    table itself, so an edit to only one side fails immediately.
-    /// 2. **A frozen expectation of carrier identity** — the 86-row list
+    /// 2. **A frozen expectation of carrier identity** — the 95-row list
     ///    below is the exact carrier set as of the current table.
     /// 3. **A frozen expectation of the class column** — the same list also
     ///    carries the content-side and styles-side class for each carrier;
@@ -3821,7 +4028,31 @@ mod tests {
     /// what's listed here, now.
     #[test]
     fn carrier_set_matches_frozen_expectations_with_exactly_two_parts_each() {
-        let expected_carriers: [(&str, &str, &str, &str, &str, &str); 86] = [
+        let expected_carriers: [(&str, &str, &str, &str, &str, &str); 95] = [
+            (
+                OFFICE_NAMESPACE,
+                "annotation",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "Chain",
+                "Chain",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "caption",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "Chain",
+                "Chain",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "circle",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "Chain",
+                "Chain",
+            ),
             (
                 TEXT_NAMESPACE,
                 "a",
@@ -3859,8 +4090,16 @@ mod tests {
                 "connector",
                 DRAW_NAMESPACE,
                 "text-style-name",
-                "KnownUnread",
-                "KnownUnread",
+                "Chain",
+                "Chain",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "control",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "Chain",
+                "Chain",
             ),
             (
                 LOEXT_NAMESPACE,
@@ -3875,7 +4114,7 @@ mod tests {
                 "covered-table-cell",
                 TABLE_NAMESPACE,
                 "style-name",
-                "KnownUnread",
+                "NodeRef",
                 "KnownUnread",
             ),
             (
@@ -3891,8 +4130,8 @@ mod tests {
                 "custom-shape",
                 DRAW_NAMESPACE,
                 "text-style-name",
-                "KnownUnread",
-                "KnownUnread",
+                "Chain",
+                "Chain",
             ),
             (
                 TEXT_NAMESPACE,
@@ -3939,8 +4178,8 @@ mod tests {
                 "frame",
                 DRAW_NAMESPACE,
                 "text-style-name",
-                "KnownUnread",
-                "KnownUnread",
+                "Chain",
+                "Chain",
             ),
             (
                 DRAW_NAMESPACE,
@@ -4059,8 +4298,8 @@ mod tests {
                 "line",
                 DRAW_NAMESPACE,
                 "text-style-name",
-                "KnownUnread",
-                "KnownUnread",
+                "Chain",
+                "Chain",
             ),
             (
                 TEXT_NAMESPACE,
@@ -4251,8 +4490,8 @@ mod tests {
                 "polyline",
                 DRAW_NAMESPACE,
                 "text-style-name",
-                "KnownUnread",
-                "KnownUnread",
+                "Chain",
+                "Chain",
             ),
             (
                 DRAW_NAMESPACE,
@@ -4267,8 +4506,8 @@ mod tests {
                 "rect",
                 DRAW_NAMESPACE,
                 "text-style-name",
-                "KnownUnread",
-                "KnownUnread",
+                "Chain",
+                "Chain",
             ),
             (
                 TEXT_NAMESPACE,
@@ -4510,6 +4749,46 @@ mod tests {
                 "NotAReference",
                 "NotAReference",
             ),
+            (
+                DRAW_NAMESPACE,
+                "ellipse",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "Chain",
+                "Chain",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "measure",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "Chain",
+                "Chain",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "path",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "Chain",
+                "Chain",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "polygon",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "Chain",
+                "Chain",
+            ),
+            (
+                DRAW_NAMESPACE,
+                "regular-polygon",
+                DRAW_NAMESPACE,
+                "text-style-name",
+                "Chain",
+                "Chain",
+            ),
         ];
         // (element, attribute) carrier identity.
         type Carrier = ((&'static str, &'static str), (&'static str, &'static str));
@@ -4644,12 +4923,12 @@ mod tests {
             assert_eq!(found.primary.attr, spec.primary.attr);
             assert_eq!(found.primary.family, spec.primary.family);
         }
-        assert!(node_spec(TABLE_NAMESPACE, "covered-table-cell").is_none());
-        // `table:table-row` and `table:table-column` produce nodes;
-        // `covered-table-cell` and `custom-shape` still do not.
+        // Table rows, columns, and covered cells all produce independently
+        // typed nodes. Custom shapes remain structural carriers only.
         for (local, kind, family) in [
             ("table-row", "table-row", "table-row"),
             ("table-column", "table-column", "table-column"),
+            ("covered-table-cell", "covered-table-cell", "table-cell"),
         ] {
             let spec =
                 node_spec(TABLE_NAMESPACE, local).expect("table-row/table-column must be found");
@@ -4722,29 +5001,108 @@ mod tests {
         );
     }
 
-    /// `table:covered-table-cell` **does not** produce a node, even if it carries `table:style-name`.
+    /// Paragraph text inside a drawing shape inherits the nearest strict
+    /// ancestor's `draw:text-style-name`. The node's own style wins on key
+    /// collisions, nested shapes replace the outer shape layer, and the
+    /// paragraph default is appended once at the end.
     #[test]
-    fn covered_table_cell_does_not_produce_a_node() {
-        let plain = project("PROJECTION-STYLED-TABLE.odt");
-        let covered = project("PROJECTION-COVERED-CELL.odt");
-        let count = |projection: &DocumentProjection| {
+    fn drawing_shape_text_style_is_a_paragraph_inheritance_layer() {
+        let ns = K2_NS;
+        let content = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content{ns} xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
+ <office:automatic-styles>
+  <style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="start"/></style:style>
+  <style:style style:name="P2" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-left="1cm"/><style:text-properties fo:font-size="20pt"/></style:style>
+  <style:style style:name="P3" style:family="paragraph"><style:paragraph-properties fo:margin-right="2cm"/></style:style>
+ </office:automatic-styles>
+ <office:body><office:text>
+  <draw:custom-shape draw:text-style-name="P2">
+   <text:p text:style-name="P1">outer<draw:frame draw:text-style-name="P3"><draw:text-box><text:p text:style-name="P1">inner</text:p></draw:text-box></draw:frame></text:p>
+  </draw:custom-shape>
+ </office:text></office:body>
+</office:document-content>"#
+        );
+        let styles = k2_styles(
+            r#"<office:styles><style:default-style style:family="paragraph"><style:paragraph-properties fo:margin-bottom="3cm"/></style:default-style></office:styles>"#,
+        );
+        let projection =
+            project_text_document(content.as_bytes(), styles.as_bytes(), &control()).unwrap();
+        let properties = |excerpt: &str| -> BTreeMap<&str, &ComputedStyleProperty> {
             projection
                 .nodes
                 .iter()
-                .filter(|node| node.kind == "table-cell")
+                .find(|node| node.kind == "paragraph" && node.excerpt == excerpt)
+                .unwrap_or_else(|| panic!("missing paragraph `{excerpt}`"))
+                .computed_properties
+                .iter()
+                .map(|property| (property.property_key.as_str(), property))
+                .collect()
+        };
+
+        let outer = properties("outerinner");
+        assert_eq!(
+            (
+                outer["style:paragraph-properties/fo:text-align"]
+                    .value
+                    .as_str(),
+                outer["style:paragraph-properties/fo:text-align"]
+                    .style
+                    .as_str()
+            ),
+            ("start", "P1")
+        );
+        assert_eq!(outer["style:text-properties/fo:font-size"].style, "P2");
+        assert_eq!(
+            (
+                outer["style:paragraph-properties/fo:margin-bottom"]
+                    .style
+                    .as_str(),
+                outer["style:paragraph-properties/fo:margin-bottom"].level
+            ),
+            ("default-style:paragraph", 2)
+        );
+
+        let inner = properties("inner");
+        assert_eq!(
+            inner["style:paragraph-properties/fo:margin-right"].style,
+            "P3"
+        );
+        assert!(
+            !inner.contains_key("style:paragraph-properties/fo:margin-left"),
+            "the outer shape layer must not leak through a nested shape"
+        );
+    }
+
+    /// A covered cell produces its own node and resolves the same table-cell
+    /// family as an ordinary cell without changing the ordinary-cell count.
+    #[test]
+    fn covered_table_cell_produces_a_styled_node() {
+        let plain = project("PROJECTION-STYLED-TABLE.odt");
+        let covered = project("PROJECTION-COVERED-CELL.odt");
+        let count = |projection: &DocumentProjection, kind: &str| {
+            projection
+                .nodes
+                .iter()
+                .filter(|node| node.kind == kind)
                 .count()
         };
         assert_eq!(
-            count(&covered),
-            count(&plain),
-            "covered-table-cell must not increase the node count"
+            count(&covered, "table-cell"),
+            count(&plain, "table-cell"),
+            "covered cells must not be counted as ordinary table cells"
         );
+        assert_eq!(count(&plain, "covered-table-cell"), 0);
+        assert_eq!(count(&covered, "covered-table-cell"), 1);
+        let node = covered
+            .nodes
+            .iter()
+            .find(|node| node.kind == "covered-table-cell")
+            .expect("the covered-cell node must exist");
+        assert_eq!(node.style_name.as_deref(), Some("CELLA"));
         assert!(
-            !covered
-                .nodes
-                .iter()
-                .any(|node| node.kind == "covered-table-cell"),
-            "no node should ever have kind covered-table-cell"
+            !node.computed_properties.is_empty(),
+            "the covered cell must resolve its table-cell style"
         );
     }
 

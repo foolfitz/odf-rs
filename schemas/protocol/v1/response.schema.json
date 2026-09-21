@@ -338,7 +338,7 @@
        "const": 2
       },
       "project": {
-       "const": 4
+       "const": 5
       },
       "validate": {
        "const": 3
@@ -462,6 +462,7 @@
       "frame",
       "table",
       "table-cell",
+      "covered-table-cell",
       "table-row",
       "table-column"
      ]
@@ -709,7 +710,7 @@
      "$ref": "#/$defs/projectionStats"
     },
     "readContractVersion": {
-     "const": 4
+     "const": 5
     }
    }
   },
