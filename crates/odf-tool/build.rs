@@ -50,6 +50,10 @@ fn main() {
         &root,
         "schemas/operations/converge_duplicate_automatic_styles-v16.schema.json",
     );
+    let delete_duplicate_automatic_style_definitions = asset(
+        &root,
+        "schemas/operations/delete_duplicate_automatic_style_definitions-v1.schema.json",
+    );
     let reanchor_paragraph_style = asset(
         &root,
         "schemas/operations/reanchor_paragraph_style-v3.schema.json",
@@ -116,6 +120,10 @@ fn main() {
     println!(
         "cargo:rustc-env=ODF_RS_CONVERGE_DUPLICATE_AUTOMATIC_STYLES_SCHEMA_SHA256={}",
         sha256(&converge_duplicate_automatic_styles)
+    );
+    println!(
+        "cargo:rustc-env=ODF_RS_DELETE_DUPLICATE_AUTOMATIC_STYLE_DEFINITIONS_SCHEMA_SHA256={}",
+        sha256(&delete_duplicate_automatic_style_definitions)
     );
     println!(
         "cargo:rustc-env=ODF_RS_SCHEMA_LOCK_SHA256={}",

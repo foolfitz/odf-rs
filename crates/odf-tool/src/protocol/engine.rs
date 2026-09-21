@@ -1249,6 +1249,7 @@ fn active_repair_capabilities() -> Vec<Value> {
     vec![
         json!({ "name": "delete_unused_automatic_styles", "operationVersion": 11 }),
         json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 16 }),
+        json!({ "name": "delete_duplicate_automatic_style_definitions", "operationVersion": 1 }),
         json!({ "name": "rename_converted_named_styles", "operationVersion": 4 }),
         // This operation was pulled from production after a defect was found in an
         // earlier version and later restored under a fixed version (see the version
@@ -1488,11 +1489,10 @@ fn verified_renamed_projection(
 /// fence** — a family being in that table does not mean it is repairable; widening the
 /// fence still requires its own operation-specific decision.
 ///
-/// `target.styleFamily` is resolved **per operation**. `converge` and `delete` share the
-/// `StyleFamily` type but accept different sets — `delete` only ever recognizes
-/// `paragraph`/`text`; `converge`'s accepted set was later widened to include
-/// `table-cell` (with matching updates to the schema enum, registry, and README). The two
-/// tables are written and tested separately, and changing one does not move the other.
+/// `target.styleFamily` is resolved **per operation**. The three automatic-style
+/// operations share the `StyleFamily` type but keep separate fences: convergence and
+/// unused-style deletion accept four families, while duplicate-definition deletion is
+/// limited to table cells and rows. Changing one table does not move the others.
 fn repair_style_family(
     value: &Value,
     accepted: &[(&str, StyleFamily)],
@@ -1520,6 +1520,14 @@ const DELETE_STYLE_FAMILIES: &[(&str, StyleFamily)] = &[
 const CONVERGE_STYLE_FAMILIES: &[(&str, StyleFamily)] = &[
     ("paragraph", StyleFamily::Paragraph),
     ("text", StyleFamily::Text),
+    ("table-cell", StyleFamily::TableCell),
+    ("table-row", StyleFamily::TableRow),
+];
+
+/// The measured fence for duplicate-definition deletion. Supporting a
+/// family requires evidence that its duplicate-name refusal occurs there;
+/// projection coverage alone is not enough to widen this list.
+const DEDUP_STYLE_FAMILIES: &[(&str, StyleFamily)] = &[
     ("table-cell", StyleFamily::TableCell),
     ("table-row", StyleFamily::TableRow),
 ];
@@ -1555,6 +1563,11 @@ fn parse_repair_operation(value: &Value) -> Result<RepairOperation, ProtocolFail
             })
         }
         Some("rename_converted_named_styles") => Ok(RepairOperation::RenameConvertedNamedStyles),
+        Some("delete_duplicate_automatic_style_definitions") => {
+            Ok(RepairOperation::DeleteDuplicateAutomaticStyleDefinitions {
+                style_family: repair_style_family(value, DEDUP_STYLE_FAMILIES)?,
+            })
+        }
         _ => Err(ProtocolFailure::invalid_request()),
     }
 }
@@ -1944,6 +1957,12 @@ fn repair_precondition_message(code: &str, detail: Option<&str>) -> &'static str
         "REPAIR_DUPLICATE_STYLE_DEFINITION" => {
             "The source declares the same automatic style name more than once in the target style family"
         }
+        "REPAIR_DIVERGENT_DUPLICATE_STYLE_DEFINITION" => {
+            "The source declares the same automatic style name more than once in the target style family with definitions that differ"
+        }
+        "REPAIR_DUPLICATE_DEFINITION_OUTSIDE_VIEW" => {
+            "The source defines a duplicated automatic style name outside the container the repair inspects"
+        }
         // Group two: the **source-side** projection cannot establish a verification
         // basis. A nested projection code picks the message. The output-side counterpart
         // does not appear in this table and falls through to the fallback along with
@@ -2102,12 +2121,15 @@ fn active_capabilities() -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
-    /// `repair_style_family` resolves per operation: both tables have exactly
-    /// `paragraph`/`text`/`table-cell`/`table-row`. The two tables are written and
-    /// tested separately.
+    /// `repair_style_family` resolves per operation. Convergence and unused-style
+    /// deletion have the four-family fence; definition deduplication has its measured
+    /// two-family fence. The tables are written and tested separately.
     #[test]
-    fn automatic_style_repairs_accept_exactly_four_families() {
-        use super::{CONVERGE_STYLE_FAMILIES, DELETE_STYLE_FAMILIES, parse_repair_operation};
+    fn automatic_style_repairs_keep_their_operation_specific_family_fences() {
+        use super::{
+            CONVERGE_STYLE_FAMILIES, DEDUP_STYLE_FAMILIES, DELETE_STYLE_FAMILIES,
+            parse_repair_operation,
+        };
         use serde_json::json;
         let names: Vec<&str> = DELETE_STYLE_FAMILIES
             .iter()
@@ -2141,6 +2163,17 @@ mod tests {
         );
         let converge_row = json!({"name": "converge_duplicate_automatic_styles", "target": {"styleFamily": "table-row"}});
         assert!(parse_repair_operation(&converge_row).is_ok());
+
+        let dedup_names: Vec<&str> = DEDUP_STYLE_FAMILIES.iter().map(|(name, _)| *name).collect();
+        assert_eq!(dedup_names, ["table-cell", "table-row"]);
+        for family in ["table-cell", "table-row"] {
+            let request = json!({"name": "delete_duplicate_automatic_style_definitions", "target": {"styleFamily": family}});
+            assert!(parse_repair_operation(&request).is_ok());
+        }
+        for family in ["paragraph", "text", "table", "graphic"] {
+            let request = json!({"name": "delete_duplicate_automatic_style_definitions", "target": {"styleFamily": family}});
+            assert!(parse_repair_operation(&request).is_err());
+        }
     }
 
     use super::*;
@@ -3016,7 +3049,7 @@ mod tests {
     }
 
     /// A fixture shared by several capability-binding tests below: a compliant text
-    /// document with both parts present, past the projection gate, where all four
+    /// document with both parts present, past the projection gate, where all five
     /// production repair operations' `plan` reaches past the parser (either succeeding
     /// or returning `REPAIR_METRIC_NOT_IMPROVED`).
     const CAPABILITY_BINDING_FIXTURE: &str = "fixtures/repair/REPAIR-ORPHANS.odt";
@@ -3139,6 +3172,18 @@ mod tests {
     }
 
     /// Whether a single schema property allows a given string value (`const` or `enum`).
+    fn schema_property_value(property: &Value) -> Option<String> {
+        if let Some(constant) = property.get("const").and_then(Value::as_str) {
+            return Some(constant.to_owned());
+        }
+        property
+            .get("enum")
+            .and_then(Value::as_array)
+            .and_then(|choices| choices.first())
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    }
+
     fn schema_property_allows(property: &Value, value: &str) -> bool {
         if let Some(constant) = property.get("const") {
             return constant == value;
@@ -3149,7 +3194,7 @@ mod tests {
         false
     }
 
-    /// If a fifth production repair operation had a registry row, a
+    /// If a sixth production repair operation had a registry row, a
     /// `valid_repair_operation_request` arm, and an advertisement, but no
     /// `parse_repair_operation()` arm, it would be advertised and then every request for
     /// it would be rejected. This test sends a minimal `plan` request for **every** repair
@@ -3186,25 +3231,32 @@ mod tests {
                 .unwrap_or_else(|| panic!("{label}: schema's `target` is missing `required`"))
             {
                 let key = key.as_str().unwrap();
-                let value = match key {
-                    "documentFamily" => "text",
-                    "scope" => "document",
-                    "styleFamily" => "paragraph",
-                    other => panic!(
+                if !matches!(key, "documentFamily" | "scope" | "styleFamily") {
+                    panic!(
                         "{label}: schema's `target` requires a field this test does not \
-                         recognize (`{other}`); extend this test"
-                    ),
-                };
+                         recognize (`{key}`); extend this test"
+                    );
+                }
+                let value = schema_property_value(&target_schema["properties"][key])
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "{label}: schema's `target.{key}` has neither a string const \
+                             nor a non-empty enum"
+                        )
+                    });
                 assert!(
-                    schema_property_allows(&target_schema["properties"][key], value),
+                    schema_property_allows(&target_schema["properties"][key], &value),
                     "{label}: schema does not allow `target.{key}` to be {value:?}; this \
                      test's minimal request needs updating"
                 );
                 target.insert(key.to_string(), json!(value));
             }
+            let short_name: String = name.chars().take(20).collect();
             let request = json!({
                 "protocolVersion": 1,
-                "requestId": format!("capability-binding-plan-{name}"),
+                // Keep the request id within the protocol's 64-byte bound even
+                // when an operation name itself is long.
+                "requestId": format!("repair-pair-{version}-{short_name}"),
                 "action": "repair",
                 "source": "source.odt",
                 "expectedSourceSha256": source_sha256,

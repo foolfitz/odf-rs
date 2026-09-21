@@ -440,6 +440,56 @@ def build_table_row_fixture(dest: pathlib.Path) -> None:
         _repack(source, dest, {"content.xml": content})
 
 
+def build_dedup_cell_fixture(dest: pathlib.Path) -> None:
+    """Two identical table-cell definitions with another style between them."""
+    styles = (
+        '<style:style style:name="DEDUPC-A" style:family="table-cell">'
+        '<style:table-cell-properties fo:padding="0.1cm"/></style:style>'
+        '<style:style style:name="DEDUPC-B" style:family="table-cell">'
+        '<style:table-cell-properties fo:padding="0.2cm"/></style:style>'
+        '<style:style style:name="DEDUPC-A" style:family="table-cell">'
+        '<style:table-cell-properties fo:padding="0.1cm"/></style:style>'
+    )
+    body = (
+        '<table:table table:name="DedupCell"><table:table-row>'
+        '<table:table-cell table:style-name="DEDUPC-A"><text:p>a</text:p></table:table-cell>'
+        '<table:table-cell table:style-name="DEDUPC-B"><text:p>b</text:p></table:table-cell>'
+        "</table:table-row></table:table>"
+    )
+    with zipfile.ZipFile(BASE) as source:
+        content = source.read("content.xml").decode()
+        assert content.count(AUTO_CLOSE) == 1
+        assert content.count(TEXT_CLOSE) == 1
+        content = content.replace(AUTO_CLOSE, styles + AUTO_CLOSE, 1)
+        content = content.replace(TEXT_CLOSE, body + TEXT_CLOSE, 1)
+        _repack(source, dest, {"content.xml": content})
+
+
+def build_dedup_row_fixture(dest: pathlib.Path) -> None:
+    """The same duplicate-definition witness for the table-row fence."""
+    styles = (
+        '<style:style style:name="DEDUPR-A" style:family="table-row">'
+        '<style:table-row-properties style:row-height="0.4cm"/></style:style>'
+        '<style:style style:name="DEDUPR-B" style:family="table-row">'
+        '<style:table-row-properties style:row-height="0.6cm"/></style:style>'
+        '<style:style style:name="DEDUPR-A" style:family="table-row">'
+        '<style:table-row-properties style:row-height="0.4cm"/></style:style>'
+    )
+    body = (
+        '<table:table table:name="DedupRow">'
+        '<table:table-row table:style-name="DEDUPR-A">'
+        "<table:table-cell><text:p>x</text:p></table:table-cell>"
+        "</table:table-row></table:table>"
+    )
+    with zipfile.ZipFile(BASE) as source:
+        content = source.read("content.xml").decode()
+        assert content.count(AUTO_CLOSE) == 1
+        assert content.count(TEXT_CLOSE) == 1
+        content = content.replace(AUTO_CLOSE, styles + AUTO_CLOSE, 1)
+        content = content.replace(TEXT_CLOSE, body + TEXT_CLOSE, 1)
+        _repack(source, dest, {"content.xml": content})
+
+
 def copy_fixture(name: str):
     def build(dest: pathlib.Path) -> None:
         shutil.copyfile(FIXTURES / name, dest)
@@ -461,6 +511,8 @@ WITNESSES: dict[tuple[str, str | None], object] = {
     # The registry declares (converge, table-cell); this witness reuses that operation's own fixture.
     ("converge_duplicate_automatic_styles", "table-cell"): copy_fixture("REPAIR-CELL-CONVERGE-CONVERGE.odt"),
     ("converge_duplicate_automatic_styles", "table-row"): build_table_row_fixture,
+    ("delete_duplicate_automatic_style_definitions", "table-cell"): build_dedup_cell_fixture,
+    ("delete_duplicate_automatic_style_definitions", "table-row"): build_dedup_row_fixture,
     ("delete_unused_converted_named_styles", None): build_converted_fixture,
     ("rename_converted_named_styles", None): build_converted_fixture,
 }

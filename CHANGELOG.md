@@ -41,6 +41,13 @@ assets are recorded here.
 
 ### Additions
 
+- **New repair operation: `delete_duplicate_automatic_style_definitions`
+  v1.** For `table-cell` and `table-row`, it removes surplus identical
+  same-name definitions directly under the first automatic-style container,
+  keeps the first copy in document order, and leaves every reference
+  unchanged. It refuses the whole document if copies differ or if a name
+  being deduplicated is also defined outside that view, including under a
+  different style family or in `styles.xml`.
 - **Automatic-style repair covers table rows and covered cells.**
   `converge_duplicate_automatic_styles` v16 counts and rewrites
   `table:covered-table-cell/@table:style-name`; both it and
@@ -305,3 +312,8 @@ Two changes bumped many operations at once:
   but the published output bytes differ.
 - v2 → v3: [header classification](#deflate-header).
 - v3 → v4: [version routing](#version-routing).
+
+#### `delete_duplicate_automatic_style_definitions` (current: v1)
+
+- v1 is the first version. Its measured style-family fence is `table-cell |
+  table-row`.

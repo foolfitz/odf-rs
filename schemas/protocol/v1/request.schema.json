@@ -1256,6 +1256,52 @@
     }
    }
   },
+  "deleteDuplicateAutomaticStyleDefinitionsOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments"
+   ],
+   "properties": {
+    "name": {
+     "const": "delete_duplicate_automatic_style_definitions"
+    },
+    "operationVersion": {
+     "const": 1
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "scope",
+      "styleFamily"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "text"
+      },
+      "scope": {
+       "const": "document"
+      },
+      "styleFamily": {
+       "enum": [
+        "table-cell",
+        "table-row"
+       ]
+      }
+     }
+    },
+    "arguments": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {}
+    }
+   }
+  },
   "repairOperation": {
    "oneOf": [
     {
@@ -1269,6 +1315,9 @@
     },
     {
      "$ref": "#/$defs/renameConvertedNamedStylesOperation"
+    },
+    {
+     "$ref": "#/$defs/deleteDuplicateAutomaticStyleDefinitionsOperation"
     },
     {
      "$ref": "#/$defs/experimentalRepairOperation"

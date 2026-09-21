@@ -1,0 +1,50 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:odf-rs:repair-operation:delete_duplicate_automatic_style_definitions:v1",
+ "title": "delete_duplicate_automatic_style_definitions v1",
+ "description": "Remove surplus identical definitions with the same style family and name from the direct children of the first office:automatic-styles container, keeping the first copy in document order. References and retained definitions are unchanged. The operation refuses a document when same-name copies differ, when a deduplicated name is defined outside that view, when an automatic style name is reused across families in the view, or when a style definition in the view has no name. The measured style-family fence is table-cell and table-row.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "name",
+  "operationVersion",
+  "target",
+  "arguments"
+ ],
+ "properties": {
+  "name": {
+   "const": "delete_duplicate_automatic_style_definitions"
+  },
+  "operationVersion": {
+   "const": 1
+  },
+  "target": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "scope",
+    "styleFamily"
+   ],
+   "properties": {
+    "documentFamily": {
+     "const": "text"
+    },
+    "scope": {
+     "const": "document"
+    },
+    "styleFamily": {
+     "enum": [
+      "table-cell",
+      "table-row"
+     ]
+    }
+   }
+  },
+  "arguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  }
+ }
+}

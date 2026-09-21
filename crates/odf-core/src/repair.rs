@@ -169,6 +169,15 @@ pub enum RepairOperation {
     /// references without changing the number of definitions** (the
     /// `delete` operations delete definitions; this operation only renames).
     RenameConvertedNamedStyles,
+    /// The fifth production repair operation. Removes surplus identical
+    /// definitions with the same name and family
+    /// from the first `office:automatic-styles` container, keeping the first
+    /// copy in document order. References are left unchanged.
+    ///
+    /// This is separate from convergence, which rewrites users without
+    /// deleting definitions, and unused-style deletion, which removes
+    /// definitions only after they have no users.
+    DeleteDuplicateAutomaticStyleDefinitions { style_family: StyleFamily },
 }
 
 impl RepairOperation {
@@ -182,6 +191,9 @@ impl RepairOperation {
                 "experimental_drop_unused_paragraph_styles"
             }
             Self::RenameConvertedNamedStyles => "rename_converted_named_styles",
+            Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => {
+                "delete_duplicate_automatic_style_definitions"
+            }
         }
     }
 
@@ -307,6 +319,8 @@ impl RepairOperation {
             // v4: same version-routing change as above — expanding the
             // acceptance surface.
             Self::RenameConvertedNamedStyles => 4,
+            // v1 starts with the measured table-cell and table-row fence.
+            Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => 1,
         }
     }
 
@@ -318,6 +332,9 @@ impl RepairOperation {
             Self::DeleteUnusedConvertedNamedStyles => "convertedNamedStyles",
             Self::ExperimentalDropUnusedParagraphStyles { .. } => "unusedParagraphAutomaticStyles",
             Self::RenameConvertedNamedStyles => "convertedNamedStyles",
+            Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => {
+                "redundantIdenticalStyleDefinitions"
+            }
         }
     }
 
@@ -329,6 +346,7 @@ impl RepairOperation {
             Self::DeleteUnusedConvertedNamedStyles => MetricDirection::Decreasing,
             Self::ExperimentalDropUnusedParagraphStyles { .. } => MetricDirection::Decreasing,
             Self::RenameConvertedNamedStyles => MetricDirection::Decreasing,
+            Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => MetricDirection::Decreasing,
         }
     }
 
@@ -352,6 +370,9 @@ impl RepairOperation {
             Self::RenameConvertedNamedStyles => {
                 vec!["styles.xml".to_owned(), "content.xml".to_owned()]
             }
+            Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => {
+                vec!["content.xml".to_owned()]
+            }
         }
     }
 
@@ -359,10 +380,10 @@ impl RepairOperation {
     /// (every well-formed XML entry in the package, not just
     /// `content.xml` / `styles.xml`).
     ///
-    /// The other two operations only ever look at `content.xml`, so this
-    /// flag exists purely so they don't have to pay that cost — collecting
-    /// every entry is not free for a package with 10,000 entries (an O(N²)
-    /// pitfall that has bitten the reference-scan code before).
+    /// Operations that only need the two standard XML parts should not pay
+    /// this cost: collecting every entry is not free for a package with
+    /// 10,000 entries (an O(N²) pitfall that has bitten the reference-scan
+    /// code before).
     #[must_use]
     pub const fn needs_reference_corpus(&self) -> bool {
         matches!(
@@ -1104,6 +1125,15 @@ fn measure_repair_metric_side(
             let _ = extra;
             Ok(converted_named_style_candidates(&xot, document).len() as u64)
         }
+        RepairOperation::DeleteDuplicateAutomaticStyleDefinitions { style_family } => {
+            let _ = (extra, side);
+            let (xot, document) = parse(content_xml, control)?;
+            check_dedup_preconditions(&xot, document)?;
+            Ok(
+                duplicate_definition_surplus(&xot, document, styles_xml, *style_family, control)?
+                    .len() as u64,
+            )
+        }
     }
 }
 
@@ -1346,6 +1376,36 @@ pub fn execute_repair_operation(
                 renamed,
             })
         }
+        RepairOperation::DeleteDuplicateAutomaticStyleDefinitions { style_family } => {
+            let (mut xot, document) = parse(content_xml, control)?;
+            check_dedup_preconditions(&xot, document)?;
+            let doomed =
+                duplicate_definition_surplus(&xot, document, styles_xml, *style_family, control)?;
+            for node in doomed {
+                xot.remove(node)
+                    .map_err(|_| repair_error("XML_MUTATION_FAILED"))?;
+            }
+            let content = serialize(&xot, document, control)?;
+            let after = measure_repair_metric_side(
+                operation,
+                &content,
+                styles_xml,
+                extra,
+                control,
+                MetricSide::Rewritten,
+            )?;
+            Ok(RepairExecution {
+                rewritten: vec![("content.xml".to_owned(), content)],
+                declared_parts: operation.declared_parts(),
+                metric: RepairMetric {
+                    name: operation.metric_name().to_owned(),
+                    direction: operation.metric_direction(),
+                    before,
+                    after,
+                },
+                renamed: Vec::new(),
+            })
+        }
         RepairOperation::ExperimentalDropUnusedParagraphStyles { sabotage_part } => {
             let (mut xot, document) = parse(content_xml, control)?;
             let doomed = unused_paragraph_styles(&xot, document);
@@ -1470,6 +1530,28 @@ pub fn verify_repair_postconditions(
                 extra,
                 rewritten,
                 execution,
+                control,
+            )
+        }
+        RepairOperation::DeleteDuplicateAutomaticStyleDefinitions { style_family } => {
+            let rewritten = execution
+                .rewritten
+                .iter()
+                .find(|(name, _)| name == "content.xml")
+                .map(|(_, bytes)| bytes.as_slice())
+                .ok_or_else(|| repair_error("REPAIR_POSTCONDITION_INPUT_MISSING"))?;
+            if execution.rewritten.len() != 1
+                || execution.metric.name != operation.metric_name()
+                || execution.metric.direction != MetricDirection::Decreasing
+                || execution.metric.after != 0
+            {
+                return Err(repair_error("REPAIR_POSTCONDITION_FAILED"));
+            }
+            verify_dedup_postconditions(
+                original_content,
+                original_styles,
+                rewritten,
+                *style_family,
                 control,
             )
         }
@@ -1949,6 +2031,228 @@ fn automatic_styles_of(xot: &Xot, document: Node, family: StyleFamily) -> Vec<(S
         .collect()
 }
 
+/// Same-name definition runs in the operation's deliberately narrow view:
+/// direct children of the first `office:automatic-styles` container, in the
+/// requested family. Both runs and copies preserve document order because
+/// that order decides which copy survives.
+fn duplicate_definition_runs(
+    xot: &Xot,
+    document: Node,
+    family: StyleFamily,
+) -> Vec<(String, Vec<Node>)> {
+    let mut order = Vec::new();
+    let mut by_name: BTreeMap<String, Vec<Node>> = BTreeMap::new();
+    for (name, node) in automatic_styles_of(xot, document, family) {
+        let copies = by_name.entry(name.clone()).or_default();
+        if copies.is_empty() {
+            order.push(name);
+        }
+        copies.push(node);
+    }
+    order
+        .into_iter()
+        .filter_map(|name| {
+            let copies = by_name.remove(&name)?;
+            (copies.len() >= 2).then_some((name, copies))
+        })
+        .collect()
+}
+
+/// Returns every surplus copy, preserving the first copy in document order.
+fn duplicate_definition_surplus(
+    xot: &Xot,
+    document: Node,
+    styles_xml: &[u8],
+    family: StyleFamily,
+    control: &ExecutionControl,
+) -> Result<Vec<Node>> {
+    let runs = duplicate_definition_runs(xot, document, family);
+    if runs.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // Deletion is sound only when both first-wins and last-wins name
+    // resolution choose definitions with identical content. A divergent
+    // copy breaks that argument, so one such run refuses the whole document.
+    for (_, copies) in &runs {
+        let first = canonical_style(xot, copies[0]);
+        if copies[1..]
+            .iter()
+            .any(|copy| canonical_style(xot, *copy) != first)
+        {
+            return Err(repair_error("REPAIR_DIVERGENT_DUPLICATE_STYLE_DEFINITION"));
+        }
+    }
+
+    // Every definition of a name being deduplicated must be inside the
+    // selector's view. The scan deliberately ignores style family: a
+    // same-name definition in another family can still change which node a
+    // name-only resolver selects. It covers both later/nested containers in
+    // content.xml and the other standard style part.
+    let duplicated: BTreeSet<&str> = runs.iter().map(|(name, _)| name.as_str()).collect();
+    let container = xot
+        .descendants(document)
+        .find(|node| is_element(xot, *node, OFFICE_NAMESPACE, "automatic-styles"));
+    for node in xot.descendants(document) {
+        if !is_element(xot, node, STYLE_NAMESPACE, "style") {
+            continue;
+        }
+        let Some(name) = attribute(xot, node, STYLE_NAMESPACE, "name") else {
+            continue;
+        };
+        if duplicated.contains(name) && xot.parent(node) != container {
+            return Err(repair_error("REPAIR_DUPLICATE_DEFINITION_OUTSIDE_VIEW"));
+        }
+    }
+
+    let (styles_xot, styles_document) = parse(styles_xml, control)?;
+    for node in styles_xot.descendants(styles_document) {
+        if is_element(&styles_xot, node, STYLE_NAMESPACE, "style")
+            && attribute(&styles_xot, node, STYLE_NAMESPACE, "name")
+                .is_some_and(|name| duplicated.contains(name))
+        {
+            return Err(repair_error("REPAIR_DUPLICATE_DEFINITION_OUTSIDE_VIEW"));
+        }
+    }
+
+    Ok(runs
+        .into_iter()
+        .flat_map(|(_, copies)| copies.into_iter().skip(1))
+        .collect())
+}
+
+/// The missing-name and cross-family collision checks are shared with
+/// convergence. Both operations depend on a name resolving to one family in
+/// the first automatic-style container, so maintaining two scans would let
+/// their acceptance boundaries drift.
+fn check_style_name_clauses(xot: &Xot, document: Node) -> Result<()> {
+    let mut name_families: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    if let Some(automatic) = xot
+        .descendants(document)
+        .find(|node| is_element(xot, *node, OFFICE_NAMESPACE, "automatic-styles"))
+    {
+        for child in xot.children(automatic) {
+            if !is_element(xot, child, STYLE_NAMESPACE, "style") {
+                continue;
+            }
+            let Some(name) = attribute(xot, child, STYLE_NAMESPACE, "name") else {
+                return Err(repair_error("REPAIR_STYLE_NAME_MISSING"));
+            };
+            if let Some(family) = attribute(xot, child, STYLE_NAMESPACE, "family") {
+                name_families.entry(name).or_default().insert(family);
+            }
+        }
+    }
+    if name_families.values().any(|families| families.len() > 1) {
+        return Err(repair_error("REPAIR_STYLE_NAME_FAMILY_COLLISION"));
+    }
+    Ok(())
+}
+
+fn check_dedup_preconditions(xot: &Xot, document: Node) -> Result<()> {
+    check_text_body(xot, document)?;
+    check_style_name_clauses(xot, document)
+}
+
+fn attribute_triple_counts(xot: &Xot, root: Node) -> BTreeMap<(String, String, String), usize> {
+    let mut counts = BTreeMap::new();
+    for node in xot.descendants(root) {
+        for (name, value) in xot.attributes(node).iter() {
+            let (local, namespace) = xot.name_ns_str(name);
+            *counts
+                .entry((namespace.to_owned(), local.to_owned(), value.clone()))
+                .or_default() += 1;
+        }
+    }
+    counts
+}
+
+/// Verifies that the candidate output is exactly the normalized source tree
+/// with the selector's surplus nodes removed, and that attribute values
+/// outside those removed subtrees are unchanged.
+///
+/// The selector is intentionally reused here. That makes the verifier agree
+/// with the executor, but it also means these postconditions do not
+/// independently distinguish keeping the first copy from keeping the last.
+/// The executor therefore keeps the first explicitly, while tests pin the
+/// observable order.
+fn verify_dedup_postconditions(
+    original_content: &[u8],
+    original_styles: &[u8],
+    rewritten_content: &[u8],
+    family: StyleFamily,
+    control: &ExecutionControl,
+) -> Result<()> {
+    let (original_xot, original_document) = parse(original_content, control)?;
+    check_dedup_preconditions(&original_xot, original_document)?;
+    let (new_xot, new_document) = parse(rewritten_content, control)?;
+
+    let runs = duplicate_definition_runs(&original_xot, original_document, family);
+    let doomed = duplicate_definition_surplus(
+        &original_xot,
+        original_document,
+        original_styles,
+        family,
+        control,
+    )?;
+    for (name, copies) in &runs {
+        let Some(survivor) = unique_definition(&new_xot, new_document, family, name) else {
+            return Err(repair_error_with_detail(
+                "REPAIR_POSTCONDITION_DELETION_SET_MISMATCH",
+                format!("duplicate-definition:{name}"),
+            ));
+        };
+        let kept = canonical_style(&new_xot, survivor);
+        if copies[1..]
+            .iter()
+            .any(|copy| canonical_style(&original_xot, *copy) != kept)
+        {
+            return Err(repair_error_with_detail(
+                "REPAIR_POSTCONDITION_STYLE_MODIFIED",
+                format!("duplicate-definition:{name}"),
+            ));
+        }
+    }
+
+    let mut expected_attributes = attribute_triple_counts(&original_xot, original_document);
+    for node in &doomed {
+        for (key, count) in attribute_triple_counts(&original_xot, *node) {
+            let Some(remaining) = expected_attributes.get_mut(&key) else {
+                return Err(repair_error_with_detail(
+                    "REPAIR_POSTCONDITION_UNEXPECTED_REWRITE",
+                    "duplicate-definition-attributes",
+                ));
+            };
+            *remaining -= count;
+            if *remaining == 0 {
+                expected_attributes.remove(&key);
+            }
+        }
+    }
+    if expected_attributes != attribute_triple_counts(&new_xot, new_document) {
+        return Err(repair_error_with_detail(
+            "REPAIR_POSTCONDITION_UNEXPECTED_REWRITE",
+            "duplicate-definition-attributes",
+        ));
+    }
+
+    let mut rebuilt_xot = original_xot;
+    reconstruct_delete(&mut rebuilt_xot, doomed)?;
+    if !trees_equal(
+        &rebuilt_xot,
+        original_document,
+        &new_xot,
+        new_document,
+        control,
+    )? {
+        return Err(repair_error_with_detail(
+            "REPAIR_POSTCONDITION_UNEXPECTED_REWRITE",
+            "duplicate-definition-tree",
+        ));
+    }
+    Ok(())
+}
+
 /// References the projection can see: the carrier element/attribute QName
 /// pairs for `family`.
 fn visible_users(xot: &Xot, document: Node, family: StyleFamily) -> BTreeMap<String, usize> {
@@ -2125,28 +2429,10 @@ fn check_converge_preconditions(
     // the acceptance surface here is why the version bumped from v5 to v6.
     check_text_body(xot, document)?;
 
-    // Clause 5: missing style:name (whole document, same as `delete`).
-    // Clause 8: the same name used across different families.
-    let mut name_families: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    if let Some(automatic) = xot
-        .descendants(document)
-        .find(|node| is_element(xot, *node, OFFICE_NAMESPACE, "automatic-styles"))
-    {
-        for child in xot.children(automatic) {
-            if !is_element(xot, child, STYLE_NAMESPACE, "style") {
-                continue;
-            }
-            let Some(name) = attribute(xot, child, STYLE_NAMESPACE, "name") else {
-                return Err(repair_error("REPAIR_STYLE_NAME_MISSING"));
-            };
-            if let Some(fam) = attribute(xot, child, STYLE_NAMESPACE, "family") {
-                name_families.entry(name).or_default().insert(fam);
-            }
-        }
-    }
-    if name_families.values().any(|families| families.len() > 1) {
-        return Err(repair_error("REPAIR_STYLE_NAME_FAMILY_COLLISION"));
-    }
+    // Clause 5: missing style:name. Clause 8: the same name used across
+    // different families. The definition-deduplication operation relies on
+    // these exact clauses too, so both use one implementation.
+    check_style_name_clauses(xot, document)?;
 
     let in_group: BTreeSet<&str> = candidates
         .groups
@@ -9184,12 +9470,20 @@ mod tests {
                 );
             }
         }
+        assert!(
+            !RepairOperation::DeleteDuplicateAutomaticStyleDefinitions {
+                style_family: StyleFamily::TableCell,
+            }
+            .needs_reference_corpus(),
+            "definition deduplication scans content.xml and styles.xml directly"
+        );
         // **Exhaustiveness gate**: adding a variant makes this `match` fail
         // to compile, forcing a look back at this test.
         fn assert_every_variant_is_covered_above(op: &RepairOperation) {
             match op {
                 RepairOperation::DeleteUnusedAutomaticStyles { .. }
                 | RepairOperation::ConvergeDuplicateAutomaticStyles { .. }
+                | RepairOperation::DeleteDuplicateAutomaticStyleDefinitions { .. }
                 | RepairOperation::ExperimentalDropUnusedParagraphStyles { .. }
                 | RepairOperation::RenameConvertedNamedStyles
                 | RepairOperation::DeleteUnusedConvertedNamedStyles => {}
@@ -10301,6 +10595,118 @@ mod tests {
             )
             .is_err(),
             "postcondition 3, failure case 3: a wrong declaration-site key must be blocked"
+        );
+    }
+
+    fn dedup_cell_op() -> RepairOperation {
+        RepairOperation::DeleteDuplicateAutomaticStyleDefinitions {
+            style_family: StyleFamily::TableCell,
+        }
+    }
+
+    fn dedup_content(first: &str, second: Option<&str>) -> Vec<u8> {
+        let second = second
+            .map(|styles| format!("<office:automatic-styles>{styles}</office:automatic-styles>"))
+            .unwrap_or_default();
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}" xmlns:table="{TABLE_NAMESPACE}" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:automatic-styles>{first}</office:automatic-styles>{second}<office:body><office:text><table:table table:name="T1"><table:table-row><table:table-cell table:style-name="A"><text:p>x</text:p></table:table-cell></table:table-row></table:table></office:text></office:body></office:document-content>"#
+        )
+        .into_bytes()
+    }
+
+    fn dedup_view() -> String {
+        format!(
+            "{}{}{}",
+            cell_style("A", "0.1cm"),
+            cell_style("B", "0.2cm"),
+            cell_style("A", "0.1cm")
+        )
+    }
+
+    fn dedup_error(content: &[u8]) -> Option<String> {
+        dedup_error_with_styles(content, &minimal_styles())
+    }
+
+    fn dedup_error_with_styles(content: &[u8], styles: &[u8]) -> Option<String> {
+        execute_repair_operation(
+            content,
+            styles,
+            &crate::package_update::ExtraParts::default(),
+            &dedup_cell_op(),
+            &control(),
+        )
+        .err()
+        .map(|error| error.diagnostic().code.clone())
+    }
+
+    #[test]
+    fn duplicate_definition_keeps_the_first_copy_and_leaves_references_unchanged() {
+        let content = dedup_content(&dedup_view(), None);
+        let execution = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &dedup_cell_op(),
+            &control(),
+        )
+        .expect("identical copies in the view are repairable");
+        assert_eq!((execution.metric.before, execution.metric.after), (1, 0));
+        assert_eq!(execution.declared_parts, ["content.xml"]);
+        let output = std::str::from_utf8(&execution.rewritten[0].1).unwrap();
+        assert_eq!(output.matches(r#"style:name="A""#).count(), 1);
+        assert_eq!(output.matches(r#"style:name="B""#).count(), 1);
+        assert!(
+            output.find(r#"style:name="A""#) < output.find(r#"style:name="B""#),
+            "the first A must survive before B: {output}"
+        );
+        assert_eq!(output.matches(r#"table:style-name="A""#).count(), 1);
+    }
+
+    #[test]
+    fn duplicate_definition_refuses_divergent_copies() {
+        let view = format!(
+            "{}{}{}",
+            cell_style("A", "0.1cm"),
+            cell_style("B", "0.2cm"),
+            cell_style("A", "0.9cm")
+        );
+        assert_eq!(
+            dedup_error(&dedup_content(&view, None)).as_deref(),
+            Some("REPAIR_DIVERGENT_DUPLICATE_STYLE_DEFINITION")
+        );
+    }
+
+    #[test]
+    fn duplicate_definition_refuses_same_name_outside_view() {
+        assert_eq!(
+            dedup_error(&dedup_content(
+                &dedup_view(),
+                Some(&cell_style("A", "0.1cm")),
+            ))
+            .as_deref(),
+            Some("REPAIR_DUPLICATE_DEFINITION_OUTSIDE_VIEW")
+        );
+    }
+
+    #[test]
+    fn duplicate_definition_closure_scan_is_family_blind() {
+        let foreign = r#"<style:style style:name="A" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#;
+        assert_eq!(
+            dedup_error(&dedup_content(&dedup_view(), Some(foreign))).as_deref(),
+            Some("REPAIR_DUPLICATE_DEFINITION_OUTSIDE_VIEW")
+        );
+    }
+
+    #[test]
+    fn duplicate_definition_refuses_same_name_in_styles_part() {
+        let styles = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:automatic-styles>{}</office:automatic-styles><office:styles/></office:document-styles>"#,
+            cell_style("A", "0.1cm")
+        )
+        .into_bytes();
+        assert_eq!(
+            dedup_error_with_styles(&dedup_content(&dedup_view(), None), &styles).as_deref(),
+            Some("REPAIR_DUPLICATE_DEFINITION_OUTSIDE_VIEW")
         );
     }
 }

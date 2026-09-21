@@ -168,7 +168,9 @@ class ProtocolSchemaTests(unittest.TestCase):
         #   assignment items reuse the existing styleAssignmentArguments, and the
         #   new `master-page-name` anchorType and operation name are enum members,
         #   which are not objects.
-        self.assertEqual(observed["request"], (64, []))
+        # - Adding deleteDuplicateAutomaticStyleDefinitionsOperation (with
+        #   target/arguments) took the request from 64 to 67.
+        self.assertEqual(observed["request"], (67, []))
         self.assertEqual(observed["response"], (56, []))
 
 

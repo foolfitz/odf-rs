@@ -51,7 +51,7 @@ const REQUEST_SCHEMA_PATH: &str = "schemas/protocol/v1/request.schema.json";
 const RESPONSE_SCHEMA_PATH: &str = "schemas/protocol/v1/response.schema.json";
 const REGISTRY_PATH: &str = "schemas/operations/registry.json";
 const SCHEMA_LOCK_PATH: &str = "schemas/schema-lock.json";
-const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 2] = [
+const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 3] = [
     (
         "delete_unused_automatic_styles",
         // Bumping this schema version touches roughly ten places: the registry, the
@@ -69,6 +69,12 @@ const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 2] = [
         "schemas/operations/converge_duplicate_automatic_styles-v16.schema.json",
         env!("ODF_RS_CONVERGE_DUPLICATE_AUTOMATIC_STYLES_SCHEMA_SHA256"),
         16,
+    ),
+    (
+        "delete_duplicate_automatic_style_definitions",
+        "schemas/operations/delete_duplicate_automatic_style_definitions-v1.schema.json",
+        env!("ODF_RS_DELETE_DUPLICATE_AUTOMATIC_STYLE_DEFINITIONS_SCHEMA_SHA256"),
+        1,
     ),
 ];
 
@@ -821,6 +827,7 @@ fn valid_repair_operation_request(operation: &Value) -> bool {
         // version falls through to the rejecting arm below.
         (Some("delete_unused_automatic_styles"), Some(11)) => true,
         (Some("converge_duplicate_automatic_styles"), Some(16)) => true,
+        (Some("delete_duplicate_automatic_style_definitions"), Some(1)) => true,
         (Some("delete_unused_converted_named_styles"), Some(4)) => true,
         (Some("experimental_drop_unused_paragraph_styles"), Some(0)) => {
             cfg!(feature = "protocol-test-operation")
@@ -2189,6 +2196,9 @@ mod tests {
             },
             odf_core::RepairOperation::DeleteUnusedConvertedNamedStyles,
             odf_core::RepairOperation::RenameConvertedNamedStyles,
+            odf_core::RepairOperation::DeleteDuplicateAutomaticStyleDefinitions {
+                style_family: odf_core::StyleFamily::TableCell,
+            },
         ]
         .into_iter()
         .map(|operation| (operation.name().to_owned(), operation.version()))
@@ -2586,10 +2596,10 @@ mod tests {
             .collect();
         assert_eq!(
             declaring.len(),
-            7,
-            "seven records must declare a hash: current and superseded automatic-style \
-             operations, the two converted-style operations, and the test-build-only \
-             experimental operation"
+            8,
+            "eight records must declare a hash: current and superseded automatic-style \
+             operations, definition deduplication, the two converted-style operations, \
+             and the test-build-only experimental operation"
         );
         assert!(
             declaring

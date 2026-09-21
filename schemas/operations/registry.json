@@ -188,6 +188,24 @@
    "schemaSha256": "07e753c8671f97fa551266315821d92091c214a24acd76f08101fd7997744d84"
   },
   {
+   "name": "delete_duplicate_automatic_style_definitions",
+   "operationVersion": 1,
+   "production": true,
+   "documentFamily": "text",
+   "targetKind": "document-scope",
+   "styleFamily": [
+    "table-cell",
+    "table-row"
+   ],
+   "metricName": "redundantIdenticalStyleDefinitions",
+   "metricDirection": "decreasing",
+   "declaredParts": [
+    "content.xml"
+   ],
+   "schemaPath": "schemas/operations/delete_duplicate_automatic_style_definitions-v1.schema.json",
+   "schemaSha256": "1ffc04e59b2e0e9a5fd5b4d906fb26529176c8d6b0796f96a90768d3e7ff08f0"
+  },
+  {
    "name": "rename_converted_named_styles",
    "operationVersion": 4,
    "production": true,
