@@ -1247,8 +1247,8 @@ fn projection_window(
 fn active_repair_capabilities() -> Vec<Value> {
     // Test operations never appear in capabilities, regardless of the build.
     vec![
-        json!({ "name": "delete_unused_automatic_styles", "operationVersion": 13 }),
-        json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 18 }),
+        json!({ "name": "delete_unused_automatic_styles", "operationVersion": 14 }),
+        json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 19 }),
         json!({ "name": "delete_duplicate_automatic_style_definitions", "operationVersion": 1 }),
         json!({ "name": "bind_document_settings", "operationVersion": 1 }),
         json!({ "name": "complete_layout_grid", "operationVersion": 1 }),
@@ -2457,7 +2457,7 @@ mod tests {
             "output": "output/result.odt",
             "operations": [{
                 "name": "delete_unused_automatic_styles",
-                "operationVersion": 13,
+                "operationVersion": 14,
                 "target": {
                     "documentFamily": "text",
                     "scope": "document",

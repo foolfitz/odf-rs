@@ -99,6 +99,32 @@ fn is_semantic_name(value: &str) -> bool {
         })
 }
 
+/// Empty values of these single style-reference attributes have no ODF
+/// meaning in presentations, so the projection treats them as absent. Keep
+/// this list narrow: an empty `style:list-style-name` or
+/// `style:master-page-name` is semantically different from an absent one.
+const PRESENTATION_EMPTY_STYLE_REFERENCES: &[(&str, &str)] = &[
+    (TABLE_NAMESPACE, "style-name"),
+    (TEXT_NAMESPACE, "style-name"),
+    (TEXT_NAMESPACE, "cond-style-name"),
+    (TEXT_NAMESPACE, "visited-style-name"),
+    (TABLE_NAMESPACE, "paragraph-style-name"),
+    (STYLE_NAMESPACE, "register-truth-ref-style-name"),
+    (TABLE_NAMESPACE, "default-cell-style-name"),
+];
+
+fn effective_style_reference<'a>(
+    presentation: bool,
+    attribute_name: (&str, &str),
+    value: Option<&'a str>,
+) -> Option<&'a str> {
+    value.filter(|value| {
+        !(presentation
+            && value.is_empty()
+            && PRESENTATION_EMPTY_STYLE_REFERENCES.contains(&attribute_name))
+    })
+}
+
 /// A single computed style property and its provenance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2955,9 +2981,13 @@ impl Walker<'_> {
         let excerpt: String = text.chars().take(EXCERPT_CHARS).collect();
 
         let (style_namespace, style_local) = spec.primary.attr;
-        let style_name = attribute(self.xot, node, style_namespace, style_local)
-            .map(str::to_owned)
-            .or_else(|| self.cell_defaults.get(&node).cloned());
+        let style_name = effective_style_reference(
+            self.presentation,
+            (style_namespace, style_local),
+            attribute(self.xot, node, style_namespace, style_local),
+        )
+        .map(str::to_owned)
+        .or_else(|| self.cell_defaults.get(&node).cloned());
         if let Some(name) = style_name.as_deref()
             && !is_semantic_name(name)
         {
@@ -6309,6 +6339,127 @@ mod tests {
             r#"<?xml version="1.0"?><office:document-styles{CELL_DEFAULT_NS}><office:styles/></office:document-styles>"#
         );
         project_text_document(content.as_bytes(), styles.as_bytes(), &control())
+    }
+
+    #[test]
+    fn presentation_empty_style_reference_attribute_set_is_exact() {
+        for attribute_name in PRESENTATION_EMPTY_STYLE_REFERENCES {
+            assert_eq!(
+                effective_style_reference(true, *attribute_name, Some("")),
+                None,
+                "{attribute_name:?}"
+            );
+            assert_eq!(
+                effective_style_reference(false, *attribute_name, Some("")),
+                Some(""),
+                "text documents retain the existing behavior for {attribute_name:?}"
+            );
+            assert_eq!(
+                effective_style_reference(true, *attribute_name, Some("Named")),
+                Some("Named"),
+                "non-empty presentation references remain references for {attribute_name:?}"
+            );
+        }
+        for excluded in [
+            (STYLE_NAMESPACE, "list-style-name"),
+            (STYLE_NAMESPACE, "master-page-name"),
+        ] {
+            assert_eq!(
+                effective_style_reference(true, excluded, Some("")),
+                Some(""),
+                "{excluded:?} has empty-value semantics distinct from absence"
+            );
+        }
+    }
+
+    #[test]
+    fn presentation_empty_style_references_project_like_absent_attributes() {
+        let content_with_empty = format!(
+            r#"<?xml version="1.0"?><office:document-content{CELL_DEFAULT_NS}>
+<office:automatic-styles/>
+<office:body><office:presentation>
+ <table:table table:style-name="">
+  <table:table-column table:default-cell-style-name=""/>
+  <table:table-row table:default-cell-style-name="">
+   <table:covered-table-cell table:style-name=""/>
+   <table:table-cell><text:p text:style-name="" text:cond-style-name="">a<text:a text:style-name="" text:visited-style-name="">b</text:a></text:p></table:table-cell>
+  </table:table-row>
+ </table:table>
+</office:presentation></office:body>
+</office:document-content>"#
+        );
+        let content_without_empty = format!(
+            r#"<?xml version="1.0"?><office:document-content{CELL_DEFAULT_NS}>
+<office:automatic-styles/>
+<office:body><office:presentation>
+ <table:table>
+  <table:table-column/>
+  <table:table-row>
+   <table:covered-table-cell/>
+   <table:table-cell><text:p>a<text:a>b</text:a></text:p></table:table-cell>
+  </table:table-row>
+ </table:table>
+</office:presentation></office:body>
+</office:document-content>"#
+        );
+        let styles_with_empty = format!(
+            r#"<?xml version="1.0"?><office:document-styles{CELL_DEFAULT_NS}>
+<office:styles>
+ <style:page-layout style:name="Layout"><style:page-layout-properties style:register-truth-ref-style-name=""/></style:page-layout>
+ <table:table-template table:name="Template"><table:body table:paragraph-style-name=""/></table:table-template>
+</office:styles>
+</office:document-styles>"#
+        );
+        let styles_without_empty = format!(
+            r#"<?xml version="1.0"?><office:document-styles{CELL_DEFAULT_NS}>
+<office:styles>
+ <style:page-layout style:name="Layout"><style:page-layout-properties/></style:page-layout>
+ <table:table-template table:name="Template"><table:body/></table:table-template>
+</office:styles>
+</office:document-styles>"#
+        );
+
+        assert_eq!(
+            project_text_document(
+                content_with_empty.as_bytes(),
+                styles_with_empty.as_bytes(),
+                &control(),
+            )
+            .unwrap(),
+            project_text_document(
+                content_without_empty.as_bytes(),
+                styles_without_empty.as_bytes(),
+                &control(),
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn presentation_empty_list_style_name_keeps_its_existing_meaning() {
+        let content = format!(
+            r#"<?xml version="1.0"?><office:document-content{CELL_DEFAULT_NS}>
+<office:automatic-styles/>
+<office:body><office:presentation><text:p text:style-name="NoList">x</text:p></office:presentation></office:body>
+</office:document-content>"#
+        );
+        let styles = format!(
+            r#"<?xml version="1.0"?><office:document-styles{CELL_DEFAULT_NS}>
+<office:styles>
+ <style:style style:name="WithList" style:family="paragraph" style:list-style-name="List"><style:paragraph-properties fo:margin-left="1cm"/></style:style>
+ <style:style style:name="NoList" style:family="paragraph" style:parent-style-name="WithList" style:list-style-name=""/>
+</office:styles>
+</office:document-styles>"#
+        );
+        let projection =
+            project_text_document(content.as_bytes(), styles.as_bytes(), &control()).unwrap();
+        let margin = &projection.nodes[0]
+            .effective_indents
+            .as_ref()
+            .unwrap()
+            .margin_left;
+        assert_eq!(margin.centipoints, Some(2835));
+        assert_eq!(margin.unresolved, None);
     }
 
     #[test]

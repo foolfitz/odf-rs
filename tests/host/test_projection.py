@@ -48,6 +48,22 @@ def sha256(path: pathlib.Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def rewrite_package(
+    source: pathlib.Path, target: pathlib.Path, replacements: dict[str, tuple[bytes, bytes]]
+) -> None:
+    """Copy a synthetic package while applying one byte replacement per named part."""
+    with zipfile.ZipFile(source) as input_archive, zipfile.ZipFile(target, "w") as output:
+        for info in input_archive.infolist():
+            payload = input_archive.read(info.filename)
+            if info.filename in replacements:
+                old, new = replacements[info.filename]
+                self_count = payload.count(old)
+                if self_count == 0:
+                    raise AssertionError(f"{info.filename} does not contain {old!r}")
+                payload = payload.replace(old, new)
+            output.writestr(info, payload, compress_type=info.compress_type)
+
+
 class ProjectionProtocolTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_absolute() or not BINARY.is_file():
@@ -324,6 +340,100 @@ class ProjectionProtocolTests(unittest.TestCase):
             if node["kind"] == "table-cell" and node["excerpt"] == "row"
         )
         self.assertTrue(inherited["computedProperties"])
+
+    def test_presentation_empty_style_references_match_absent_attributes(self) -> None:
+        fixture = "SYN-PRESENTATION-EMPTY-STYLE-REFERENCES.odp"
+        source = PROJECTION_FIXTURES / fixture
+        source_sha256 = self.stage(source)
+        with_empty = self.host.invoke(
+            self.project_request(fixture, source_sha256, "projection-empty-references")
+        )
+        self.assertEqual(with_empty.exit_code, 0, with_empty.response)
+
+        stripped = self.workspace / "empty-references-stripped.odp"
+        empty_attributes = (
+            b' table:style-name=""',
+            b' text:style-name=""',
+            b' text:cond-style-name=""',
+            b' text:visited-style-name=""',
+            b' table:paragraph-style-name=""',
+            b' style:register-truth-ref-style-name=""',
+            b' table:default-cell-style-name=""',
+        )
+        with zipfile.ZipFile(source) as input_archive, zipfile.ZipFile(stripped, "w") as output:
+            removed = 0
+            for info in input_archive.infolist():
+                payload = input_archive.read(info.filename)
+                if info.filename in ("content.xml", "styles.xml"):
+                    for attribute in empty_attributes:
+                        removed += payload.count(attribute)
+                        payload = payload.replace(attribute, b"")
+                output.writestr(info, payload, compress_type=info.compress_type)
+        self.assertEqual(removed, 10)
+        stripped_result = self.host.invoke(
+            self.project_request(
+                stripped.name,
+                sha256(stripped),
+                "projection-empty-references-stripped",
+            )
+        )
+        self.assertEqual(stripped_result.exit_code, 0, stripped_result.response)
+        self.assertEqual(with_empty.response["result"], stripped_result.response["result"])
+
+        nodes = with_empty.response["result"]["nodes"]
+        empty_named = [
+            node
+            for node in nodes
+            if node["kind"] in ("paragraph", "table", "covered-table-cell")
+            and node["excerpt"] != "list reset"
+        ]
+        self.assertTrue(empty_named)
+        self.assertTrue(all(node["styleName"] is None for node in empty_named))
+
+    def test_text_document_keeps_empty_style_reference_refusal(self) -> None:
+        source = PROJECTION_FIXTURES / "SYN-PRESENTATION-EMPTY-STYLE-REFERENCES.odp"
+        intermediate = self.workspace / "SYN-TEXT-EMPTY-STYLE-REFERENCES-DEFAULTS.odt"
+        target = self.workspace / "SYN-TEXT-EMPTY-STYLE-REFERENCES.odt"
+        presentation_mime = b"application/vnd.oasis.opendocument.presentation"
+        text_mime = b"application/vnd.oasis.opendocument.text"
+        rewrite_package(
+            source,
+            intermediate,
+            {
+                "mimetype": (presentation_mime, text_mime),
+                "META-INF/manifest.xml": (presentation_mime, text_mime),
+                "content.xml": (b"office:presentation", b"office:text"),
+            },
+        )
+        rewrite_package(
+            intermediate,
+            target,
+            {"content.xml": (b' table:default-cell-style-name=""', b"")},
+        )
+        response = self.host.invoke(
+            self.project_request(target.name, sha256(target), "projection-text-empty-reference")
+        )
+        self.assertNotEqual(response.exit_code, 0, response.response)
+        self.assertEqual(response.response["error"]["code"], "PROJECTION_SOURCE_UNSUPPORTED")
+        self.assertEqual(
+            response.response["error"]["message"],
+            "The source contains a style name the projection cannot represent",
+        )
+
+    def test_presentation_empty_list_style_name_keeps_meaning(self) -> None:
+        fixture = "SYN-PRESENTATION-EMPTY-STYLE-REFERENCES.odp"
+        source_sha256 = self.stage(PROJECTION_FIXTURES / fixture)
+        response = self.host.invoke(
+            self.project_request(fixture, source_sha256, "projection-empty-list-style")
+        )
+        self.assertEqual(response.exit_code, 0, response.response)
+        paragraph = next(
+            node
+            for node in response.response["result"]["nodes"]
+            if node["kind"] == "paragraph" and node["excerpt"] == "list reset"
+        )
+        self.assertEqual(paragraph["effectiveIndents"]["marginLeft"]["pt"], 28.35)
+        self.assertIsNone(paragraph["effectiveIndents"]["marginLeft"].get("unresolved"))
 
     def test_the_previous_presentation_default_fixture_now_projects(self) -> None:
         fixture = "SYN-PRESENTATION-DEFAULT-CELL-REFUSAL.odp"

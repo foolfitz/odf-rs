@@ -325,7 +325,7 @@ class ConvergeDuplicateStylesTests(unittest.TestCase):
         current = [entry for entry in entries if entry["production"] is True]
         retired = [entry for entry in entries if entry["production"] is False]
         self.assertEqual(len(current), 1, entries)
-        self.assertEqual([entry["operationVersion"] for entry in retired], [12, 16, 17])
+        self.assertEqual([entry["operationVersion"] for entry in retired], [12, 16, 17, 18])
         (entry,) = current
         self.assertIs(entry["production"], True)
         self.assertEqual(entry["operationVersion"], CONVERGE_VERSION)

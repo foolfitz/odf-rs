@@ -41,6 +41,14 @@ assets are recorded here.
 
 ### Additions
 
+- **Empty presentation style references are absent.** `table:style-name`,
+  `text:style-name`, `text:cond-style-name`, `text:visited-style-name`,
+  `table:paragraph-style-name`, and
+  `style:register-truth-ref-style-name` now behave as if omitted when empty
+  in presentations. Text documents, `style:list-style-name`, and
+  `style:master-page-name` retain their existing behavior. The accepted-input
+  change bumps `delete_unused_automatic_styles` to v14 and
+  `converge_duplicate_automatic_styles` to v19.
 - **Automatic-style repair supports presentations.**
   `delete_unused_automatic_styles` v12 and
   `converge_duplicate_automatic_styles` v17 accept text and presentation
@@ -267,7 +275,7 @@ Two changes bumped many operations at once:
 
 ### `repair` operations
 
-#### `delete_unused_automatic_styles` (current: v13)
+#### `delete_unused_automatic_styles` (current: v14)
 
 - v1 → v2: the style-family fence widens to `paragraph | text`, and the
   metric is renamed accordingly (`unreferencedParagraphAutomaticStyles` →
@@ -296,8 +304,10 @@ Two changes bumped many operations at once:
   documents; the supported style families are unchanged.
 - v12 → v13: non-empty row and column defaults count as table-cell references
   in presentation documents; empty defaults remain absent.
+- v13 → v14: empty presentation style references in the supported attribute
+  set no longer block source projection and never count as users.
 
-#### `converge_duplicate_automatic_styles` (current: v18)
+#### `converge_duplicate_automatic_styles` (current: v19)
 
 - v1 → v2: the canonical serialization used for duplicate-group
   fingerprints is now injective and covers every child node, changing
@@ -338,6 +348,9 @@ Two changes bumped many operations at once:
   documents; the supported style families are unchanged.
 - v17 → v18: non-empty row and column defaults are counted and rewritten as
   table-cell references in presentation documents; empty defaults are not.
+- v18 → v19: empty presentation style references in the supported attribute
+  set no longer block source projection and never enter the metric or rewrite
+  set.
 
 #### `delete_unused_converted_named_styles` (current: v4)
 

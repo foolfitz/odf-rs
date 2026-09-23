@@ -251,7 +251,9 @@ impl RepairOperation {
             // source-document family while retaining the existing style families.
             // v13: non-empty row and column defaults are table-cell references,
             // expanding the accepted input and reference domain for presentations.
-            Self::DeleteUnusedAutomaticStyles { .. } => 13,
+            // v14: presentation empty style references no longer block source
+            // projection and never count as users.
+            Self::DeleteUnusedAutomaticStyles { .. } => 14,
             // v2: the fingerprint definition changed.
             // v3: a new gate clause turns a previously accepted mixed-content
             // input into a rejection. **This value must stay in sync with
@@ -306,7 +308,9 @@ impl RepairOperation {
             // source-document family while retaining the existing style families.
             // v18: non-empty row and column defaults are counted and rewritten
             // as table-cell references in presentations.
-            Self::ConvergeDuplicateAutomaticStyles { .. } => 18,
+            // v19: presentation empty style references no longer block source
+            // projection and never enter the convergence metric or rewrite set.
+            Self::ConvergeDuplicateAutomaticStyles { .. } => 19,
             // v1: first version. **This value must stay in sync with
             // `schemas/operations/registry.json`** (same note as for
             // `ConvergeDuplicateAutomaticStyles`: that file is the source of
@@ -7442,6 +7446,97 @@ mod tests {
     }
 
     #[test]
+    fn presentation_empty_style_references_are_absent_to_repairs() {
+        let styles = format!(
+            "{}{}{}",
+            cell_style("C1", "0.1cm"),
+            cell_style("C2", "0.1cm"),
+            cell_style("Orphan", "0.2cm")
+        );
+        let content = presentation_table_content(
+            &styles,
+            concat!(
+                r#"<table:body table:paragraph-style-name=""/>"#,
+                r#"<table:table table:style-name=""><table:table-column table:default-cell-style-name=""/>"#,
+                r#"<table:table-row table:default-cell-style-name=""><table:covered-table-cell table:style-name=""/>"#,
+                r#"<table:table-cell table:style-name="C1"><text:p text:style-name="" text:cond-style-name="">a<text:a text:style-name="" text:visited-style-name="">link</text:a></text:p></table:table-cell>"#,
+                r#"<table:table-cell table:style-name="C2"><text:p>b</text:p></table:table-cell></table:table-row></table:table>"#,
+            ),
+        );
+        let package_styles = format!(
+            r#"<?xml version="1.0"?><office:document-styles xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}" xmlns:table="{TABLE_NAMESPACE}"><office:styles><style:style style:name="NoList" style:family="paragraph" style:list-style-name="" style:master-page-name=""/><style:page-layout style:name="Layout"><style:page-layout-properties style:register-truth-ref-style-name=""/></style:page-layout><table:table-template table:name="Template"><table:body table:paragraph-style-name=""/></table:table-template></office:styles></office:document-styles>"#
+        )
+        .into_bytes();
+
+        let (xot, document) = parse(&content, &control()).unwrap();
+        assert_eq!(
+            visible_users(&xot, document, StyleFamily::TableCell).get(""),
+            None
+        );
+
+        let converge_operation = converge_table_cell_op();
+        let convergence = execute_repair_operation(
+            &content,
+            &package_styles,
+            &crate::package_update::ExtraParts::default(),
+            &converge_operation,
+            &control(),
+        )
+        .unwrap();
+        verify_repair_postconditions(
+            &converge_operation,
+            &content,
+            &package_styles,
+            &crate::package_update::ExtraParts::default(),
+            &convergence,
+            &control(),
+        )
+        .unwrap();
+        assert_eq!(
+            (convergence.metric.before, convergence.metric.after),
+            (1, 0)
+        );
+        let converged = String::from_utf8(convergence.rewritten[0].1.clone()).unwrap();
+        assert!(converged.contains(r#"table:style-name="C1""#));
+        assert!(!converged.contains(r#"table:style-name="C2""#));
+        for empty in [
+            r#"table:style-name="""#,
+            r#"text:style-name="""#,
+            r#"text:cond-style-name="""#,
+            r#"text:visited-style-name="""#,
+            r#"table:paragraph-style-name="""#,
+            r#"table:default-cell-style-name="""#,
+        ] {
+            assert!(converged.contains(empty), "the operation changed {empty}");
+        }
+
+        let delete_operation = RepairOperation::DeleteUnusedAutomaticStyles {
+            style_family: StyleFamily::TableCell,
+        };
+        let deletion = execute_repair_operation(
+            &content,
+            &package_styles,
+            &crate::package_update::ExtraParts::default(),
+            &delete_operation,
+            &control(),
+        )
+        .unwrap();
+        verify_repair_postconditions(
+            &delete_operation,
+            &content,
+            &package_styles,
+            &crate::package_update::ExtraParts::default(),
+            &deletion,
+            &control(),
+        )
+        .unwrap();
+        assert_eq!((deletion.metric.before, deletion.metric.after), (1, 0));
+        let deleted = String::from_utf8(deletion.rewritten[0].1.clone()).unwrap();
+        assert!(!deleted.contains(r#"style:name="Orphan""#));
+        assert!(deleted.contains(r#"table:style-name="""#));
+    }
+
+    #[test]
     fn presentation_row_default_is_a_delete_reference() {
         let styles = format!(
             "{}{}",
@@ -8047,7 +8142,8 @@ mod tests {
         // v11: shape text-style inheritance changes the reference gate.
         // v12: accepting presentation bodies expands the source-family fence.
         // v13: row and column cell defaults join the table-cell reference set.
-        assert_eq!(delete_op().version(), 13);
+        // v14: presentation empty style references are treated as absent.
+        assert_eq!(delete_op().version(), 14);
     }
 
     #[test]

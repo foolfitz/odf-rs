@@ -1102,7 +1102,7 @@
      "const": "delete_unused_automatic_styles"
     },
     "operationVersion": {
-     "const": 13
+     "const": 14
     },
     "target": {
      "type": "object",
@@ -1153,7 +1153,7 @@
      "const": "converge_duplicate_automatic_styles"
     },
     "operationVersion": {
-     "const": 18
+     "const": 19
     },
     "target": {
      "type": "object",

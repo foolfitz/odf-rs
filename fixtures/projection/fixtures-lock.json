@@ -149,10 +149,15 @@
    "bytes": 9022,
    "set": "row-column",
    "sha256": "ad49f575fb893796e41ae4d7e55288290b8fbfd9410cf83c135945b06f57eaea"
+  },
+  "SYN-PRESENTATION-EMPTY-STYLE-REFERENCES.odp": {
+   "bytes": 8161,
+   "set": "presentation-empty-style-reference",
+   "sha256": "74656cbe3644de37aa1e424369cbca423d53132cf23ea475cd9c663f553a94e2"
   }
  },
  "note": "Synthetic fixtures; they carry no claim about any real-world document. Existing pinned fixture bytes must not be regenerated. The presentation-cell-default set is generated independently by its checked-in deterministic builder.",
- "revision": "2026-09-23.1",
+ "revision": "2026-09-23.2",
  "schemaVersion": 2,
  "sets": {
   "style-chain": {
@@ -172,6 +177,12 @@
   },
   "presentation-cell-default": {
    "base": {
+    "sha256": "a90d03be1cd89f4960e97e1e036ae6431dc06c5c5693837da27e88ee70544245"
+   }
+  },
+  "presentation-empty-style-reference": {
+   "base": {
+    "path": "fixtures/operations/corpus/OPERATIONS-ODP-MIN.odp",
     "sha256": "a90d03be1cd89f4960e97e1e036ae6431dc06c5c5693837da27e88ee70544245"
    }
   }
