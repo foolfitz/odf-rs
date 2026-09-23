@@ -42,6 +42,10 @@ OUTSIDE_VIEW_MESSAGE = (
     "The source defines a duplicated automatic style name outside the container "
     "the repair inspects"
 )
+FAMILY_COLLISION_MESSAGE = (
+    "The source reuses one automatic style name across style families"
+)
+NAMELESS_MESSAGE = "The source declares an automatic style without a name"
 # Convergence's refusal of a name it would rewrite that is defined twice.
 DOUBLY_DEFINED_MESSAGE = (
     "The source declares the same automatic style name more than once in the "
@@ -544,6 +548,29 @@ class DeleteDuplicateDefinitionsHostTests(unittest.TestCase):
         self.assert_refused(
             self.stage(content_xml(VIEW), styles_xml(cell("A", "0.1cm"))),
             OUTSIDE_VIEW_MESSAGE,
+        )
+
+    def test_styles_part_scan_does_not_filter_family(self) -> None:
+        foreign = '<style:style style:name="A" style:family="paragraph"/>'
+        self.assert_refused(
+            self.stage(content_xml(VIEW), styles_xml(foreign)),
+            OUTSIDE_VIEW_MESSAGE,
+        )
+
+    def test_a_name_reused_across_families_refuses_the_document(self) -> None:
+        # `B` is not duplicated: the clause reads every name in the container.
+        for colliding in ("A", "B"):
+            with self.subTest(colliding=colliding):
+                foreign = f'<style:style style:name="{colliding}" style:family="paragraph"/>'
+                self.assert_refused(
+                    self.stage(content_xml(VIEW + foreign)),
+                    FAMILY_COLLISION_MESSAGE,
+                )
+
+    def test_an_automatic_style_without_a_name_refuses_the_document(self) -> None:
+        self.assert_refused(
+            self.stage(content_xml(VIEW + '<style:style style:family="table-cell"/>')),
+            NAMELESS_MESSAGE,
         )
 
     def test_other_names_in_a_second_container_are_untouched(self) -> None:

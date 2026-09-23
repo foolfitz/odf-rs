@@ -12233,6 +12233,53 @@ mod tests {
         );
     }
 
+    /// Deduplication shares convergence's name clauses, which read every named
+    /// `style:style` in the first container whatever its family. Without them,
+    /// removing a copy could change which definition a family-blind lookup of the
+    /// name finds last. The `B` case collides on a name that is not duplicated at
+    /// all: the refusal does not depend on the name being deduplicated.
+    #[test]
+    fn duplicate_definition_refuses_a_name_reused_across_families() {
+        for colliding in ["A", "B"] {
+            let view = format!(
+                r#"{}<style:style style:name="{colliding}" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#,
+                dedup_view()
+            );
+            assert_eq!(
+                dedup_error(&dedup_content(&view, None)).as_deref(),
+                Some("REPAIR_STYLE_NAME_FAMILY_COLLISION"),
+                "a paragraph style named {colliding} in the first container must refuse the document"
+            );
+        }
+    }
+
+    #[test]
+    fn duplicate_definition_refuses_an_automatic_style_without_a_name() {
+        let view = format!(
+            r#"{}<style:style style:family="table-cell"/>"#,
+            dedup_view()
+        );
+        assert_eq!(
+            dedup_error(&dedup_content(&view, None)).as_deref(),
+            Some("REPAIR_STYLE_NAME_MISSING")
+        );
+    }
+
+    /// The `styles.xml` half of the view-closure scan, like the `content.xml`
+    /// half, does not filter by family.
+    #[test]
+    fn duplicate_definition_styles_part_scan_is_family_blind() {
+        let foreign = r#"<style:style style:name="A" style:family="paragraph"><style:paragraph-properties fo:margin-top="1cm"/></style:style>"#;
+        assert_eq!(
+            dedup_error_with_styles(
+                &dedup_content(&dedup_view(), None),
+                &styles_part_with(foreign)
+            )
+            .as_deref(),
+            Some("REPAIR_DUPLICATE_DEFINITION_OUTSIDE_VIEW")
+        );
+    }
+
     fn dedup_op(style_family: StyleFamily) -> RepairOperation {
         RepairOperation::DeleteDuplicateAutomaticStyleDefinitions { style_family }
     }
