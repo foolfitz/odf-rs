@@ -1,12 +1,11 @@
 {
   "schemaVersion": 1,
   "corpusRevision": "2026-08-07.1",
-  "purpose": "The anchor for real-world document observations underlying ADR-0024/0025/0026/0027; not a regression gate.",
+  "purpose": "The anchor for real-world document observations; not a regression gate.",
   "citationMode": "by-reference",
   "redistribution": {
     "vendored": false,
-    "reason": "Third-party work; the source repo carries no LICENSE, so this repo neither obtains nor asserts any right to redistribute it.",
-    "decision": "decisions/ADR-0028-real-world-corpus-citation.md"
+    "reason": "Third-party work; the source repo carries no LICENSE, so this repo neither obtains nor asserts any right to redistribute it."
   },
   "source": {
     "commit": "c8815ce0d97c6e7e3fc932a5f9fbb52d578b102c",
