@@ -1341,7 +1341,7 @@
      "const": "delete_duplicate_automatic_style_definitions"
     },
     "operationVersion": {
-     "const": 1
+     "const": 2
     },
     "target": {
      "type": "object",
@@ -1361,7 +1361,9 @@
       "styleFamily": {
        "enum": [
         "table-cell",
-        "table-row"
+        "table-row",
+        "table-column",
+        "table"
        ]
       }
      }

@@ -545,6 +545,62 @@ def build_dedup_row_fixture(dest: pathlib.Path) -> None:
         _repack(source, dest, {"content.xml": content})
 
 
+def build_dedup_column_fixture(dest: pathlib.Path) -> None:
+    """The same duplicate-definition witness for the table-column fence; the
+    doubly defined name's column is repeated."""
+    styles = (
+        '<style:style style:name="DEDUPK-A" style:family="table-column">'
+        '<style:table-column-properties style:column-width="1in"/></style:style>'
+        '<style:style style:name="DEDUPK-B" style:family="table-column">'
+        '<style:table-column-properties style:column-width="2in"/></style:style>'
+        '<style:style style:name="DEDUPK-A" style:family="table-column">'
+        '<style:table-column-properties style:column-width="1in"/></style:style>'
+    )
+    body = (
+        '<table:table table:name="DedupColumn">'
+        '<table:table-column table:style-name="DEDUPK-A" table:number-columns-repeated="2"/>'
+        '<table:table-column table:style-name="DEDUPK-B"/>'
+        "<table:table-row>"
+        "<table:table-cell><text:p>a</text:p></table:table-cell>"
+        "<table:table-cell><text:p>b</text:p></table:table-cell>"
+        "<table:table-cell><text:p>c</text:p></table:table-cell>"
+        "</table:table-row></table:table>"
+    )
+    with zipfile.ZipFile(BASE) as source:
+        content = source.read("content.xml").decode()
+        assert content.count(AUTO_CLOSE) == 1
+        assert content.count(TEXT_CLOSE) == 1
+        content = content.replace(AUTO_CLOSE, styles + AUTO_CLOSE, 1)
+        content = content.replace(TEXT_CLOSE, body + TEXT_CLOSE, 1)
+        _repack(source, dest, {"content.xml": content})
+
+
+def build_dedup_table_fixture(dest: pathlib.Path) -> None:
+    """The same duplicate-definition witness for the table fence, with the
+    table named after its style as generators do."""
+    styles = (
+        '<style:style style:name="DEDUPT-A" style:family="table">'
+        '<style:table-properties style:width="4in" table:align="left"/></style:style>'
+        '<style:style style:name="DEDUPT-B" style:family="table">'
+        '<style:table-properties style:width="5in" table:align="left"/></style:style>'
+        '<style:style style:name="DEDUPT-A" style:family="table">'
+        '<style:table-properties style:width="4in" table:align="left"/></style:style>'
+    )
+    body = (
+        '<table:table table:name="DEDUPT-A" table:style-name="DEDUPT-A">'
+        "<table:table-column/><table:table-row>"
+        "<table:table-cell><text:p>x</text:p></table:table-cell>"
+        "</table:table-row></table:table>"
+    )
+    with zipfile.ZipFile(BASE) as source:
+        content = source.read("content.xml").decode()
+        assert content.count(AUTO_CLOSE) == 1
+        assert content.count(TEXT_CLOSE) == 1
+        content = content.replace(AUTO_CLOSE, styles + AUTO_CLOSE, 1)
+        content = content.replace(TEXT_CLOSE, body + TEXT_CLOSE, 1)
+        _repack(source, dest, {"content.xml": content})
+
+
 def build_settings_fixture(dest: pathlib.Path) -> None:
     """A settings part inside the operation's deliberately narrow applicability fence."""
     settings = (
@@ -606,6 +662,8 @@ WITNESSES: dict[tuple[str, str | None], object] = {
     ("converge_duplicate_automatic_styles", "table"): build_table_fixture,
     ("delete_duplicate_automatic_style_definitions", "table-cell"): build_dedup_cell_fixture,
     ("delete_duplicate_automatic_style_definitions", "table-row"): build_dedup_row_fixture,
+    ("delete_duplicate_automatic_style_definitions", "table-column"): build_dedup_column_fixture,
+    ("delete_duplicate_automatic_style_definitions", "table"): build_dedup_table_fixture,
     ("delete_unused_converted_named_styles", None): build_converted_fixture,
     ("rename_converted_named_styles", None): build_converted_fixture,
     ("bind_document_settings", None): build_settings_fixture,

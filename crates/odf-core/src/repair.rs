@@ -87,21 +87,21 @@ pub enum StyleFamily {
     /// only rewritable carrier is `table:table-row/@table:style-name`;
     /// extension-namespace rows remain outside the repair fence.
     TableRow,
-    /// `table-column`. Convergence and unused-style deletion accept this
-    /// family; duplicate-definition deletion does not. Its only rewritable
-    /// carrier is `table:table-column/@table:style-name`, wherever the
-    /// column sits (directly in the table or inside a column group, header,
-    /// or columns container — the projection walks all of them). A column
-    /// with `table:number-columns-repeated` is one carrier. Extension-namespace
+    /// `table-column`. All three automatic-style operations accept this
+    /// family. Its only rewritable carrier is
+    /// `table:table-column/@table:style-name`, wherever the column sits
+    /// (directly in the table or inside a column group, header, or columns
+    /// container — the projection walks all of them). A column with
+    /// `table:number-columns-repeated` is one carrier. Extension-namespace
     /// columns remain outside the repair fence, as extension-namespace rows
     /// do for `table-row`.
     TableColumn,
-    /// `table`. Convergence and unused-style deletion accept this family;
-    /// duplicate-definition deletion does not. Its only rewritable carrier is
-    /// `table:table/@table:style-name`; `loext:table` remains outside the
-    /// repair fence. A table's own `table:name` is not a style reference,
-    /// even when a generator names the table after its automatic style, so
-    /// neither the convergence gate nor the deletion scan counts it.
+    /// `table`. All three automatic-style operations accept this family.
+    /// Its only rewritable carrier is `table:table/@table:style-name`;
+    /// `loext:table` remains outside the repair fence. A table's own
+    /// `table:name` is not a style reference, even when a generator names
+    /// the table after its automatic style, so neither the convergence gate
+    /// nor the deletion scan counts it.
     Table,
 }
 
@@ -394,7 +394,10 @@ impl RepairOperation {
             // acceptance surface.
             Self::RenameConvertedNamedStyles => 4,
             // v1 starts with the measured table-cell and table-row fence.
-            Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => 1,
+            // v2: the fence also accepts table-column and table, where
+            // generators write the same automatic style name more than once —
+            // expanding the acceptance surface. The semantics are unchanged.
+            Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => 2,
             Self::BindDocumentSettings | Self::CompleteLayoutGrid => 1,
         }
     }
@@ -12226,6 +12229,221 @@ mod tests {
         .into_bytes();
         assert_eq!(
             dedup_error_with_styles(&dedup_content(&dedup_view(), None), &styles).as_deref(),
+            Some("REPAIR_DUPLICATE_DEFINITION_OUTSIDE_VIEW")
+        );
+    }
+
+    fn dedup_op(style_family: StyleFamily) -> RepairOperation {
+        RepairOperation::DeleteDuplicateAutomaticStyleDefinitions { style_family }
+    }
+
+    /// The code `operation` refuses `content` with, given `styles` as `styles.xml`.
+    fn refusal(operation: &RepairOperation, content: &[u8], styles: &[u8]) -> Option<String> {
+        execute_repair_operation(
+            content,
+            styles,
+            &crate::package_update::ExtraParts::default(),
+            operation,
+            &control(),
+        )
+        .err()
+        .map(|error| error.diagnostic().code.clone())
+    }
+
+    /// A `styles.xml` whose automatic styles are `automatic`.
+    fn styles_part_with(automatic: &str) -> Vec<u8> {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:table="{TABLE_NAMESPACE}" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:automatic-styles>{automatic}</office:automatic-styles><office:styles/></office:document-styles>"#
+        )
+        .into_bytes()
+    }
+
+    fn reserialized(content: &[u8]) -> String {
+        let (xot, document) = parse(content, &control()).unwrap();
+        String::from_utf8(serialize(&xot, document, &control()).unwrap()).unwrap()
+    }
+
+    /// Two columns for five cells: `C1` names a column repeated three times and
+    /// `C2` one repeated twice.
+    const DEDUP_COLUMNS: &str = concat!(
+        r#"<table:table-column table:style-name="C1" table:number-columns-repeated="3"/>"#,
+        r#"<table:table-column table:style-name="C2" table:number-columns-repeated="2"/>"#
+    );
+
+    /// `C1` is defined twice identically, with `C2` (identical apart from its
+    /// name) between the copies. Deduplication keeps the first `C1`, removes the
+    /// second, and changes nothing else; convergence refuses the source while
+    /// `C1` is doubly defined and succeeds on the deduplicated output.
+    #[test]
+    fn duplicate_column_definition_is_removed_and_unblocks_convergence() {
+        let source = column_table_content(
+            &format!(
+                "{}{}{}",
+                column_style("C1", "2cm"),
+                column_style("C2", "2cm"),
+                column_style("C1", "2cm")
+            ),
+            DEDUP_COLUMNS,
+        );
+        let (deduplicated, outcome) = pipeline_step(&source, &dedup_op(StyleFamily::TableColumn));
+        let metric = outcome.unwrap();
+        assert_eq!((metric.before, metric.after), (1, 0));
+        // Exactly the source without the second `C1`: the surviving copy is
+        // the one before `C2`, and every column reference is unchanged.
+        let expected = column_table_content(
+            &format!("{}{}", column_style("C1", "2cm"), column_style("C2", "2cm")),
+            DEDUP_COLUMNS,
+        );
+        assert_eq!(
+            String::from_utf8(deduplicated.clone()).unwrap(),
+            reserialized(&expected)
+        );
+
+        let (unchanged, outcome) = pipeline_step(&source, &converge_column_op());
+        assert_eq!(
+            outcome.unwrap_err().diagnostic().code,
+            "REPAIR_DUPLICATE_STYLE_DEFINITION",
+            "convergence refuses the source while C1 is doubly defined"
+        );
+        assert_eq!(unchanged, source);
+
+        let (converged, outcome) = pipeline_step(&deduplicated, &converge_column_op());
+        let metric = outcome.unwrap();
+        assert_eq!(
+            (metric.before, metric.after),
+            (1, 0),
+            "the repeated C2 column is one carrier"
+        );
+        let output = String::from_utf8(converged).unwrap();
+        assert!(!output.contains(r#"table:style-name="C2""#));
+        assert_eq!(output.matches(r#"table:style-name="C1""#).count(), 2);
+    }
+
+    #[test]
+    fn duplicate_column_definition_refuses_divergent_copies_and_a_copy_in_styles_xml() {
+        let operation = dedup_op(StyleFamily::TableColumn);
+        let divergent = column_table_content(
+            &format!(
+                "{}{}{}",
+                column_style("C1", "2cm"),
+                column_style("C2", "2cm"),
+                column_style("C1", "3cm")
+            ),
+            DEDUP_COLUMNS,
+        );
+        assert_eq!(
+            refusal(&operation, &divergent, &minimal_styles()).as_deref(),
+            Some("REPAIR_DIVERGENT_DUPLICATE_STYLE_DEFINITION")
+        );
+        let identical = column_table_content(
+            &format!(
+                "{}{}{}",
+                column_style("C1", "2cm"),
+                column_style("C2", "2cm"),
+                column_style("C1", "2cm")
+            ),
+            DEDUP_COLUMNS,
+        );
+        assert_eq!(
+            refusal(
+                &operation,
+                &identical,
+                &styles_part_with(&column_style("C1", "2cm"))
+            )
+            .as_deref(),
+            Some("REPAIR_DUPLICATE_DEFINITION_OUTSIDE_VIEW")
+        );
+    }
+
+    /// The generator shape: each table is named after its automatic style, and
+    /// `Table1` is defined twice identically with `Table2` (identical apart from
+    /// its name) between the copies.
+    #[test]
+    fn duplicate_table_definition_is_removed_and_unblocks_convergence() {
+        let body = |second: &str| {
+            format!(
+                "{}{}",
+                named_table("Table1", "Table1"),
+                named_table("Table2", second)
+            )
+        };
+        let source = table_family_content(
+            &format!(
+                "{}{}{}",
+                table_family_style("Table1", "10cm"),
+                table_family_style("Table2", "10cm"),
+                table_family_style("Table1", "10cm")
+            ),
+            &body("Table2"),
+        );
+        let (deduplicated, outcome) = pipeline_step(&source, &dedup_op(StyleFamily::Table));
+        let metric = outcome.unwrap();
+        assert_eq!((metric.before, metric.after), (1, 0));
+        // Exactly the source without the second `Table1`.
+        let styles = format!(
+            "{}{}",
+            table_family_style("Table1", "10cm"),
+            table_family_style("Table2", "10cm")
+        );
+        assert_eq!(
+            String::from_utf8(deduplicated.clone()).unwrap(),
+            reserialized(&table_family_content(&styles, &body("Table2")))
+        );
+
+        let (unchanged, outcome) = pipeline_step(&source, &converge_table_op());
+        assert_eq!(
+            outcome.unwrap_err().diagnostic().code,
+            "REPAIR_DUPLICATE_STYLE_DEFINITION",
+            "convergence refuses the source while Table1 is doubly defined"
+        );
+        assert_eq!(unchanged, source);
+
+        let (converged, outcome) = pipeline_step(&deduplicated, &converge_table_op());
+        let metric = outcome.unwrap();
+        assert_eq!((metric.before, metric.after), (1, 0));
+        assert_eq!(
+            String::from_utf8(converged).unwrap(),
+            reserialized(&table_family_content(&styles, &body("Table1")))
+        );
+    }
+
+    #[test]
+    fn duplicate_table_definition_refuses_divergent_copies_and_a_copy_in_styles_xml() {
+        let operation = dedup_op(StyleFamily::Table);
+        let body = format!(
+            "{}{}",
+            named_table("Table1", "Table1"),
+            named_table("Table2", "Table2")
+        );
+        let divergent = table_family_content(
+            &format!(
+                "{}{}{}",
+                table_family_style("Table1", "10cm"),
+                table_family_style("Table2", "10cm"),
+                table_family_style("Table1", "12cm")
+            ),
+            &body,
+        );
+        assert_eq!(
+            refusal(&operation, &divergent, &minimal_styles()).as_deref(),
+            Some("REPAIR_DIVERGENT_DUPLICATE_STYLE_DEFINITION")
+        );
+        let identical = table_family_content(
+            &format!(
+                "{}{}{}",
+                table_family_style("Table1", "10cm"),
+                table_family_style("Table2", "10cm"),
+                table_family_style("Table1", "10cm")
+            ),
+            &body,
+        );
+        assert_eq!(
+            refusal(
+                &operation,
+                &identical,
+                &styles_part_with(&table_family_style("Table1", "10cm"))
+            )
+            .as_deref(),
             Some("REPAIR_DUPLICATE_DEFINITION_OUTSIDE_VIEW")
         );
     }

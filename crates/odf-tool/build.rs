@@ -52,7 +52,7 @@ fn main() {
     );
     let delete_duplicate_automatic_style_definitions = asset(
         &root,
-        "schemas/operations/delete_duplicate_automatic_style_definitions-v1.schema.json",
+        "schemas/operations/delete_duplicate_automatic_style_definitions-v2.schema.json",
     );
     let bind_document_settings = asset(
         &root,

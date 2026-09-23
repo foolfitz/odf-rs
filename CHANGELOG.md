@@ -83,6 +83,19 @@ assets are recorded here.
   v15 and converge v20, and requests naming those versions are rejected.
   `delete_duplicate_automatic_style_definitions` keeps its `table-cell` /
   `table-row` fence.
+- **Duplicate-definition deletion covers table columns and tables.**
+  `delete_duplicate_automatic_style_definitions` v2 accepts `styleFamily:
+  "table-column"` and `"table"` in addition to `table-cell` and `table-row`.
+  In real documents, generators write the same automatic column style name
+  and the same automatic table style name more than once, and convergence
+  refuses such a document while the name stays doubly defined; removing the
+  surplus identical copies first lets convergence run. The semantics are
+  unchanged: the first copy is kept, divergent copies refuse the document,
+  and a duplicated name also defined outside the inspected container,
+  including in `styles.xml`, refuses it. `paragraph`, `text`, and `graphic`
+  remain refused. The accepted-input change replaces v1, whose registry row
+  and schema are retained with `production: false`; requests naming v1 are
+  rejected. Rotated `protocolSchemaSha256` and `operationRegistrySha256`.
 - **Empty presentation style references are absent.** `table:style-name`,
   `text:style-name`, `text:cond-style-name`, `text:visited-style-name`,
   `table:paragraph-style-name`, and
@@ -423,7 +436,11 @@ Two changes bumped many operations at once:
 - v2 → v3: [header classification](#deflate-header).
 - v3 → v4: [version routing](#version-routing).
 
-#### `delete_duplicate_automatic_style_definitions` (current: v1)
+#### `delete_duplicate_automatic_style_definitions` (current: v2)
 
 - v1 is the first version. Its measured style-family fence is `table-cell |
   table-row`.
+- v1 → v2: `styleFamily` now also accepts `table-column` and `table`, where
+  generators write the same automatic style name more than once and
+  convergence refuses the document until the surplus copies are removed
+  (accepted-input surface expanded; semantics unchanged).

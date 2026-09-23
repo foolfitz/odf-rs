@@ -1260,7 +1260,7 @@ fn active_repair_capabilities() -> Vec<Value> {
     vec![
         json!({ "name": "delete_unused_automatic_styles", "operationVersion": 16 }),
         json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 21 }),
-        json!({ "name": "delete_duplicate_automatic_style_definitions", "operationVersion": 1 }),
+        json!({ "name": "delete_duplicate_automatic_style_definitions", "operationVersion": 2 }),
         json!({ "name": "bind_document_settings", "operationVersion": 1 }),
         json!({ "name": "complete_layout_grid", "operationVersion": 1 }),
         json!({ "name": "rename_converted_named_styles", "operationVersion": 4 }),
@@ -1518,7 +1518,7 @@ fn verified_renamed_projection(
 /// `target.styleFamily` is resolved **per operation**. The three automatic-style
 /// operations share the `StyleFamily` type but keep separate fences: convergence and
 /// unused-style deletion accept six families, while duplicate-definition deletion is
-/// limited to table cells and rows. Changing one table does not move the others.
+/// limited to the four table families. Changing one table does not move the others.
 fn repair_style_family(
     value: &Value,
     accepted: &[(&str, StyleFamily)],
@@ -1557,9 +1557,17 @@ const CONVERGE_STYLE_FAMILIES: &[(&str, StyleFamily)] = &[
 /// The measured fence for duplicate-definition deletion. Supporting a
 /// family requires evidence that its duplicate-name refusal occurs there;
 /// projection coverage alone is not enough to widen this list.
+///
+/// `table-column` and `table` meet that bar: in real documents, generators
+/// write the same automatic column style name, and the same automatic table
+/// style name, more than once, and convergence refuses those documents while
+/// the name stays doubly defined. A family convergence accepts without that
+/// evidence stays outside this list.
 const DEDUP_STYLE_FAMILIES: &[(&str, StyleFamily)] = &[
     ("table-cell", StyleFamily::TableCell),
     ("table-row", StyleFamily::TableRow),
+    ("table-column", StyleFamily::TableColumn),
+    ("table", StyleFamily::Table),
 ];
 
 fn parse_repair_operation(value: &Value) -> Result<RepairOperation, ProtocolFailure> {
@@ -2385,7 +2393,7 @@ fn active_capabilities() -> Vec<Value> {
 mod tests {
     /// `repair_style_family` resolves per operation. Convergence and unused-style
     /// deletion have the six-family fence; definition deduplication has its measured
-    /// two-family fence. The tables are written and tested separately.
+    /// four-family fence. The tables are written and tested separately.
     #[test]
     fn automatic_style_repairs_keep_their_operation_specific_family_fences() {
         use super::{
@@ -2449,14 +2457,30 @@ mod tests {
         assert!(parse_repair_operation(&converge_row).is_ok());
 
         let dedup_names: Vec<&str> = DEDUP_STYLE_FAMILIES.iter().map(|(name, _)| *name).collect();
-        assert_eq!(dedup_names, ["table-cell", "table-row"]);
-        for family in ["table-cell", "table-row"] {
+        assert_eq!(
+            dedup_names,
+            ["table-cell", "table-row", "table-column", "table"],
+            "definition deduplication accepts exactly the four table families"
+        );
+        for (family, style_family) in [
+            ("table-cell", StyleFamily::TableCell),
+            ("table-row", StyleFamily::TableRow),
+            ("table-column", StyleFamily::TableColumn),
+            ("table", StyleFamily::Table),
+        ] {
             let request = json!({"name": "delete_duplicate_automatic_style_definitions", "target": {"styleFamily": family}});
-            assert!(parse_repair_operation(&request).is_ok());
+            assert_eq!(
+                parse_repair_operation(&request).unwrap(),
+                RepairOperation::DeleteDuplicateAutomaticStyleDefinitions { style_family },
+                "definition deduplication × {family} must resolve to the {family} family"
+            );
         }
-        for family in ["paragraph", "text", "table-column", "table", "graphic"] {
+        for family in ["paragraph", "text", "graphic"] {
             let request = json!({"name": "delete_duplicate_automatic_style_definitions", "target": {"styleFamily": family}});
-            assert!(parse_repair_operation(&request).is_err());
+            assert!(
+                parse_repair_operation(&request).is_err(),
+                "definition deduplication must still refuse {family}"
+            );
         }
     }
 
@@ -3285,7 +3309,7 @@ mod tests {
             ("rename_converted_named_styles", 4, None),
             (
                 "delete_duplicate_automatic_style_definitions",
-                1,
+                2,
                 Some("table-cell"),
             ),
             ("bind_document_settings", 1, None),

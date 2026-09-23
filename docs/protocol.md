@@ -145,6 +145,7 @@ example, produced by running `odf-tool protocol` against the
       "repairOperations": [
         { "name": "delete_unused_automatic_styles", "operationVersion": 16 },
         { "name": "converge_duplicate_automatic_styles", "operationVersion": 21 },
+        { "name": "delete_duplicate_automatic_style_definitions", "operationVersion": 2 },
         { "name": "bind_document_settings", "operationVersion": 1 },
         { "name": "complete_layout_grid", "operationVersion": 1 },
         { "name": "rename_converted_named_styles", "operationVersion": 4 },
@@ -368,7 +369,7 @@ registry and the schema files cannot silently drift apart.
 | `converge_duplicate_automatic_styles` | 21 | Converges the users of a group of fully duplicate paragraph, text, table-cell, table-row, table-column, or table automatic styles in text or presentation documents onto a single canonical style. A table's own `table:name` is not a reference. Empty presentation style references in the supported attribute set are absent; non-empty row and column defaults are rewritable table-cell references. Does not delete any definitions. |
 | `rename_converted_named_styles` | 4 | Renames named styles under `office:styles` in `styles.xml` that match the converted-document fingerprint and have at least one reference, rewriting all of their references. |
 | `delete_unused_converted_named_styles` | 4 | Deletes named styles under `office:styles` in `styles.xml` that match the converted-document fingerprint and have zero references anywhere in the package. |
-| `delete_duplicate_automatic_style_definitions` | 1 | Removes surplus identical table-cell or table-row automatic-style definitions with the same name, keeping the first definition and every reference unchanged. |
+| `delete_duplicate_automatic_style_definitions` | 2 | Removes surplus identical table-cell, table-row, table-column, or table automatic-style definitions with the same name, keeping the first definition and every reference unchanged. |
 | `bind_document_settings` | 1 | Binds the OpenOffice settings namespace and writes the closed two-item Word compatibility setting set when `settings.xml` contains no configuration items. |
 | `complete_layout_grid` | 1 | Supplies the missing base and ruby heights for text-grid declarations whose pitch can be derived entirely from their page layout. |
 

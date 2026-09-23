@@ -379,7 +379,7 @@ class TableRepairTests(unittest.TestCase):
         self.assertIn("TBLP-USED", after)
         self.assertIn((TABLE_TABLE, "Table7"), table_names(final_root))
 
-    def test_registry_declares_table_for_both_operations_only(self) -> None:
+    def test_registry_declares_table_for_the_three_automatic_style_operations(self) -> None:
         for operation in (CONVERGE, DELETE):
             (entry,) = [
                 entry
@@ -390,12 +390,16 @@ class TableRepairTests(unittest.TestCase):
                 entry["styleFamily"],
                 ["paragraph", "text", "table-cell", "table-row", "table-column", "table"],
             )
+        # Definition deduplication keeps its own, narrower fence: the four
+        # table families, without paragraph or text.
         (entry,) = [
             entry
             for entry in REGISTRY["repairOperations"]
             if entry["name"] == DEDUP and entry.get("production")
         ]
-        self.assertEqual(entry["styleFamily"], ["table-cell", "table-row"])
+        self.assertEqual(
+            entry["styleFamily"], ["table-cell", "table-row", "table-column", "table"]
+        )
 
 
 if __name__ == "__main__":

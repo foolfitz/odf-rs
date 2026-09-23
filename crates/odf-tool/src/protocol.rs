@@ -77,9 +77,9 @@ const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 5] = [
     ),
     (
         "delete_duplicate_automatic_style_definitions",
-        "schemas/operations/delete_duplicate_automatic_style_definitions-v1.schema.json",
+        "schemas/operations/delete_duplicate_automatic_style_definitions-v2.schema.json",
         env!("ODF_RS_DELETE_DUPLICATE_AUTOMATIC_STYLE_DEFINITIONS_SCHEMA_SHA256"),
-        1,
+        2,
     ),
     (
         "bind_document_settings",
@@ -947,7 +947,7 @@ fn valid_repair_operation_request(operation: &Value) -> bool {
         | (Some("converge_duplicate_automatic_styles"), Some(21)) => {
             matches!(document_family, Some("text" | "presentation"))
         }
-        (Some("delete_duplicate_automatic_style_definitions"), Some(1))
+        (Some("delete_duplicate_automatic_style_definitions"), Some(2))
         | (Some("bind_document_settings"), Some(1))
         | (Some("complete_layout_grid"), Some(1))
         | (Some("delete_unused_converted_named_styles"), Some(4))
@@ -2448,14 +2448,18 @@ mod tests {
             "bind_document_settings",
             "complete_layout_grid",
         ] {
-            let version = if matches!(
-                name,
-                "delete_unused_converted_named_styles" | "rename_converted_named_styles"
-            ) {
-                4
-            } else {
-                1
+            let version = match name {
+                "delete_unused_converted_named_styles" | "rename_converted_named_styles" => 4,
+                "delete_duplicate_automatic_style_definitions" => 2,
+                _ => 1,
             };
+            // The text request at the same version is accepted, so the presentation
+            // refusal below is about the document family, not an unknown version.
+            assert!(valid_repair_operation_request(&json!({
+                "name": name,
+                "operationVersion": version,
+                "target": {"documentFamily": "text"}
+            })));
             assert!(!valid_repair_operation_request(&json!({
                 "name": name,
                 "operationVersion": version,
@@ -2830,11 +2834,11 @@ mod tests {
             .collect();
         assert_eq!(
             declaring.len(),
-            20,
-            "twenty records must declare a hash: current and superseded automatic-style \
-             operations, definition deduplication, the two converted-style operations, \
-             the two document-scoped additions, and the test-build-only experimental \
-             operation"
+            21,
+            "twenty-one records must declare a hash: current and superseded automatic-style \
+             operations, current and superseded definition deduplication, the two \
+             converted-style operations, the two document-scoped additions, and the \
+             test-build-only experimental operation"
         );
         assert!(
             declaring

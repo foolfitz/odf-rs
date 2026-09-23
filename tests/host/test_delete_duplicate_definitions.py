@@ -1,21 +1,32 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Protocol coverage for delete_duplicate_automatic_style_definitions v1."""
+"""Protocol coverage for delete_duplicate_automatic_style_definitions.
+
+The live version is read from the registry. The table-column and table
+witnesses also run convergence, which refuses a source while a name it would
+rewrite is doubly defined and succeeds once the surplus copy is gone.
+"""
 
 import hashlib
 import io
 import json
+import os
 import pathlib
+import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 
 from odf_rs_host import RustToolHost, ToolConfig
+from odf_rs_host.protocol import ProtocolError
+from odf_rs_host.schema import SchemaViolation, StrictSchema
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = ROOT / "target/debug/odf-tool"
 REGISTRY = json.loads((ROOT / "schemas/operations/registry.json").read_text())
 OPERATION = "delete_duplicate_automatic_style_definitions"
+CONVERGE = "converge_duplicate_automatic_styles"
 
 OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 STYLE = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
@@ -30,6 +41,11 @@ DIVERGENT_MESSAGE = (
 OUTSIDE_VIEW_MESSAGE = (
     "The source defines a duplicated automatic style name outside the container "
     "the repair inspects"
+)
+# Convergence's refusal of a name it would rewrite that is defined twice.
+DOUBLY_DEFINED_MESSAGE = (
+    "The source declares the same automatic style name more than once in the "
+    "target style family"
 )
 
 
@@ -64,6 +80,20 @@ def row(name: str, height: str) -> str:
     )
 
 
+def column(name: str, width: str) -> str:
+    return (
+        f'<style:style style:name="{name}" style:family="table-column">'
+        f'<style:table-column-properties style:column-width="{width}"/></style:style>'
+    )
+
+
+def table_style(name: str, width: str) -> str:
+    return (
+        f'<style:style style:name="{name}" style:family="table">'
+        f'<style:table-properties style:width="{width}"/></style:style>'
+    )
+
+
 CELL_BODY = (
     '<table:table table:name="T1"><table:table-row>'
     '<table:table-cell table:style-name="A"><text:p>a</text:p></table:table-cell>'
@@ -76,7 +106,33 @@ ROW_BODY = (
     "<table:table-cell><text:p>x</text:p></table:table-cell>"
     "</table:table-row></table:table>"
 )
+# `COLD-A`'s only user is a column repeated three times.
+COLUMN_BODY = (
+    '<table:table table:name="ColumnWitness">'
+    '<table:table-column table:style-name="COLD-A" table:number-columns-repeated="3"/>'
+    '<table:table-column table:style-name="COLD-B"/>'
+    "<table:table-row>"
+    + "".join(
+        f"<table:table-cell><text:p>{index}</text:p></table:table-cell>"
+        for index in range(4)
+    )
+    + "</table:table-row></table:table>"
+)
+# The generator shape: each table is named after its automatic style.
+TABLE_BODY = "".join(
+    f'<table:table table:name="{name}" table:style-name="{name}">'
+    "<table:table-column/><table:table-row>"
+    "<table:table-cell><text:p>x</text:p></table:table-cell>"
+    "</table:table-row></table:table>"
+    for name in ("TABD-A", "TABD-B")
+)
 VIEW = cell("A", "0.1cm") + cell("B", "0.2cm") + cell("A", "0.1cm")
+# `-A` is defined twice identically, with `-B` (identical apart from its name)
+# between the copies.
+COLUMN_VIEW = column("COLD-A", "1in") + column("COLD-B", "1in") + column("COLD-A", "1in")
+TABLE_VIEW = (
+    table_style("TABD-A", "4in") + table_style("TABD-B", "4in") + table_style("TABD-A", "4in")
+)
 
 
 def content_xml(first: str, second: str = "", body: str = CELL_BODY) -> bytes:
@@ -140,6 +196,33 @@ def package_bytes(content: bytes, styles: bytes | None = None) -> bytes:
     return stream.getvalue()
 
 
+TABLE_STYLE_NAME = f"{{{TABLE}}}style-name"
+TABLE_COLUMNS_REPEATED = f"{{{TABLE}}}number-columns-repeated"
+
+
+def content_tree(path: pathlib.Path) -> ET.Element:
+    with zipfile.ZipFile(path) as archive:
+        return ET.fromstring(archive.read("content.xml"))
+
+
+def automatic_style_list(path: pathlib.Path) -> list[tuple[str, bytes]]:
+    """The first automatic-style container's styles, in document order, with
+    repeated names kept."""
+    holder = content_tree(path).find(f"{{{OFFICE}}}automatic-styles")
+    assert holder is not None
+    return [
+        (child.get(f"{{{STYLE}}}name"), ET.tostring(child))
+        for child in holder
+        if child.tag == f"{{{STYLE}}}style"
+    ]
+
+
+def body_bytes(path: pathlib.Path) -> bytes:
+    body = content_tree(path).find(f"{{{OFFICE}}}body")
+    assert body is not None
+    return ET.tostring(body)
+
+
 class DeleteDuplicateDefinitionsHostTests(unittest.TestCase):
     def setUp(self) -> None:
         if not BINARY.is_file():
@@ -167,17 +250,19 @@ class DeleteDuplicateDefinitionsHostTests(unittest.TestCase):
         style_family: str = "table-cell",
         output: str = "output/fixed.odt",
         plan_sha256: str | None = None,
+        operation: str = OPERATION,
+        source: str = "doc.odt",
     ) -> dict:
         request = {
             "protocolVersion": 1,
             "requestId": f"dedup-{mode}",
             "action": "repair",
-            "source": "doc.odt",
+            "source": source,
             "expectedSourceSha256": digest,
             "output": output,
             "operations": [{
-                "name": OPERATION,
-                "operationVersion": VERSION,
+                "name": operation,
+                "operationVersion": production_version(operation),
                 "target": {
                     "documentFamily": "text",
                     "scope": "document",
@@ -197,17 +282,40 @@ class DeleteDuplicateDefinitionsHostTests(unittest.TestCase):
         except Exception as error:
             self.fail(f"{OPERATION} v{VERSION} must be dispatchable: {error}")
 
-    def plan_commit(self, digest: str, *, style_family: str = "table-cell"):
-        plan = self.invoke(self.request(digest, "plan", style_family=style_family))
+    def plan_commit(self, digest: str, *, style_family: str = "table-cell", **routing):
+        """Plan and commit; `routing` may name another operation, source, or output."""
+        plan = self.invoke(self.request(digest, "plan", style_family=style_family, **routing))
         self.assertEqual(plan.exit_code, 0, plan.response)
         commit = self.invoke(self.request(
             digest,
             "commit",
             style_family=style_family,
             plan_sha256=plan.response["result"]["planSha256"],
+            **routing,
         ))
         self.assertEqual(commit.exit_code, 0, commit.response)
         return plan, commit
+
+    def tool_response(self, request: dict) -> tuple[int, dict]:
+        """Send a request straight to the tool, bypassing the host's own schema check."""
+        completed = subprocess.run(
+            [
+                os.fspath(BINARY.resolve()),
+                "protocol",
+                "--workspace",
+                os.fspath(self.workspace),
+                "--assets",
+                os.fspath(ROOT.resolve()),
+            ],
+            input=json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=self.workspace,
+            env={"LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"},
+            timeout=75,
+            check=False,
+        )
+        return completed.returncode, json.loads(completed.stdout)
 
     def repaired_content(self) -> str:
         with zipfile.ZipFile(self.workspace / "output/fixed.odt") as archive:
@@ -220,7 +328,9 @@ class DeleteDuplicateDefinitionsHostTests(unittest.TestCase):
         )
         schema_bytes = (ROOT / entry["schemaPath"]).read_bytes()
         self.assertEqual(entry["schemaSha256"], sha256(schema_bytes))
-        self.assertEqual(entry["styleFamily"], ["table-cell", "table-row"])
+        self.assertEqual(
+            entry["styleFamily"], ["table-cell", "table-row", "table-column", "table"]
+        )
         self.assertEqual(entry["metricName"], "redundantIdenticalStyleDefinitions")
         self.assertEqual(entry["declaredParts"], ["content.xml"])
 
@@ -260,12 +370,52 @@ class DeleteDuplicateDefinitionsHostTests(unittest.TestCase):
 
     def test_other_families_are_outside_the_schema_fence(self) -> None:
         digest = self.stage(content_xml(VIEW))
-        for family in ("paragraph", "text", "table", "graphic"):
-            with self.subTest(family=family), self.assertRaises(Exception):
-                self.host.invoke(self.request(digest, "plan", style_family=family))
+        for family in ("paragraph", "text", "graphic"):
+            with self.subTest(family=family, layer="host schema"):
+                with self.assertRaises(ProtocolError):
+                    self.host.invoke(self.request(digest, "plan", style_family=family))
+            with self.subTest(family=family, layer="tool"):
+                code, response = self.tool_response(
+                    self.request(digest, "plan", style_family=family)
+                )
+                self.assertEqual(code, 2, response)
+                self.assertEqual(response["error"]["code"], "PROTOCOL_INVALID_REQUEST")
+        # The retired v1 schema admitted only the first two table families.
+        (retired,) = [
+            entry
+            for entry in REGISTRY["repairOperations"]
+            if entry["name"] == OPERATION
+            and entry["operationVersion"] == 1
+            and entry["production"] is False
+        ]
+        schema = StrictSchema(json.loads((ROOT / retired["schemaPath"]).read_text()))
+        for family, admitted in (
+            ("table-cell", True),
+            ("table-row", True),
+            ("table-column", False),
+            ("table", False),
+        ):
+            with self.subTest(version=1, family=family):
+                value = {
+                    "name": OPERATION,
+                    "operationVersion": 1,
+                    "target": {
+                        "documentFamily": "text",
+                        "scope": "document",
+                        "styleFamily": family,
+                    },
+                    "arguments": {},
+                }
+                if admitted:
+                    schema.validate(value)
+                else:
+                    with self.assertRaises(SchemaViolation):
+                        schema.validate(value)
 
-    def assert_refused(self, digest: str, message: str) -> None:
-        result = self.invoke(self.request(digest, "plan"))
+    def assert_refused(
+        self, digest: str, message: str, *, style_family: str = "table-cell"
+    ) -> None:
+        result = self.invoke(self.request(digest, "plan", style_family=style_family))
         self.assertEqual(result.exit_code, 5, result.response)
         self.assertEqual(
             result.response["error"]["code"],
@@ -273,6 +423,105 @@ class DeleteDuplicateDefinitionsHostTests(unittest.TestCase):
         )
         self.assertEqual(result.response["error"]["message"], message)
         self.assertFalse((self.workspace / "output/fixed.odt").exists())
+
+    def deduplicate_then_converge(self, family: str, view: str, body: str, doubled: str):
+        """Run the new-family witness and return the converged content tree.
+
+        Convergence refuses the source while `doubled` is defined twice.
+        Deduplication then removes exactly the second copy and leaves the body,
+        and so every reference, unchanged. Convergence succeeds on its output.
+        """
+        digest = self.stage(content_xml(view, body=body))
+        source = self.workspace / "doc.odt"
+
+        refused = self.invoke(
+            self.request(digest, "plan", style_family=family, operation=CONVERGE)
+        )
+        self.assertEqual(refused.exit_code, 5, refused.response)
+        self.assertEqual(refused.response["error"]["code"], "REPAIR_PRECONDITION_UNSUPPORTED")
+        self.assertEqual(refused.response["error"]["message"], DOUBLY_DEFINED_MESSAGE)
+
+        plan, _ = self.plan_commit(digest, style_family=family)
+        metric = plan.response["result"]["operations"][0]["metric"]
+        self.assertEqual(metric["name"], "redundantIdenticalStyleDefinitions")
+        self.assertEqual((metric["before"], metric["after"]), (1, 0))
+        fixed = self.workspace / "output/fixed.odt"
+        before = automatic_style_list(source)
+        second = [index for index, (name, _) in enumerate(before) if name == doubled][1]
+        self.assertEqual(
+            automatic_style_list(fixed),
+            before[:second] + before[second + 1:],
+            "exactly the second copy is removed; the first keeps its place",
+        )
+        self.assertEqual(body_bytes(fixed), body_bytes(source))
+
+        (self.workspace / "step2.odt").write_bytes(fixed.read_bytes())
+        plan, _ = self.plan_commit(
+            sha256(fixed.read_bytes()),
+            style_family=family,
+            operation=CONVERGE,
+            source="step2.odt",
+            output="output/converged.odt",
+        )
+        metric = plan.response["result"]["operations"][0]["metric"]
+        self.assertEqual((metric["before"], metric["after"]), (1, 0))
+        return content_tree(self.workspace / "output/converged.odt")
+
+    def test_table_column_duplicate_is_removed_and_unblocks_convergence(self) -> None:
+        converged = self.deduplicate_then_converge(
+            "table-column", COLUMN_VIEW, COLUMN_BODY, "COLD-A"
+        )
+        self.assertEqual(
+            [
+                (element.get(TABLE_STYLE_NAME), element.get(TABLE_COLUMNS_REPEATED))
+                for element in converged.iter(f"{{{TABLE}}}table-column")
+            ],
+            [("COLD-A", "3"), ("COLD-A", None)],
+        )
+
+    def test_table_duplicate_is_removed_and_unblocks_convergence(self) -> None:
+        converged = self.deduplicate_then_converge("table", TABLE_VIEW, TABLE_BODY, "TABD-A")
+        self.assertEqual(
+            [
+                (element.get(f"{{{TABLE}}}name"), element.get(TABLE_STYLE_NAME))
+                for element in converged.iter(f"{{{TABLE}}}table")
+            ],
+            [("TABD-A", "TABD-A"), ("TABD-B", "TABD-A")],
+        )
+
+    def test_table_column_divergent_copies_and_a_styles_part_copy_refuse(self) -> None:
+        divergent = column("COLD-A", "1in") + column("COLD-B", "1in") + column("COLD-A", "2in")
+        self.assert_refused(
+            self.stage(content_xml(divergent, body=COLUMN_BODY)),
+            DIVERGENT_MESSAGE,
+            style_family="table-column",
+        )
+        self.assert_refused(
+            self.stage(
+                content_xml(COLUMN_VIEW, body=COLUMN_BODY),
+                styles_xml(column("COLD-A", "1in")),
+            ),
+            OUTSIDE_VIEW_MESSAGE,
+            style_family="table-column",
+        )
+
+    def test_table_divergent_copies_and_a_styles_part_copy_refuse(self) -> None:
+        divergent = (
+            table_style("TABD-A", "4in") + table_style("TABD-B", "4in") + table_style("TABD-A", "5in")
+        )
+        self.assert_refused(
+            self.stage(content_xml(divergent, body=TABLE_BODY)),
+            DIVERGENT_MESSAGE,
+            style_family="table",
+        )
+        self.assert_refused(
+            self.stage(
+                content_xml(TABLE_VIEW, body=TABLE_BODY),
+                styles_xml(table_style("TABD-A", "4in")),
+            ),
+            OUTSIDE_VIEW_MESSAGE,
+            style_family="table",
+        )
 
     def test_divergent_copies_refuse_the_document(self) -> None:
         view = cell("A", "0.1cm") + cell("B", "0.2cm") + cell("A", "0.9cm")

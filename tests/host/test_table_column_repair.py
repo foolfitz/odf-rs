@@ -6,7 +6,8 @@ accept `styleFamily: "table-column"`. Its only rewritable carrier is
 `table:table-column/@table:style-name`; `loext:table-column` stays outside
 the fence. `graphic` stays refused by both operations, the versions that
 introduced `table-column` (converge v20, delete v15) refused `table` too, and
-`delete_duplicate_automatic_style_definitions` keeps its own narrower fence.
+`delete_duplicate_automatic_style_definitions` accepts `table-column` from v2
+on, while its retired v1 schema refused it.
 
 The witnesses are generated at run time from a pinned base document, with the
 same method as `test_repair_rename_pairs.py`: copy every entry and its ZIP
@@ -386,17 +387,54 @@ class TableColumnRepairTests(unittest.TestCase):
                         with self.assertRaises(SchemaViolation):
                             schema.validate(value)
 
-    def test_definition_deduplication_keeps_its_own_fence(self) -> None:
+    def test_definition_deduplication_accepts_table_column_from_v2_only(self) -> None:
         build_duplicate_columns(self.workspace / "doc.odt")
+        # The current version dispatches the request to the operation. This
+        # witness defines no name twice, so the operation itself answers that
+        # nothing improved; a fence refusal would be PROTOCOL_INVALID_REQUEST.
         code, response = self.tool_response(self.request(DEDUP, "doc.odt", "plan"))
-        self.assertEqual(code, 2, response)
-        self.assertEqual(response["error"]["code"], "PROTOCOL_INVALID_REQUEST")
+        self.assertEqual(response["error"]["code"], "REPAIR_METRIC_NOT_IMPROVED", (code, response))
         (entry,) = [
             entry
             for entry in REGISTRY["repairOperations"]
             if entry["name"] == DEDUP and entry.get("production")
         ]
-        self.assertEqual(entry["styleFamily"], ["table-cell", "table-row"])
+        self.assertEqual(entry["operationVersion"], 2)
+        self.assertEqual(
+            entry["styleFamily"], ["table-cell", "table-row", "table-column", "table"]
+        )
+
+        # The retired v1 schema refused `table-column`, and the tool rejects v1.
+        (retired,) = [
+            entry
+            for entry in REGISTRY["repairOperations"]
+            if entry["name"] == DEDUP
+            and entry["operationVersion"] == 1
+            and entry["production"] is False
+        ]
+        schema = StrictSchema(json.loads((ROOT / retired["schemaPath"]).read_text()))
+        for family, admitted in (("table-cell", True), ("table-column", False)):
+            with self.subTest(version=1, family=family):
+                value = {
+                    "name": DEDUP,
+                    "operationVersion": 1,
+                    "target": {
+                        "documentFamily": "text",
+                        "scope": "document",
+                        "styleFamily": family,
+                    },
+                    "arguments": {},
+                }
+                if admitted:
+                    schema.validate(value)
+                else:
+                    with self.assertRaises(SchemaViolation):
+                        schema.validate(value)
+        request = self.request(DEDUP, "doc.odt", "plan")
+        request["operations"][0]["operationVersion"] = 1
+        code, response = self.tool_response(request)
+        self.assertEqual(code, 2, response)
+        self.assertEqual(response["error"]["code"], "PROTOCOL_INVALID_REQUEST")
 
     def test_registry_declares_table_column_for_both_operations_only(self) -> None:
         for operation in (CONVERGE, DELETE):

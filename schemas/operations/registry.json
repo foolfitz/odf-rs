@@ -454,7 +454,7 @@
   {
    "name": "delete_duplicate_automatic_style_definitions",
    "operationVersion": 1,
-   "production": true,
+   "production": false,
    "documentFamily": "text",
    "targetKind": "document-scope",
    "styleFamily": [
@@ -468,6 +468,26 @@
    ],
    "schemaPath": "schemas/operations/delete_duplicate_automatic_style_definitions-v1.schema.json",
    "schemaSha256": "1ffc04e59b2e0e9a5fd5b4d906fb26529176c8d6b0796f96a90768d3e7ff08f0"
+  },
+  {
+   "name": "delete_duplicate_automatic_style_definitions",
+   "operationVersion": 2,
+   "production": true,
+   "documentFamily": "text",
+   "targetKind": "document-scope",
+   "styleFamily": [
+    "table-cell",
+    "table-row",
+    "table-column",
+    "table"
+   ],
+   "metricName": "redundantIdenticalStyleDefinitions",
+   "metricDirection": "decreasing",
+   "declaredParts": [
+    "content.xml"
+   ],
+   "schemaPath": "schemas/operations/delete_duplicate_automatic_style_definitions-v2.schema.json",
+   "schemaSha256": "16940ab9e5b49c48f936a4c8677d31751806c0fde26ddba68139ba3a0d231b97"
   },
   {
    "name": "rename_converted_named_styles",
