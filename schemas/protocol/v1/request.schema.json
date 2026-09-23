@@ -10,6 +10,9 @@
    "$ref": "#/$defs/projectRequest"
   },
   {
+   "$ref": "#/$defs/tablesRequest"
+  },
+  {
    "$ref": "#/$defs/validateRequest"
   },
   {
@@ -78,6 +81,26 @@
       "inline",
       "table"
      ]
+    }
+   }
+  },
+  "tablesOptions": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "offset": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1000000
+    },
+    "addresses": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 256,
+     "uniqueItems": true,
+     "items": {
+      "$ref": "#/$defs/paragraphPath"
+     }
     }
    }
   },
@@ -911,6 +934,38 @@
     },
     "options": {
      "$ref": "#/$defs/projectOptions"
+    }
+   }
+  },
+  "tablesRequest": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "protocolVersion",
+    "requestId",
+    "action",
+    "source",
+    "expectedSourceSha256",
+    "options"
+   ],
+   "properties": {
+    "protocolVersion": {
+     "const": 1
+    },
+    "requestId": {
+     "$ref": "#/$defs/requestId"
+    },
+    "action": {
+     "const": "tables"
+    },
+    "source": {
+     "$ref": "#/$defs/relativePath"
+    },
+    "expectedSourceSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "options": {
+     "$ref": "#/$defs/tablesOptions"
     }
    }
   },

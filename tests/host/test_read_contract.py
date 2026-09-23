@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""The read-contract version stamp for the three read-only kinds, observed from the caller's side.
+"""The read-contract version stamp for the read-only kinds, observed from the caller's side.
 
 The cargo tests covering this compare two schema declarations against a build
 constant; they never observe what the engine actually sends. At one point,
@@ -124,11 +124,11 @@ class ReadContractTests(unittest.TestCase):
             "the read-contract stamp on the validation report attached to an apply rejection disagrees with the capability advertisement",
         )
 
-    def test_each_of_the_three_read_only_actions_sends_a_version_stamp_matching_the_advertisement(self) -> None:
+    def test_each_read_only_action_sends_a_version_stamp_matching_the_advertisement(self) -> None:
         source_sha256 = self.stage(STYLE_CORPUS / CONFORMING)
         advertised = self.advertised(CONFORMING, source_sha256)
-        self.assertEqual(sorted(advertised), ["inspect", "project", "validate"])
-        for action in ("inspect", "project", "validate"):
+        self.assertEqual(sorted(advertised), ["inspect", "project", "tables", "validate"])
+        for action in ("inspect", "project", "validate", "tables"):
             with self.subTest(action=action):
                 request = {
                     "protocolVersion": 1,

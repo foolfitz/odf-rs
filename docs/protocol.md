@@ -2,7 +2,7 @@
 
 This document describes the fixed JSON protocol implemented by
 `odf-tool protocol`: how it is invoked, the request and response
-envelopes, the five actions, the operation registry, how a caller should
+envelopes, the six actions, the operation registry, how a caller should
 discover current capabilities instead of hard-coding them, and a full
 reference of the diagnostic codes and resource limits the tool can
 report.
@@ -41,13 +41,13 @@ crashing the process or leaking a Rust panic message.
 ## Request envelope
 
 Every request is a single JSON object with these fields, common to all
-five actions:
+six actions:
 
 | Field | Type | Notes |
 | --- | --- | --- |
 | `protocolVersion` | integer | Must equal `1` (`PROTOCOL_VERSION`). |
 | `requestId` | string | 1–64 characters, `[A-Za-z0-9._-]+`. Echoed back in the response. |
-| `action` | string | One of `inspect`, `project`, `validate`, `apply`, `repair`. |
+| `action` | string | One of `inspect`, `project`, `validate`, `apply`, `repair`, `tables`. |
 | `source` | string | A workspace-relative path, 1–4096 characters. |
 | `expectedSourceSha256` | string | 64 lowercase hex characters. The request is rejected with `SOURCE_HASH_MISMATCH` if the source file's actual SHA-256 does not match — a caller must read a document's current hash (for example from a prior `inspect`) before acting on it. |
 | `options` | object | Action-specific; see below. |
@@ -132,7 +132,7 @@ example, produced by running `odf-tool protocol` against the
 {
   "result": {
     "capabilities": {
-      "actions": ["inspect", "project", "validate", "apply", "repair"],
+      "actions": ["inspect", "project", "validate", "apply", "repair", "tables"],
       "operations": [
         { "name": "replace_text_block", "operationVersion": 3 },
         { "name": "set_cell_range_values", "operationVersion": 3 },
@@ -153,7 +153,7 @@ example, produced by running `odf-tool protocol` against the
       "odfVersions": ["1.1", "1.2", "1.3", "1.4"],
       "validationProfiles": ["strict-odf", "extended-odf"],
       "resourceProfile": "default-v1",
-      "readContracts": { "inspect": 2, "project": 6, "validate": 3 }
+      "readContracts": { "inspect": 2, "project": 6, "validate": 3, "tables": 1 }
     }
   }
 }
@@ -170,8 +170,8 @@ fetches capabilities before building a request, rather than hard-coding
 a version it saw once, will not silently start sending requests the tool
 no longer accepts.
 
-The `readContracts` object versions the three read-only response shapes
-(`inspect`, `project`, `validate`) independently. Each is a schema
+The `readContracts` object versions the four read-only response shapes
+(`inspect`, `project`, `validate`, `tables`) independently. Each is a schema
 `const` in the response schema, so a caller can detect a shape change
 mechanically instead of by guesswork; bumping one always changes the
 response schema's bytes, which rotates `provenance.protocolSchemaSha256`
@@ -218,6 +218,70 @@ too.
   would itself exceed the window's byte budget, the request fails closed
   with `PROJECTION_NODE_EXCEEDS_WINDOW_BUDGET` rather than truncating that
   node. Requires both `content.xml` and `styles.xml`.
+- **`tables`** — read-only, text documents only (any other family fails
+  with `PROJECTION_SOURCE_UNSUPPORTED`). Returns every `table:table` under
+  `office:text`, nested tables included, in document order (an outer table
+  before the tables nested in it), each laid out as a logical grid, so a
+  reader can answer "what is at row r, column c" without replaying ODF's
+  repeat and span rules. It does not depend on `project` succeeding: a
+  document that `project` refuses for a reason unrelated to tables (for
+  example a table default-cell style) still yields its grids.
+  Each table carries its `address` (the element path `project` uses; a
+  table the path format cannot represent fails the request with
+  `PROJECTION_SOURCE_UNSUPPORTED`), `rowCount`, `columnCount`, `columns`,
+  `rows` and `cells`, and, only when present, `name` (`table:name`),
+  `parent` (for a nested table: the enclosing table's `address` and the
+  1-based `row`/`col` of the cell holding it), and `width`/`relWidth`.
+  `columns` has one entry per declared logical column (`width`,
+  `relWidth`) and may be shorter than `columnCount`, which is the larger of
+  the declared columns and the widest row; `rows` has one entry per logical
+  row (`height`, `minHeight`, and `header: true` for a row inside
+  `table:table-header-rows`). Sizes are the raw ODF strings, resolved as the
+  projection resolves styles (the node's style, its parent chain, then the
+  family default), not converted. Optional keys are omitted, never `null`.
+  Repeated rows and cells are expanded, and `cells` lists every position,
+  row-major and 1-based, in one of four forms:
+  - an anchor — `row`, `col`, `rowSpan`, `colSpan`, `text`, and `tables`
+    (the addresses of the tables nested in the cell) when there are any;
+  - a covered position — `row`, `col`, `coveredBy` (the position of the
+    anchor whose span covers it);
+  - a covered position whose `table:covered-table-cell` holds text — the
+    same plus `hiddenText`, because applications hide that text and a
+    reader should still see that it exists;
+  - `missing: true` — no cell element occupies the position (a short row).
+
+  A cell's `text` is its paragraphs (`text:p`, `text:h`, wherever they sit
+  in the cell: lists, sections, text boxes) in document order, joined with
+  `\n`; an empty paragraph contributes an empty line. Within a paragraph,
+  white space follows ODF 1.2 Part 1 §6.1.2: tab, CR and LF in character
+  data become spaces, then leading and trailing spaces are removed and runs
+  of spaces collapse to one. `text:s` (repeated `text:c` times), `text:tab`
+  and `text:line-break` are not character data: they insert spaces, a tab
+  and a line feed exactly as written and take no part in the collapsing.
+  Annotations, note bodies, tracked changes, embedded objects and images,
+  `svg:title`/`svg:desc`, binary data and nested tables contribute no text
+  (a nested table has its own entry). Text is not truncated.
+  A table whose cells cannot form one grid fails the whole request with
+  `TABLE_GRID_CONFLICT`, whose message names the table address, the kind —
+  a cell under an earlier cell's span (`cell-under-span`), overlapping spans
+  (`span-overlap`), a row span past the last row (`span-beyond-rows`), or a
+  covered cell outside every span (`orphan-covered`) — and the 1-based
+  position. A table without rows is not a conflict: it has `rowCount: 0`
+  and no cells.
+  A table with more than 100,000 grid positions (`rowCount × columnCount`)
+  or declared columns fails with `TABLE_GRID_EXCEEDS_LIMIT`. The counts are
+  computed before anything proportional to a repeat attribute is built, so
+  a repeat count cannot make the tool allocate an arbitrary grid. The window
+  uses `project`'s byte budget but pages over whole tables:
+  `options.offset` is a table index, and the response's `window` carries
+  `returnedTableCount` and, only when tables remain, `nextOffset`. A table
+  is never split; one whose serialized grid alone exceeds the budget also
+  fails with `TABLE_GRID_EXCEEDS_LIMIT`, and the message says which limit
+  was hit. `options.addresses` (1–256 element paths) keeps only the tables
+  at those addresses, in document order, and fails with
+  `PROJECTION_ADDRESS_NOT_FOUND` if any of them names no table.
+  `stats.tableCount` is always the document's total. Requires both
+  `content.xml` and `styles.xml`.
 - **`validate`** — read-only. Runs RELAX NG validation (via `odf-relaxng`)
   under the requested `validationProfile` (`strict-odf` or
   `extended-odf`) and optional `odfVersion`
@@ -351,7 +415,7 @@ maps them onto the `ValidationCode` table above where they surface in a
 | `ODF_SCHEMA_HASH_MISMATCH` | The schema lock or asset bytes do not match the values pinned in the executable. |
 | `ODF_VALIDATOR_FAILURE` | The schema lock's format, paths, routing, or include policy are invalid. |
 
-### `ProtocolCode` (`crates/odf-tool/src/protocol.rs`) — 41 codes
+### `ProtocolCode` (`crates/odf-tool/src/protocol.rs`) — 43 codes
 
 These are the protocol-level `error.code` values an `odf-tool protocol`
 error response can carry. Each has a fixed `category` (which in turn
@@ -382,7 +446,7 @@ Exit code by category: `protocol` → 2, `policy` → 2, `document` → 3,
 | `PLAN_HASH_MISMATCH` | document | Commit does not match the approved canonical plan. |
 | `PLAN_PRECONDITION_MISMATCH` | document | The provided plan fingerprint does not match the recomputed plan. |
 | `POLICY_PATH_REJECTED` | policy | A request path was rejected by policy. |
-| `PROJECTION_ADDRESS_NOT_FOUND` | document | An address in `project`'s `options.addresses` names no projected node. |
+| `PROJECTION_ADDRESS_NOT_FOUND` | document | An address in `project`'s or `tables`' `options.addresses` names no projected node or table. |
 | `PROJECTION_NODE_EXCEEDS_WINDOW_BUDGET` | resource | A single projection node exceeds the window byte budget. |
 | `PROJECTION_SOURCE_UNSUPPORTED` | document | The source document contains a construct the projection cannot represent (for example an unsupported document family, an unclassified style reference, a table default-cell-style source, or drawing-page text properties). |
 | `PROTOCOL_ACTION_UNSUPPORTED` | protocol | Protocol action is not supported. |
@@ -400,6 +464,8 @@ Exit code by category: `protocol` → 2, `policy` → 2, `document` → 3,
 | `SOURCE_DOCUMENT_INVALID` | document | Source document does not satisfy the package policy or the selected validation profile. |
 | `SOURCE_HASH_MISMATCH` | document | Source fingerprint does not match the request. |
 | `SOURCE_PART_ABSENT` | document | The source document does not contain a part this action requires. |
+| `TABLE_GRID_CONFLICT` | document | A table's cells cannot be laid out as one grid; the message names the table address, the conflict kind and the 1-based position. |
+| `TABLE_GRID_EXCEEDS_LIMIT` | resource | A table has more than 100,000 grid positions or declared columns, or its serialized grid alone exceeds the window byte budget; the message says which. |
 | `TOOL_INTERNAL_FAILURE` | tool | The tool could not produce a trustworthy response. |
 | `TOOL_IO_FAILURE` | tool | The tool could not complete a trusted I/O operation. |
 | `TOOL_SCHEMA_ASSET_FAILURE` | tool | A fixed protocol or schema asset failed integrity verification. |

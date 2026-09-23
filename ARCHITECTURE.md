@@ -101,7 +101,9 @@ that the protocol calls into:
   document's `content.xml` + `styles.xml` into an ordered node outline,
   with a flattened, resolved computed style and per-property provenance
   attached to each node. Read-only; used by the protocol's `project`
-  action.
+  action. Its `tables` submodule (`read_text_tables()`) shares the
+  projection's parsing and style resolution to lay every table of a text
+  document out as a logical grid, for the protocol's `tables` action.
 
 **Mutating operations:**
 
@@ -168,8 +170,8 @@ feature-gated diagnostic subcommands) directly against `odf-core`'s
 public functions. `crates/odf-tool/src/protocol.rs` defines the request
 and error types, the closed `ProtocolCode` enum, and asset-integrity
 verification (`verify_assets()`); `crates/odf-tool/src/protocol/engine.rs`
-implements the five protocol actions (`inspect`, `project`, `validate`,
-`apply`, `repair`) on top of `odf-core`; `crates/odf-tool/src/protocol/canonical.rs`
+implements the six protocol actions (`inspect`, `project`, `validate`,
+`apply`, `repair`, `tables`) on top of `odf-core`; `crates/odf-tool/src/protocol/canonical.rs`
 implements the canonical-JSON hashing used for the `apply`/`repair`
 plan-then-commit flow. `crates/odf-tool/build.rs` computes the SHA-256 of
 every pinned schema/registry asset at build time and embeds them as

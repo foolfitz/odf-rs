@@ -2,6 +2,7 @@ use odf_core::{ValidationDiagnostic, ValidationProfile, canonical_finite_number}
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 use std::fs;
 use std::path::Path;
 
@@ -14,7 +15,7 @@ pub use engine::run_protocol_test_fault;
 
 pub const PROTOCOL_VERSION: u64 = 1;
 
-/// The read contract version for each of the three read-only kinds; all start at 1.
+/// The read contract version for each read-only kind; each starts at 1.
 ///
 /// These are three named channels. Each value is carried as a `const` inside the
 /// response schema, so bumping one is necessarily a schema byte change, which rotates
@@ -45,6 +46,8 @@ pub const PROTOCOL_VERSION: u64 = 1;
 pub const READ_CONTRACT_INSPECT: u64 = 2;
 pub const READ_CONTRACT_PROJECT: u64 = 6;
 pub const READ_CONTRACT_VALIDATE: u64 = 3;
+/// The `tables` action's result shape (every table as a logical grid).
+pub const READ_CONTRACT_TABLES: u64 = 1;
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 pub const MAX_STDOUT_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_STDERR_BYTES: usize = 16 * 1024 * 1024;
@@ -148,6 +151,8 @@ pub enum ProtocolRequest {
     Project(ProjectRequest),
     Validate(ValidateRequest),
     Apply(ApplyRequest),
+    /// Read-only logical grids of a text document's tables.
+    Tables(TablesRequest),
     /// Repair. Preconditions do not include schema compliance; gated on preservation and
     /// metric-improvement checks instead.
     Repair(RepairRequest),
@@ -161,6 +166,7 @@ impl ProtocolRequest {
             Self::Project(request) => &request.request_id,
             Self::Validate(request) => &request.request_id,
             Self::Apply(request) => &request.request_id,
+            Self::Tables(request) => &request.request_id,
             Self::Repair(request) => &request.request_id,
         }
     }
@@ -172,6 +178,7 @@ impl ProtocolRequest {
             Self::Project(_) => "project",
             Self::Validate(_) => "validate",
             Self::Apply(_) => "apply",
+            Self::Tables(_) => "tables",
             Self::Repair(_) => "repair",
         }
     }
@@ -183,6 +190,7 @@ impl ProtocolRequest {
             Self::Project(request) => &request.source,
             Self::Validate(request) => &request.source,
             Self::Apply(request) => &request.source,
+            Self::Tables(request) => &request.source,
             Self::Repair(request) => &request.source,
         }
     }
@@ -194,6 +202,7 @@ impl ProtocolRequest {
             Self::Project(request) => &request.expected_source_sha256,
             Self::Validate(request) => &request.expected_source_sha256,
             Self::Apply(request) => &request.expected_source_sha256,
+            Self::Tables(request) => &request.expected_source_sha256,
             Self::Repair(request) => &request.expected_source_sha256,
         }
     }
@@ -249,6 +258,30 @@ pub struct ProjectOptions {
     pub property_keys: Option<Vec<String>>,
     #[serde(default)]
     pub property_encoding: PropertyEncoding,
+}
+
+/// A `tables` request. Read-only; its options page and filter the tables.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TablesRequest {
+    pub protocol_version: u64,
+    pub request_id: String,
+    pub source: String,
+    pub expected_source_sha256: String,
+    pub options: TablesOptions,
+}
+
+/// `offset` is the index of the first table in the returned window; the window size is
+/// chosen by the tool according to its byte budget and never splits a table.
+/// `addresses` keeps only the tables at those addresses, and the window pages through
+/// what remains.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TablesOptions {
+    #[serde(default)]
+    pub offset: usize,
+    #[serde(default)]
+    pub addresses: Option<Vec<String>>,
 }
 
 /// A `repair` request. Its shape mirrors `apply`, but at most one operation is allowed,
@@ -568,6 +601,13 @@ protocol_codes! {
     SourceDocumentInvalid => ("SOURCE_DOCUMENT_INVALID", Document, false),
     SourceHashMismatch => ("SOURCE_HASH_MISMATCH", Document, false),
     SourcePartAbsent => ("SOURCE_PART_ABSENT", Document, false),
+    // A table's cells cannot be laid out as one grid (a cell under another cell's span,
+    // overlapping spans, a span past the last row, or a covered cell outside every
+    // span). The message names the table, the kind of conflict and the position.
+    TableGridConflict => ("TABLE_GRID_CONFLICT", Document, false),
+    // A table has more grid positions or declared columns than the fixed limit, or its
+    // serialized grid alone exceeds the window byte budget; the message says which.
+    TableGridExceedsLimit => ("TABLE_GRID_EXCEEDS_LIMIT", Resource, false),
     ToolInternalFailure => ("TOOL_INTERNAL_FAILURE", Tool, false),
     ToolIoFailure => ("TOOL_IO_FAILURE", Tool, false),
     ToolSchemaAssetFailure => ("TOOL_SCHEMA_ASSET_FAILURE", Tool, false),
@@ -579,7 +619,7 @@ pub struct ProtocolFailure {
     pub exit: u8,
     pub code: &'static str,
     pub category: ErrorCategory,
-    pub message: &'static str,
+    pub message: Cow<'static, str>,
     pub retryable: bool,
     pub request_id: String,
     pub action: Option<String>,
@@ -603,13 +643,22 @@ impl ProtocolFailure {
             exit: category.exit(),
             code: code.as_str(),
             category,
-            message,
+            message: Cow::Borrowed(message),
             retryable: code.retryable(),
             request_id: "unknown".to_owned(),
             action: None,
             diagnostics: Vec::new(),
             result: None,
         }
+    }
+
+    /// Replaces the fixed message with one that names the instance, for codes whose
+    /// message carries a location (for example `TABLE_GRID_CONFLICT`). The message must
+    /// not contain document content.
+    #[must_use]
+    pub fn with_message(mut self, message: String) -> Self {
+        self.message = Cow::Owned(message);
+        self
     }
 
     #[must_use]
@@ -693,7 +742,7 @@ pub fn error_response<'a>(
         error: ErrorBody {
             code: failure.code,
             category: failure.category,
-            message: failure.message,
+            message: &failure.message,
             retryable: failure.retryable,
         },
         result: failure.result.as_ref(),
@@ -743,7 +792,7 @@ pub fn parse_request(bytes: &[u8]) -> Result<ProtocolRequest, ProtocolFailure> {
     }
     if !matches!(
         action.as_deref(),
-        Some("inspect" | "project" | "validate" | "apply" | "repair")
+        Some("inspect" | "project" | "validate" | "apply" | "repair" | "tables")
     ) {
         return Err(ProtocolFailure::new(
             ProtocolCode::ProtocolActionUnsupported,
@@ -776,6 +825,13 @@ fn validate_request(request: &ProtocolRequest) -> Result<(), ProtocolFailure> {
         ProtocolRequest::Inspect(request) if request.protocol_version == PROTOCOL_VERSION => Ok(()),
         ProtocolRequest::Project(request) if request.protocol_version == PROTOCOL_VERSION => {
             if valid_project_options(&request.options) {
+                Ok(())
+            } else {
+                Err(context(ProtocolFailure::invalid_request()))
+            }
+        }
+        ProtocolRequest::Tables(request) if request.protocol_version == PROTOCOL_VERSION => {
+            if valid_tables_options(&request.options) {
                 Ok(())
             } else {
                 Err(context(ProtocolFailure::invalid_request()))
@@ -853,6 +909,23 @@ fn valid_project_options(options: &ProjectOptions) -> bool {
     options.offset <= 1_000_000
         && valid_list(options.addresses.as_ref(), 256, valid_paragraph_path)
         && valid_list(options.property_keys.as_ref(), 64, valid_style_property_key)
+}
+
+/// Mirrors `tablesOptions`: `offset` is at most 1000000, and `addresses`, when present,
+/// holds 1 to 256 distinct, well-formed element paths.
+fn valid_tables_options(options: &TablesOptions) -> bool {
+    options.offset <= 1_000_000
+        && options.addresses.as_ref().is_none_or(|addresses| {
+            (1..=256).contains(&addresses.len())
+                && addresses
+                    .iter()
+                    .all(|address| valid_paragraph_path(address))
+                && addresses
+                    .iter()
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+                    == addresses.len()
+        })
 }
 
 /// `repair` only accepts vocabulary from `repairOperations`.
@@ -1287,7 +1360,7 @@ fn trusted_action(action: Option<&str>) -> Option<&str> {
     action.filter(|value| {
         matches!(
             *value,
-            "inspect" | "project" | "validate" | "apply" | "repair"
+            "inspect" | "project" | "validate" | "apply" | "repair" | "tables"
         )
     })
 }
@@ -1563,6 +1636,47 @@ mod tests {
     }
 
     #[test]
+    fn tables_requests_are_validated_like_the_request_schema() {
+        let tables = |options: Value| {
+            let mut request = json!({
+                "protocolVersion": 1,
+                "requestId": "tables-options",
+                "action": "tables",
+                "source": "input/sample.odt",
+                "expectedSourceSha256": "0".repeat(64),
+            });
+            request["options"] = options;
+            parse_request(&serde_json::to_vec(&request).unwrap())
+        };
+        let accepted = tables(json!({})).unwrap();
+        assert_eq!(accepted.action(), "tables");
+        assert!(matches!(accepted, ProtocolRequest::Tables(_)));
+        let many: Vec<String> = (0..256).map(|index| index.to_string()).collect();
+        for options in [
+            json!({"offset": 1_000_000}),
+            json!({"addresses": ["0", "1/2/3", "9999"]}),
+            json!({"addresses": many}),
+        ] {
+            assert!(tables(options.clone()).is_ok(), "{options}");
+        }
+        let too_many: Vec<String> = (0..257).map(|index| index.to_string()).collect();
+        for options in [
+            json!({"offset": 1_000_001}),
+            json!({"addresses": []}),
+            json!({"addresses": ["0", "0"]}),
+            json!({"addresses": ["a"]}),
+            json!({"addresses": ["10000"]}),
+            json!({"addresses": too_many}),
+            json!({"propertyEncoding": "table"}),
+            json!({"unknown": true}),
+        ] {
+            let error = tables(options.clone()).unwrap_err();
+            assert_eq!(error.code, "PROTOCOL_INVALID_REQUEST", "{options}");
+            assert_eq!(error.action.as_deref(), Some("tables"), "{options}");
+        }
+    }
+
+    #[test]
     fn project_property_encoding_is_checked_by_schema_mirror_and_typed_enum() {
         let absent = serde_json::json!({});
         let inline = serde_json::json!({"propertyEncoding": "inline"});
@@ -1691,7 +1805,7 @@ mod tests {
 
     #[test]
     fn protocol_code_all_is_complete_and_has_unique_literal_codes() {
-        assert_eq!(ProtocolCode::ALL.len(), 41);
+        assert_eq!(ProtocolCode::ALL.len(), 43);
         let codes: BTreeSet<&str> = ProtocolCode::ALL.iter().map(ProtocolCode::as_str).collect();
         assert_eq!(codes.len(), ProtocolCode::ALL.len());
     }
@@ -2138,6 +2252,7 @@ mod tests {
             ("inspect", "inspectResult", READ_CONTRACT_INSPECT),
             ("project", "projectResult", READ_CONTRACT_PROJECT),
             ("validate", "validateResult", READ_CONTRACT_VALIDATE),
+            ("tables", "tablesResult", READ_CONTRACT_TABLES),
         ] {
             let from_capabilities = advertised[kind]["const"].as_u64().unwrap_or_else(|| {
                 panic!("capabilities.readContracts.{kind} is not a const integer")
@@ -2194,6 +2309,7 @@ mod tests {
             ("inspect", "READ_CONTRACT_INSPECT"),
             ("project", "READ_CONTRACT_PROJECT"),
             ("validate", "READ_CONTRACT_VALIDATE"),
+            ("tables", "READ_CONTRACT_TABLES"),
         ] {
             let needle = format!("\"kind\": \"{kind}\"");
             let stamp = format!("\"readContractVersion\": {constant}");
@@ -2224,10 +2340,10 @@ mod tests {
             }
         }
         assert!(
-            found >= 5,
-            "only found {found} read-only result emission sites — expected at least five \
-             (inspect 1, project 1, validate 3). Not finding them is not a pass, it means \
-             the scan itself is broken"
+            found >= 6,
+            "only found {found} read-only result emission sites — expected at least six \
+             (inspect 1, project 1, validate 3, tables 1). Not finding them is not a pass, \
+             it means the scan itself is broken"
         );
         assert!(
             missing.is_empty(),

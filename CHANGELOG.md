@@ -41,6 +41,22 @@ assets are recorded here.
 
 ### Additions
 
+- **New read-only action: `tables`.** For a text document it returns every
+  table, nested ones included, as a logical grid: each position of
+  `rowCount × columnCount` is an anchor cell (with `rowSpan`, `colSpan`,
+  whitespace-normalized `text` and any nested table addresses), a position
+  covered by an anchor's span, or a missing position; columns and rows carry
+  their raw widths and heights. Long merged tables were too hard for a model
+  to read from XML, and `project` has no grid coordinates and is far too
+  large for this purpose. The action does not need `project` to succeed.
+  A table whose cells cannot form one grid fails with the new code
+  `TABLE_GRID_CONFLICT`; a table over 100,000 positions or declared columns,
+  or one too large for a window, fails with the new code
+  `TABLE_GRID_EXCEEDS_LIMIT`. Both messages name the table. Adds `tables`
+  to `capabilities.actions` and `capabilities.readContracts.tables` (1).
+  `project`'s output and read contract are unchanged. Rotated
+  `protocolSchemaSha256` (the request and response schemas changed).
+
 - **Empty presentation style references are absent.** `table:style-name`,
   `text:style-name`, `text:cond-style-name`, `text:visited-style-name`,
   `table:paragraph-style-name`, and

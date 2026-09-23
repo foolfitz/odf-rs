@@ -277,11 +277,12 @@
        "project",
        "validate",
        "apply",
-       "repair"
+       "repair",
+       "tables"
       ]
      },
-     "minItems": 5,
-     "maxItems": 5,
+     "minItems": 6,
+     "maxItems": 6,
      "uniqueItems": true
     },
     "operations": {
@@ -331,7 +332,8 @@
      "required": [
       "inspect",
       "project",
-      "validate"
+      "validate",
+      "tables"
      ],
      "properties": {
       "inspect": {
@@ -342,6 +344,9 @@
       },
       "validate": {
        "const": 3
+      },
+      "tables": {
+       "const": 1
       }
      }
     }
@@ -785,6 +790,303 @@
      "items": {
       "$ref": "#/$defs/computedStyleProperty"
      }
+    }
+   }
+  },
+  "tablesWindow": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "offset",
+    "returnedTableCount"
+   ],
+   "properties": {
+    "offset": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "returnedTableCount": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "nextOffset": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "tableGridPosition": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "row",
+    "col"
+   ],
+   "properties": {
+    "row": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100000
+    },
+    "col": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100000
+    }
+   }
+  },
+  "tableGridParent": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "address"
+   ],
+   "properties": {
+    "address": {
+     "$ref": "#/$defs/elementPath"
+    },
+    "row": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100000
+    },
+    "col": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100000
+    }
+   }
+  },
+  "tableGridColumn": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "width": {
+     "type": "string"
+    },
+    "relWidth": {
+     "type": "string"
+    }
+   }
+  },
+  "tableGridRow": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "height": {
+     "type": "string"
+    },
+    "minHeight": {
+     "type": "string"
+    },
+    "header": {
+     "const": true
+    }
+   }
+  },
+  "tableGridAnchorCell": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "row",
+    "col",
+    "rowSpan",
+    "colSpan",
+    "text"
+   ],
+   "properties": {
+    "row": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100000
+    },
+    "col": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100000
+    },
+    "rowSpan": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100000
+    },
+    "colSpan": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100000
+    },
+    "text": {
+     "type": "string"
+    },
+    "tables": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/elementPath"
+     }
+    }
+   }
+  },
+  "tableGridCoveredCell": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "row",
+    "col",
+    "coveredBy"
+   ],
+   "properties": {
+    "row": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100000
+    },
+    "col": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100000
+    },
+    "coveredBy": {
+     "$ref": "#/$defs/tableGridPosition"
+    },
+    "hiddenText": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "tableGridMissingCell": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "row",
+    "col",
+    "missing"
+   ],
+   "properties": {
+    "row": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100000
+    },
+    "col": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100000
+    },
+    "missing": {
+     "const": true
+    }
+   }
+  },
+  "tableGrid": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "address",
+    "rowCount",
+    "columnCount",
+    "columns",
+    "rows",
+    "cells"
+   ],
+   "properties": {
+    "address": {
+     "$ref": "#/$defs/elementPath"
+    },
+    "name": {
+     "type": "string"
+    },
+    "parent": {
+     "$ref": "#/$defs/tableGridParent"
+    },
+    "width": {
+     "type": "string"
+    },
+    "relWidth": {
+     "type": "string"
+    },
+    "rowCount": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100000
+    },
+    "columnCount": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100000
+    },
+    "columns": {
+     "type": "array",
+     "maxItems": 100000,
+     "items": {
+      "$ref": "#/$defs/tableGridColumn"
+     }
+    },
+    "rows": {
+     "type": "array",
+     "maxItems": 100000,
+     "items": {
+      "$ref": "#/$defs/tableGridRow"
+     }
+    },
+    "cells": {
+     "type": "array",
+     "maxItems": 100000,
+     "items": {
+      "oneOf": [
+       {
+        "$ref": "#/$defs/tableGridAnchorCell"
+       },
+       {
+        "$ref": "#/$defs/tableGridCoveredCell"
+       },
+       {
+        "$ref": "#/$defs/tableGridMissingCell"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "tablesResult": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "kind",
+    "window",
+    "tables",
+    "stats",
+    "readContractVersion"
+   ],
+   "properties": {
+    "kind": {
+     "const": "tables"
+    },
+    "window": {
+     "$ref": "#/$defs/tablesWindow"
+    },
+    "tables": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/tableGrid"
+     }
+    },
+    "stats": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "tableCount"
+     ],
+     "properties": {
+      "tableCount": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    },
+    "readContractVersion": {
+     "const": 1
     }
    }
   },
@@ -1879,7 +2181,8 @@
       "project",
       "validate",
       "apply",
-      "repair"
+      "repair",
+      "tables"
      ]
     },
     "tool": {
@@ -1895,6 +2198,9 @@
       },
       {
        "$ref": "#/$defs/projectResult"
+      },
+      {
+       "$ref": "#/$defs/tablesResult"
       },
       {
        "$ref": "#/$defs/validateResult"
@@ -1956,6 +2262,7 @@
       "validate",
       "apply",
       "repair",
+      "tables",
       null
      ]
     },

@@ -186,8 +186,13 @@ class ProtocolSchemaTests(unittest.TestCase):
         # - The table-encoded projection node adds one closed response object;
         #   propertyTable is an array and propertyEncoding stays inside the
         #   existing request options object.
-        self.assertEqual(observed["request"], (73, []))
-        self.assertEqual(observed["response"], (57, []))
+        # - Adding the tables action added tablesOptions/tablesRequest to the
+        #   request (73->75), and tablesResult (with its stats object),
+        #   tablesWindow, tableGrid, tableGridParent, tableGridColumn,
+        #   tableGridRow, tableGridPosition and the three cell forms to the
+        #   response (57->68).
+        self.assertEqual(observed["request"], (75, []))
+        self.assertEqual(observed["response"], (68, []))
 
 
 if __name__ == "__main__":

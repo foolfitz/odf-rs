@@ -4,9 +4,9 @@ use super::{
     CreateStyleArguments, CreateStylePreconditions, MAX_STDOUT_BYTES, PROTOCOL_VERSION,
     PresentationTextTarget, ProductionOperationPreconditions, PropertyEncoding, ProtocolCode,
     ProtocolFailure, ProtocolRequest, Provenance, READ_CONTRACT_INSPECT, READ_CONTRACT_PROJECT,
-    READ_CONTRACT_VALIDATE, ReanchorArguments, RepairRequest, ScalarOperationValue,
-    StyleAssignmentArguments, StyleNamePreconditions, StyleOperationTarget, TextBlockTarget,
-    TextOperationArguments, ToolInfo, canonical_sha256, parse_request,
+    READ_CONTRACT_TABLES, READ_CONTRACT_VALIDATE, ReanchorArguments, RepairRequest,
+    ScalarOperationValue, StyleAssignmentArguments, StyleNamePreconditions, StyleOperationTarget,
+    TextBlockTarget, TextOperationArguments, ToolInfo, canonical_sha256, parse_request,
     repair_request_document_family, serialize_error, verify_assets,
 };
 #[cfg(feature = "protocol-test-operation")]
@@ -22,8 +22,9 @@ use odf_core::{
     update_representative_operations_validated, validate_package,
 };
 use odf_core::{
-    RenamedStyle, RepairOperation, StyleFamily, ValidationVerdict, diagnose_package_error,
-    plan_repair_operation, project_source_document, update_repair_operation_validated_detailed,
+    RenamedStyle, RepairOperation, StyleFamily, TextTables, ValidationVerdict,
+    diagnose_package_error, plan_repair_operation, project_source_document, project_source_tables,
+    update_repair_operation_validated_detailed,
 };
 use odf_core::{
     StyleMutationReport, StyleOperation, StylePropertyAssignment, plan_style_operations_update,
@@ -295,6 +296,15 @@ fn execute(
             &control,
         ),
         ProtocolRequest::Project(request) => project_success(
+            &workspace,
+            &mut source.file,
+            &source_path,
+            inspection.as_ref().expect(INSPECTION_PRESENT),
+            &request.options,
+            &limits,
+            &control,
+        ),
+        ProtocolRequest::Tables(request) => tables_success(
             &workspace,
             &mut source.file,
             &source_path,
@@ -1136,7 +1146,7 @@ fn inspect_success(
     let odf_version = detect_content_odf_version(source, limits, control)
         .map_err(|error| core_failure(&error))?;
     let capabilities = json!({
-        "actions": ["inspect", "project", "validate", "apply", "repair"],
+        "actions": ["inspect", "project", "validate", "apply", "repair", "tables"],
         "operations": active_capabilities(),
         "repairOperations": active_repair_capabilities(),
         "odfVersions": odf_core::ValidationOdfVersion::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
@@ -1150,7 +1160,8 @@ fn inspect_success(
         "readContracts": {
             "inspect": READ_CONTRACT_INSPECT,
             "project": READ_CONTRACT_PROJECT,
-            "validate": READ_CONTRACT_VALIDATE
+            "validate": READ_CONTRACT_VALIDATE,
+            "tables": READ_CONTRACT_TABLES
         }
     });
     let result = json!({
@@ -1773,6 +1784,169 @@ fn project_success(
         result,
         diagnostics: Vec::new(),
     })
+}
+
+/// Read-only table grids. Builds no staging and writes no part.
+///
+/// Every table is structurally validated first, so a conflict anywhere in the document
+/// fails the request; only the tables inside the returned window are materialized.
+#[allow(clippy::too_many_arguments)]
+fn tables_success(
+    workspace: &Workspace,
+    source: &mut std::fs::File,
+    source_path: &RequestPath,
+    inspection: &InspectReport,
+    options: &super::TablesOptions,
+    limits: &ResourceLimits,
+    control: &ExecutionControl,
+) -> Result<ExecutionSuccess, ProtocolFailure> {
+    require_source_parts(
+        inspection,
+        SourcePartRequirement::All(PROJECT_AND_REPAIR_PARTS),
+    )?;
+    let odf_version = detect_content_odf_version(source, limits, control)
+        .map_err(|error| core_failure(&error))?;
+    let tables = project_source_tables(workspace, source_path, limits, control)
+        .map_err(|error| tables_failure(&error))?;
+    let selected = select_tables(&tables, options)?;
+    let (window, next_offset) = tables_window(
+        &tables,
+        &selected,
+        options.offset,
+        PROJECTION_WINDOW_BUDGET_BYTES,
+        control,
+    )?;
+    let mut window_summary = json!({
+        "offset": options.offset,
+        "returnedTableCount": window.len()
+    });
+    if let Some(next_offset) = next_offset {
+        window_summary["nextOffset"] = json!(next_offset);
+    }
+    let result = json!({
+        "kind": "tables",
+        "readContractVersion": READ_CONTRACT_TABLES,
+        "window": window_summary,
+        "tables": window,
+        "stats": { "tableCount": tables.len() }
+    });
+    Ok(ExecutionSuccess {
+        source: source_summary(source_path.as_str(), inspection, &odf_version),
+        result,
+        diagnostics: Vec::new(),
+    })
+}
+
+/// Indices of the tables `tables` returns, in document order. An address that names no
+/// table fails closed, as `project`'s address filter does.
+fn select_tables(
+    tables: &TextTables,
+    options: &super::TablesOptions,
+) -> Result<Vec<usize>, ProtocolFailure> {
+    let Some(addresses) = &options.addresses else {
+        return Ok((0..tables.len()).collect());
+    };
+    let wanted: std::collections::BTreeSet<&str> = addresses.iter().map(String::as_str).collect();
+    let selected: Vec<usize> = tables
+        .addresses()
+        .enumerate()
+        .filter(|(_, address)| wanted.contains(address))
+        .map(|(index, _)| index)
+        .collect();
+    if selected.len() != wanted.len() {
+        return Err(ProtocolFailure::new(
+            ProtocolCode::ProjectionAddressNotFound,
+            "A requested table address names no table",
+        ));
+    }
+    Ok(selected)
+}
+
+/// Cuts a window of whole tables out of `selected`, starting at `offset`, within the
+/// byte budget. Returns the window's tables as JSON and `nextOffset`. A table whose
+/// serialized grid alone exceeds the budget fails closed rather than being split.
+fn tables_window(
+    tables: &TextTables,
+    selected: &[usize],
+    offset: usize,
+    budget: usize,
+    control: &ExecutionControl,
+) -> Result<(Vec<Value>, Option<usize>), ProtocolFailure> {
+    let mut window = Vec::new();
+    let mut used = 0usize;
+    let mut index = offset;
+    while index < selected.len() {
+        let grid = tables
+            .grid(selected[index], budget, control)
+            .map_err(|error| tables_failure(&error))?;
+        let encoded = serde_json::to_value(&grid).map_err(|_| internal_serialize_failure())?;
+        let size = serde_json::to_vec(&encoded)
+            .map_err(|_| internal_serialize_failure())?
+            .len();
+        if size > budget {
+            return Err(window_budget_failure(&grid.address));
+        }
+        // `+ 1` is a conservative estimate for the array separator.
+        if !window.is_empty() && used + size + 1 > budget {
+            break;
+        }
+        used += size + 1;
+        window.push(encoded);
+        index += 1;
+    }
+    Ok((window, (index < selected.len()).then_some(index)))
+}
+
+fn window_budget_failure(address: &str) -> ProtocolFailure {
+    ProtocolFailure::new(
+        ProtocolCode::TableGridExceedsLimit,
+        "A single table exceeds the window byte budget",
+    )
+    .with_message(format!(
+        "Table {address} alone exceeds the window byte budget"
+    ))
+}
+
+/// Maps the table reader's own two codes; every other core failure keeps the shared
+/// mapping, so a document the reader cannot open fails exactly as it does for `project`.
+///
+/// Both codes carry a locator in the diagnostic's `detail`: `<kind>:<address>:<row>:<col>`
+/// for a conflict and `<limit>:<address>` for a limit. Neither holds document content.
+fn tables_failure(error: &PackageError) -> ProtocolFailure {
+    let diagnostic = error.diagnostic();
+    let detail = diagnostic.detail.as_deref().unwrap_or_default();
+    match diagnostic.code.as_str() {
+        "TABLE_GRID_CONFLICT" => {
+            let failure = ProtocolFailure::new(
+                ProtocolCode::TableGridConflict,
+                "A table's cells cannot be laid out as one grid",
+            );
+            match detail.split(':').collect::<Vec<_>>()[..] {
+                [kind, address, row, col] => failure.with_message(format!(
+                    "Table {address} has a grid conflict ({kind}) at row {row}, column {col}"
+                )),
+                _ => failure,
+            }
+        }
+        "TABLE_GRID_EXCEEDS_LIMIT" => {
+            let failure = ProtocolFailure::new(
+                ProtocolCode::TableGridExceedsLimit,
+                "A table exceeds a fixed size limit",
+            );
+            let limit = odf_core::MAX_TABLE_GRID_POSITIONS;
+            match detail.split_once(':') {
+                Some(("grid-positions", address)) => failure.with_message(format!(
+                    "Table {address} has more than {limit} grid positions"
+                )),
+                Some(("declared-columns", address)) => failure.with_message(format!(
+                    "Table {address} declares more than {limit} columns"
+                )),
+                Some(("window-budget", address)) => window_budget_failure(address),
+                _ => failure,
+            }
+        }
+        _ => core_failure(error),
+    }
 }
 
 /// Replace each node's inline property objects with window-local table ids.
@@ -4390,5 +4564,231 @@ mod tests {
             );
         }
         assert_eq!(parse_odf_version(None), None);
+    }
+
+    // ---- tables ----
+
+    fn table_control() -> ExecutionControl {
+        ExecutionControl::new(std::time::Duration::from_secs(30))
+    }
+
+    fn text_tables(body: &str) -> Result<TextTables, PackageError> {
+        let namespaces = concat!(
+            r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#,
+            r#" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0""#,
+            r#" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0""#,
+        );
+        let content = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content{namespaces}><office:body><office:text>{body}</office:text></office:body></office:document-content>"#
+        );
+        let styles = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles{namespaces}/>"#
+        );
+        odf_core::read_text_tables(content.as_bytes(), styles.as_bytes(), &table_control())
+    }
+
+    fn one_cell_table(text: &str) -> String {
+        format!(
+            "<table:table><table:table-row><table:table-cell><text:p>{text}</text:p></table:table-cell></table:table-row></table:table>"
+        )
+    }
+
+    fn tables_options(addresses: Option<&[&str]>) -> super::super::TablesOptions {
+        super::super::TablesOptions {
+            offset: 0,
+            addresses: addresses
+                .map(|values| values.iter().map(|value| (*value).to_owned()).collect()),
+        }
+    }
+
+    #[test]
+    fn table_windows_page_over_whole_tables_and_concatenate_to_all() {
+        let body: String = (0..5).map(|_| one_cell_table(&"x".repeat(40))).collect();
+        let tables = text_tables(&body).unwrap();
+        let all: Vec<usize> = (0..tables.len()).collect();
+        let (full, next) = tables_window(&tables, &all, 0, usize::MAX, &table_control()).unwrap();
+        assert_eq!((full.len(), next), (5, None));
+        let one = serde_json::to_vec(&full[0]).unwrap().len();
+        let budget = 2 * (one + 1);
+        let mut offset = 0;
+        let mut pages = Vec::new();
+        let mut collected = Vec::new();
+        loop {
+            let (window, next) =
+                tables_window(&tables, &all, offset, budget, &table_control()).unwrap();
+            pages.push(window.len());
+            collected.extend(window);
+            match next {
+                Some(next) => offset = next,
+                None => break,
+            }
+        }
+        assert_eq!(pages, [2, 2, 1], "a window holds whole tables only");
+        assert_eq!(collected, full);
+        let (past_end, next) = tables_window(&tables, &all, 9, budget, &table_control()).unwrap();
+        assert!(past_end.is_empty());
+        assert_eq!(next, None);
+    }
+
+    #[test]
+    fn a_table_larger_than_the_window_budget_fails_closed_with_its_address() {
+        // The first case is caught while its text is collected, the second only once the
+        // grid is serialized; both report the same failure.
+        for text_bytes in [400, 150] {
+            let body = format!(
+                "{}{}",
+                one_cell_table("a"),
+                one_cell_table(&"x".repeat(text_bytes))
+            );
+            let tables = text_tables(&body).unwrap();
+            let error = tables_window(&tables, &[0, 1], 0, 200, &table_control()).unwrap_err();
+            assert_eq!(error.code, "TABLE_GRID_EXCEEDS_LIMIT", "{text_bytes}");
+            assert_eq!(error.category, ErrorCategory::Resource);
+            assert_eq!(error.exit, 4);
+            assert!(!error.retryable);
+            assert_eq!(
+                error.message,
+                "Table 1 alone exceeds the window byte budget"
+            );
+        }
+    }
+
+    #[test]
+    fn table_addresses_keep_document_order_and_unknown_ones_fail_closed() {
+        let body = format!(
+            "<text:p/>{}{}{}",
+            one_cell_table("a"),
+            one_cell_table("b"),
+            one_cell_table("c")
+        );
+        let tables = text_tables(&body).unwrap();
+        assert_eq!(tables.addresses().collect::<Vec<_>>(), ["1", "2", "3"]);
+        assert_eq!(
+            select_tables(&tables, &tables_options(Some(&["3", "1"]))).unwrap(),
+            [0, 2]
+        );
+        assert_eq!(
+            select_tables(&tables, &tables_options(None)).unwrap(),
+            [0, 1, 2]
+        );
+        for missing in ["0", "4"] {
+            let error = select_tables(&tables, &tables_options(Some(&["1", missing]))).unwrap_err();
+            assert_eq!(error.code, "PROJECTION_ADDRESS_NOT_FOUND", "{missing}");
+            assert_eq!(error.exit, 3);
+        }
+    }
+
+    #[test]
+    fn table_grid_failures_name_the_table_the_kind_and_the_position() {
+        let body = concat!(
+            "<table:table><table:table-row><table:table-cell/>",
+            r#"<table:table-cell table:number-rows-spanned="2"/></table:table-row>"#,
+            r#"<table:table-row><table:table-cell table:number-columns-spanned="2"/></table:table-row>"#,
+            "</table:table>",
+        );
+        let failure = tables_failure(&text_tables(body).err().expect("a conflict"));
+        assert_eq!(failure.code, "TABLE_GRID_CONFLICT");
+        assert_eq!(failure.category, ErrorCategory::Document);
+        assert_eq!(failure.exit, 3);
+        assert!(!failure.retryable);
+        assert!(failure.diagnostics.is_empty());
+        assert_eq!(
+            failure.message,
+            "Table 0 has a grid conflict (span-overlap) at row 2, column 1"
+        );
+
+        for (detail, message) in [
+            (
+                "grid-positions:0",
+                "Table 0 has more than 100000 grid positions",
+            ),
+            (
+                "declared-columns:4/0/1/0",
+                "Table 4/0/1/0 declares more than 100000 columns",
+            ),
+            (
+                "window-budget:2",
+                "Table 2 alone exceeds the window byte budget",
+            ),
+        ] {
+            let error = PackageError::new(
+                odf_core::Diagnostic::error("TABLE_GRID_EXCEEDS_LIMIT").detail(detail),
+            );
+            let failure = tables_failure(&error);
+            assert_eq!(failure.code, "TABLE_GRID_EXCEEDS_LIMIT", "{detail}");
+            assert_eq!(failure.category, ErrorCategory::Resource);
+            assert_eq!(failure.exit, 4);
+            assert_eq!(failure.message, message);
+        }
+
+        let family = tables_failure(&PackageError::code(
+            "PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED",
+        ));
+        assert_eq!(family.code, "PROJECTION_SOURCE_UNSUPPORTED");
+        assert_eq!(
+            family.message,
+            "The projection does not support the source document family"
+        );
+    }
+
+    #[test]
+    fn tables_returns_every_table_of_a_document_that_project_refuses() {
+        let (root, source) = fixture_workspace("fixtures/projection/PROJECTION-COLUMN-DEFAULT.odt");
+        let source_sha256 = sha256_hex(&source);
+        let (_, stdout) = run_protocol(
+            &root,
+            &repository_root(),
+            &serde_json::to_vec(&simple_action_request("project", &source_sha256)).unwrap(),
+        );
+        let refused: Value = serde_json::from_slice(&stdout).unwrap();
+        assert_eq!(refused["error"]["code"], "PROJECTION_SOURCE_UNSUPPORTED");
+
+        let (exit, stdout) = run_protocol(
+            &root,
+            &repository_root(),
+            &serde_json::to_vec(&simple_action_request("tables", &source_sha256)).unwrap(),
+        );
+        assert_eq!(exit, 0, "{}", String::from_utf8_lossy(&stdout));
+        let response: Value = serde_json::from_slice(&stdout).unwrap();
+        assert_eq!(response["action"], "tables");
+        let result = &response["result"];
+        assert_eq!(result["kind"], "tables");
+        assert_eq!(result["readContractVersion"], READ_CONTRACT_TABLES);
+        assert_eq!(result["stats"]["tableCount"], 2);
+        assert_eq!(
+            result["window"],
+            json!({"offset": 0, "returnedTableCount": 2}),
+            "nextOffset is omitted when no table remains"
+        );
+        assert_eq!(result["tables"][0]["name"], "樣式表");
+        assert_eq!(result["tables"][0]["cells"][0]["text"], "樣式名");
+        assert_eq!(result["tables"][1]["name"], "T-DEFAULT");
+        assert!(!root.join("output/result.odt").exists());
+        assert_eq!(fs::read(root.join("source.odt")).unwrap(), source);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn inspect_advertises_the_tables_action_and_its_read_contract() {
+        let (root, source) = fixture_workspace("fixtures/projection/PROJECTION-COLUMN-DEFAULT.odt");
+        let (exit, stdout) = run_protocol(
+            &root,
+            &repository_root(),
+            &serde_json::to_vec(&simple_action_request("inspect", &sha256_hex(&source))).unwrap(),
+        );
+        assert_eq!(exit, 0, "{}", String::from_utf8_lossy(&stdout));
+        let response: Value = serde_json::from_slice(&stdout).unwrap();
+        let capabilities = &response["result"]["capabilities"];
+        assert!(
+            capabilities["actions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("tables"))
+        );
+        assert_eq!(
+            capabilities["readContracts"]["tables"],
+            READ_CONTRACT_TABLES
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 }
