@@ -440,6 +440,38 @@ def build_table_row_fixture(dest: pathlib.Path) -> None:
         _repack(source, dest, {"content.xml": content})
 
 
+def build_table_column_fixture(dest: pathlib.Path) -> None:
+    """Duplicate used column styles, one repeated column, and one orphan exercise both column-family repairs."""
+    styles = "".join(
+        f'<style:style style:name="{name}" style:family="table-column">'
+        '<style:table-column-properties style:column-width="1in"/></style:style>'
+        for name in ("COLW-A", "COLW-B", "COLW-C", "COLW-ORPHAN")
+    )
+    columns = (
+        '<table:table-column table:style-name="COLW-A"/>'
+        '<table:table-column table:style-name="COLW-B" table:number-columns-repeated="2"/>'
+        '<table:table-column table:style-name="COLW-C"/>'
+    )
+    cells = "".join(
+        f"<table:table-cell><text:p>{text}</text:p></table:table-cell>"
+        for text in ("a", "b", "c", "d")
+    )
+    body = (
+        '<table:table table:name="ColumnWitness">'
+        + columns
+        + "<table:table-row>"
+        + cells
+        + "</table:table-row></table:table>"
+    )
+    with zipfile.ZipFile(BASE) as source:
+        content = source.read("content.xml").decode()
+        assert content.count(AUTO_CLOSE) == 1
+        assert content.count(TEXT_CLOSE) == 1
+        content = content.replace(AUTO_CLOSE, styles + AUTO_CLOSE, 1)
+        content = content.replace(TEXT_CLOSE, body + TEXT_CLOSE, 1)
+        _repack(source, dest, {"content.xml": content})
+
+
 def build_dedup_cell_fixture(dest: pathlib.Path) -> None:
     """Two identical table-cell definitions with another style between them."""
     styles = (
@@ -540,11 +572,13 @@ WITNESSES: dict[tuple[str, str | None], object] = {
     # The registry declares (delete, table-cell); this witness reuses that operation's own fixture.
     ("delete_unused_automatic_styles", "table-cell"): copy_fixture("REPAIR-CELL-DELETE-ORPHAN.odt"),
     ("delete_unused_automatic_styles", "table-row"): build_table_row_fixture,
+    ("delete_unused_automatic_styles", "table-column"): build_table_column_fixture,
     ("converge_duplicate_automatic_styles", "paragraph"): copy_fixture("REPAIR-CONVERGE.odt"),
     ("converge_duplicate_automatic_styles", "text"): build_text_converge_fixture,
     # The registry declares (converge, table-cell); this witness reuses that operation's own fixture.
     ("converge_duplicate_automatic_styles", "table-cell"): copy_fixture("REPAIR-CELL-CONVERGE-CONVERGE.odt"),
     ("converge_duplicate_automatic_styles", "table-row"): build_table_row_fixture,
+    ("converge_duplicate_automatic_styles", "table-column"): build_table_column_fixture,
     ("delete_duplicate_automatic_style_definitions", "table-cell"): build_dedup_cell_fixture,
     ("delete_duplicate_automatic_style_definitions", "table-row"): build_dedup_row_fixture,
     ("delete_unused_converted_named_styles", None): build_converted_fixture,

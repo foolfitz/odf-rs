@@ -65,15 +65,15 @@ const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 5] = [
         // this file plus `valid_*_operation_request()`, the capabilities/parse
         // arm/`registered_operation()` in `engine.rs`, `PRODUCTION_OPERATION_ASSETS` in
         // `odf_rs_host/protocol.py`, and the README.
-        "schemas/operations/delete_unused_automatic_styles-v14.schema.json",
+        "schemas/operations/delete_unused_automatic_styles-v15.schema.json",
         env!("ODF_RS_DELETE_UNUSED_AUTOMATIC_STYLES_SCHEMA_SHA256"),
-        14,
+        15,
     ),
     (
         "converge_duplicate_automatic_styles",
-        "schemas/operations/converge_duplicate_automatic_styles-v19.schema.json",
+        "schemas/operations/converge_duplicate_automatic_styles-v20.schema.json",
         env!("ODF_RS_CONVERGE_DUPLICATE_AUTOMATIC_STYLES_SCHEMA_SHA256"),
-        19,
+        20,
     ),
     (
         "delete_duplicate_automatic_style_definitions",
@@ -943,8 +943,8 @@ fn valid_repair_operation_request(operation: &Value) -> bool {
     match (name, version) {
         // Only the current version of each repair operation is accepted; every earlier
         // version falls through to the rejecting arm below.
-        (Some("delete_unused_automatic_styles"), Some(14))
-        | (Some("converge_duplicate_automatic_styles"), Some(19)) => {
+        (Some("delete_unused_automatic_styles"), Some(15))
+        | (Some("converge_duplicate_automatic_styles"), Some(20)) => {
             matches!(document_family, Some("text" | "presentation"))
         }
         (Some("delete_duplicate_automatic_style_definitions"), Some(1))
@@ -2430,8 +2430,8 @@ mod tests {
     #[test]
     fn repair_request_family_matches_each_operations_declared_fence() {
         for (name, version) in [
-            ("delete_unused_automatic_styles", 14),
-            ("converge_duplicate_automatic_styles", 19),
+            ("delete_unused_automatic_styles", 15),
+            ("converge_duplicate_automatic_styles", 20),
         ] {
             for document_family in ["text", "presentation"] {
                 assert!(valid_repair_operation_request(&json!({
@@ -2830,8 +2830,8 @@ mod tests {
             .collect();
         assert_eq!(
             declaring.len(),
-            16,
-            "sixteen records must declare a hash: current and superseded automatic-style \
+            18,
+            "eighteen records must declare a hash: current and superseded automatic-style \
              operations, definition deduplication, the two converted-style operations, \
              the two document-scoped additions, and the test-build-only experimental \
              operation"

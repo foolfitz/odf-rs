@@ -319,7 +319,7 @@ class TableCellDeleteTests(unittest.TestCase):
 
     def test_row_12_outside_families_are_protocol_refusals(self) -> None:
         source_sha256 = self.stage(PREFIX + "ORPHAN.odt")
-        for family in ("table-column", "table", "graphic"):
+        for family in ("table", "graphic"):
             with self.subTest(family=family):
                 request = self.repair_request(
                     source_sha256, "plan", style_family=family

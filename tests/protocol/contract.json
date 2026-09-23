@@ -3,16 +3,16 @@
  "protocolVersion": 1,
  "requestSchema": {
   "path": "schemas/protocol/v1/request.schema.json",
-  "sha256": "4849be4b49b2733046f5141aeecb6be5eb64192a792efb047088afb7592c5e06"
+  "sha256": "d5a4c22fe4e31bda88b9dfe28a2381e5857e722bccdf48ef5985e3d0451d2a97"
  },
  "responseSchema": {
   "path": "schemas/protocol/v1/response.schema.json",
   "sha256": "4cb7074142c9ac6aa94d9b69eaaeaa50bcd1086410bd0e4a404df5015fc29f74"
  },
- "protocolSchemaSha256": "774dd160055c308c9a336a7f28e46206ef1372ddde13f5a773aef04f8cc64bb2",
+ "protocolSchemaSha256": "b3f5c85370dc1ad63336152c1a4166c90b2ca2f6fd7503421ae9575845fc787e",
  "operationRegistry": {
   "path": "schemas/operations/registry.json",
-  "sha256": "7b992de528308bb67cac2ac9f50d531da51638cb3af670050688649a1711f05c"
+  "sha256": "32b5cc310ef09239e1450de7e4fff97ea32ed98fac11f9a10b9a11187c0db939"
  },
  "schemaLock": {
   "path": "schemas/schema-lock.json",

@@ -73,8 +73,7 @@ pub struct RepairMetric {
 /// `paragraph` for `text:p` / `text:h` and `text` for `text:span`. Extending
 /// this enum requires its own design review: projection coverage is
 /// **necessary but not sufficient** for this fence — the reference table
-/// also lists `table`, `table-column`, and `graphic` families that are not in
-/// this enum yet.
+/// also lists `table` and `graphic` families that are not in this enum yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StyleFamily {
@@ -88,6 +87,15 @@ pub enum StyleFamily {
     /// only rewritable carrier is `table:table-row/@table:style-name`;
     /// extension-namespace rows remain outside the repair fence.
     TableRow,
+    /// `table-column`. Convergence and unused-style deletion accept this
+    /// family; duplicate-definition deletion does not. Its only rewritable
+    /// carrier is `table:table-column/@table:style-name`, wherever the
+    /// column sits (directly in the table or inside a column group, header,
+    /// or columns container — the projection walks all of them). A column
+    /// with `table:number-columns-repeated` is one carrier. Extension-namespace
+    /// columns remain outside the repair fence, as extension-namespace rows
+    /// do for `table-row`.
+    TableColumn,
 }
 
 impl StyleFamily {
@@ -98,6 +106,7 @@ impl StyleFamily {
             Self::Text => "text",
             Self::TableCell => "table-cell",
             Self::TableRow => "table-row",
+            Self::TableColumn => "table-column",
         }
     }
 
@@ -143,6 +152,16 @@ impl StyleFamily {
                 (TABLE_NAMESPACE, "table-row"),
                 (TABLE_NAMESPACE, "style-name"),
             ],
+            // Only the OASIS element. `loext:table-column` also carries a
+            // `table:style-name`, but the projection does not read it (it is
+            // classified as known and unread), so the computed-style
+            // postcondition could not see a rewrite there. Carriers stay at
+            // positions the projection reads, as `loext:table-row` stays out
+            // of the `table-row` carriers.
+            Self::TableColumn => &[
+                (TABLE_NAMESPACE, "table-column"),
+                (TABLE_NAMESPACE, "style-name"),
+            ],
         }
     }
 }
@@ -152,7 +171,7 @@ impl StyleFamily {
 pub enum RepairOperation {
     /// Deletes automatic styles in `content.xml` that have no reference.
     /// From v2 on, the family is specified by the request; the current fence
-    /// is paragraph, text, table-cell, or table-row.
+    /// is paragraph, text, table-cell, table-row, or table-column.
     DeleteUnusedAutomaticStyles { style_family: StyleFamily },
     /// Converges the users of a group of fully duplicate automatic styles
     /// onto a single canonical style. **Does not delete any definitions**
@@ -253,7 +272,9 @@ impl RepairOperation {
             // expanding the accepted input and reference domain for presentations.
             // v14: presentation empty style references no longer block source
             // projection and never count as users.
-            Self::DeleteUnusedAutomaticStyles { .. } => 14,
+            // v15: accepting the `table-column` family expands the operation's
+            // request and deletion domain.
+            Self::DeleteUnusedAutomaticStyles { .. } => 15,
             // v2: the fingerprint definition changed.
             // v3: a new gate clause turns a previously accepted mixed-content
             // input into a rejection. **This value must stay in sync with
@@ -310,7 +331,9 @@ impl RepairOperation {
             // as table-cell references in presentations.
             // v19: presentation empty style references no longer block source
             // projection and never enter the convergence metric or rewrite set.
-            Self::ConvergeDuplicateAutomaticStyles { .. } => 19,
+            // v20: accepting the `table-column` family expands the operation's
+            // request and rewrite domain.
+            Self::ConvergeDuplicateAutomaticStyles { .. } => 20,
             // v1: first version. **This value must stay in sync with
             // `schemas/operations/registry.json`** (same note as for
             // `ConvergeDuplicateAutomaticStyles`: that file is the source of
@@ -1388,6 +1411,14 @@ fn check_delete_preconditions(xot: &Xot, document: Node, family: StyleFamily) ->
         // Keep this explicit so adding another family forces every public
         // entry point through a deliberate precondition decision.
         StyleFamily::TableRow => {}
+        // No column-specific precondition, for the same reasons as rows: the
+        // projection resolves `table:table-column/@table:style-name` on every
+        // column element (a repeated column is one node), and the reference
+        // scan that picks deletion candidates (`referenced_tokens`) is
+        // family-blind, so a definition still named from an
+        // extension-namespace column, or from any other attribute in
+        // `content.xml`, is never a candidate.
+        StyleFamily::TableColumn => {}
     }
     // The family test is keyed off direct children of `office:body`; an
     // older "anywhere among descendants" rule could be bypassed by a decoy
@@ -7634,6 +7665,198 @@ mod tests {
         assert!(!output.contains(r#"style:name="R_UNUSED""#));
     }
 
+    fn column_style(name: &str, width: &str) -> String {
+        format!(
+            r#"<style:style style:name="{name}" style:family="table-column"><style:table-column-properties style:column-width="{width}"/></style:style>"#
+        )
+    }
+
+    fn converge_column_op() -> RepairOperation {
+        RepairOperation::ConvergeDuplicateAutomaticStyles {
+            style_family: StyleFamily::TableColumn,
+        }
+    }
+
+    fn delete_column_op() -> RepairOperation {
+        RepairOperation::DeleteUnusedAutomaticStyles {
+            style_family: StyleFamily::TableColumn,
+        }
+    }
+
+    /// A text document with one table whose column declarations are
+    /// `columns`; `table:name` deliberately differs from every style name.
+    fn column_table_content(auto_styles: &str, columns: &str) -> Vec<u8> {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}" xmlns:table="{TABLE_NAMESPACE}" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"><office:automatic-styles>{auto_styles}</office:automatic-styles><office:body><office:text><table:table table:name="ColumnWitness">{columns}<table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell><table:table-cell><text:p>c</text:p></table:table-cell><table:table-cell><text:p>d</text:p></table:table-cell><table:table-cell><text:p>e</text:p></table:table-cell></table:table-row></table:table></office:text></office:body></office:document-content>"#
+        )
+        .into_bytes()
+    }
+
+    /// Runs one repair the way the engine does: execute, then verify the
+    /// postconditions. A refusal at either stage leaves the document as it
+    /// was, and so does a run whose metric did not improve.
+    fn pipeline_step(
+        content: &[u8],
+        operation: &RepairOperation,
+    ) -> (Vec<u8>, Result<RepairMetric>) {
+        let extra = crate::package_update::ExtraParts::default();
+        let execution = match execute_repair_operation(
+            content,
+            &minimal_styles(),
+            &extra,
+            operation,
+            &control(),
+        ) {
+            Ok(execution) => execution,
+            Err(error) => return (content.to_vec(), Err(error)),
+        };
+        if let Err(error) = verify_repair_postconditions(
+            operation,
+            content,
+            &minimal_styles(),
+            &extra,
+            &execution,
+            &control(),
+        ) {
+            return (content.to_vec(), Err(error));
+        }
+        let metric = execution.metric;
+        if !metric.direction.improved(metric.before, metric.after) {
+            return (content.to_vec(), Ok(metric));
+        }
+        (execution.rewritten[0].1.clone(), Ok(metric))
+    }
+
+    /// Every `table:style-name` on a column element of any namespace names a
+    /// `style:style` defined in `office:automatic-styles`.
+    fn undefined_column_references(content: &[u8]) -> Vec<String> {
+        let (xot, document) = parse(content, &control()).unwrap();
+        let defined: BTreeSet<&str> = xot
+            .descendants(document)
+            .filter(|node| is_element(&xot, *node, STYLE_NAMESPACE, "style"))
+            .filter_map(|node| attribute(&xot, node, STYLE_NAMESPACE, "name"))
+            .collect();
+        xot.descendants(document)
+            .filter(|node| {
+                xot.element(*node)
+                    .is_some_and(|element| xot.name_ns_str(element.name()).0 == "table-column")
+            })
+            .filter_map(|node| attribute(&xot, node, TABLE_NAMESPACE, "style-name"))
+            .filter(|name| !defined.contains(name))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn table_column_family_is_accepted_counted_rewritten_and_deleted() {
+        assert_eq!(StyleFamily::TableColumn.as_str(), "table-column");
+        assert_eq!(
+            StyleFamily::TableColumn.carriers(),
+            &[
+                (TABLE_NAMESPACE, "table-column"),
+                (TABLE_NAMESPACE, "style-name")
+            ]
+        );
+        // `C1`, `C2`, and `C4` differ only in name; `C3` has another width.
+        let styles = format!(
+            "{}{}{}{}",
+            column_style("C1", "2cm"),
+            column_style("C2", "2cm"),
+            column_style("C3", "3cm"),
+            column_style("C4", "2cm")
+        );
+        let columns = |second: &str, fourth: &str| {
+            format!(
+                r#"<table:table-column table:style-name="C1"/><table:table-column table:style-name="{second}" table:number-columns-repeated="2"/><table:table-column table:style-name="C3"/><table:table-column table:style-name="{fourth}"/>"#
+            )
+        };
+        let content = column_table_content(&styles, &columns("C2", "C4"));
+
+        let (converged, outcome) = pipeline_step(&content, &converge_column_op());
+        let metric = outcome.unwrap();
+        assert_eq!(
+            (metric.before, metric.after),
+            (2, 0),
+            "the repeated column is one carrier, and C4's column is the other"
+        );
+        // Only the two non-canonical column carriers changed: the output is
+        // the input with exactly those two values replaced.
+        let expected = column_table_content(&styles, &columns("C1", "C1"));
+        let (expected_xot, expected_document) = parse(&expected, &control()).unwrap();
+        assert_eq!(
+            String::from_utf8(converged.clone()).unwrap(),
+            String::from_utf8(serialize(&expected_xot, expected_document, &control()).unwrap())
+                .unwrap()
+        );
+
+        let (deleted, outcome) = pipeline_step(&converged, &delete_column_op());
+        let metric = outcome.unwrap();
+        assert_eq!((metric.before, metric.after), (2, 0));
+        let output = String::from_utf8(deleted.clone()).unwrap();
+        assert!(output.contains(r#"style:name="C1""#));
+        assert!(output.contains(r#"style:name="C3""#));
+        assert!(!output.contains(r#"style:name="C2""#));
+        assert!(!output.contains(r#"style:name="C4""#));
+        assert!(output.contains(r#"table:number-columns-repeated="2""#));
+        assert_eq!(undefined_column_references(&deleted), Vec::<String>::new());
+    }
+
+    /// A `loext:table-column` is not a carrier, but it may still name a
+    /// non-canonical member of a duplicate group. Converging and then
+    /// deleting must never leave it naming an undefined style.
+    ///
+    /// What holds it today: convergence refuses the source outright because
+    /// a group member is named from a position the projection cannot read,
+    /// so nothing is rewritten; deletion then removes only the true orphan,
+    /// because its reference scan is family-blind and still sees `C2` on the
+    /// extension column.
+    #[test]
+    fn extension_column_naming_a_duplicate_member_never_ends_up_dangling() {
+        let styles = format!(
+            "{}{}{}",
+            column_style("C1", "2cm"),
+            column_style("C2", "2cm"),
+            column_style("Orphan", "4cm")
+        );
+        let content = column_table_content(
+            &styles,
+            concat!(
+                r#"<table:table-column table:style-name="C1" table:number-columns-repeated="2"/>"#,
+                r#"<table:table-column table:style-name="C2" table:number-columns-repeated="3"/>"#,
+                r#"<loext:table-column table:style-name="C2"/>"#
+            ),
+        );
+        assert_eq!(undefined_column_references(&content), Vec::<String>::new());
+
+        let (after_converge, converge_outcome) = pipeline_step(&content, &converge_column_op());
+        let (after_delete, delete_outcome) = pipeline_step(&after_converge, &delete_column_op());
+        let delete_metric = delete_outcome.unwrap();
+
+        // The invariant itself, independent of which layer enforces it.
+        assert_eq!(
+            undefined_column_references(&after_delete),
+            Vec::<String>::new(),
+            "no column of any namespace may name an undefined style"
+        );
+        // Which layer enforced it.
+        assert_eq!(
+            converge_outcome.unwrap_err().diagnostic().code,
+            "REPAIR_REFERENCE_OUTSIDE_PROJECTION",
+            "convergence must refuse the source"
+        );
+        assert_eq!(after_converge, content, "a refused step changes nothing");
+        assert_eq!(
+            (delete_metric.before, delete_metric.after),
+            (1, 0),
+            "deletion removes the one true orphan and nothing else"
+        );
+        let output = String::from_utf8(after_delete).unwrap();
+        assert!(!output.contains(r#"style:name="Orphan""#));
+        assert!(output.contains(r#"style:name="C1""#));
+        assert!(output.contains(r#"style:name="C2""#));
+        assert!(output.contains(r#"<loext:table-column table:style-name="C2"/>"#));
+    }
+
     fn print_row_diagnostic_detail(row: u32, error: &PackageError) {
         let diagnostic = error.diagnostic();
         let detail = diagnostic
@@ -8143,7 +8366,8 @@ mod tests {
         // v12: accepting presentation bodies expands the source-family fence.
         // v13: row and column cell defaults join the table-cell reference set.
         // v14: presentation empty style references are treated as absent.
-        assert_eq!(delete_op().version(), 14);
+        // v15: accepting table-column expands the acceptance surface.
+        assert_eq!(delete_op().version(), 15);
     }
 
     #[test]

@@ -154,7 +154,7 @@ class StepDerivationTests(unittest.TestCase):
                 )
         self.assertEqual(json.loads(process.stdout), expected)
 
-    def test_live_registry_currently_expands_to_ten_ordered_steps(self):
+    def test_live_registry_currently_expands_to_twelve_ordered_steps(self):
         tree = make_tree()
         self.addCleanup(shutil.rmtree, tree, ignore_errors=True)
         process = print_steps(tree)
@@ -165,12 +165,12 @@ class StepDerivationTests(unittest.TestCase):
             name: sum(step["operation"] == name for step in steps)
             for name in PIPELINE_ORDER
         }
-        self.assertEqual(counts, dict(zip(PIPELINE_ORDER, (2, 4, 4))))
+        self.assertEqual(counts, dict(zip(PIPELINE_ORDER, (2, 5, 5))))
         self.assertEqual(
             [step["operation"] for step in steps],
             [PIPELINE_ORDER[0]] * 2
-            + [PIPELINE_ORDER[1]] * 4
-            + [PIPELINE_ORDER[2]] * 4,
+            + [PIPELINE_ORDER[1]] * 5
+            + [PIPELINE_ORDER[2]] * 5,
         )
 
     def test_narrowing_a_registry_family_shortens_the_derived_steps(self):
@@ -380,7 +380,7 @@ class PipelineRunTests(unittest.TestCase):
         process, report, sent = self.run_with_stub()
         self.assertEqual(process.returncode, 0, process.stderr)
         rows = report["documents"][0]["stepRows"]
-        self.assertEqual(len(rows), 10)
+        self.assertEqual(len(rows), 12)
         self.assertTrue(all(row["succeeded"] for row in rows))
         self.assert_carry_forward_chain(rows)
         plans = [request for request in sent if request["mode"] == "plan"]
@@ -401,7 +401,7 @@ class PipelineRunTests(unittest.TestCase):
         self.assertEqual(
             rows[index + 1]["inputSha256"], rows[index - 1]["outputSha256"]
         )
-        self.assertEqual(report["documents"][0]["stepsSucceeded"], 9)
+        self.assertEqual(report["documents"][0]["stepsSucceeded"], 11)
         self.assert_carry_forward_chain(rows)
 
     def test_presentation_sources_use_the_widened_family_only_where_declared(self):
@@ -410,7 +410,7 @@ class PipelineRunTests(unittest.TestCase):
         rows = report["documents"][0]["stepRows"]
         self.assertEqual(
             [row["documentFamily"] for row in rows],
-            ["text", "text"] + ["presentation"] * 8,
+            ["text", "text"] + ["presentation"] * 10,
         )
         plans = [request for request in sent if request["mode"] == "plan"]
         self.assertEqual(

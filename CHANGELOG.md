@@ -57,6 +57,15 @@ assets are recorded here.
   `project`'s output and read contract are unchanged. Rotated
   `protocolSchemaSha256` (the request and response schemas changed).
 
+- **Automatic-style repair covers table columns.**
+  `delete_unused_automatic_styles` v15 and
+  `converge_duplicate_automatic_styles` v20 accept `styleFamily:
+  "table-column"`. The only rewritable carrier is
+  `table:table-column/@table:style-name` (a repeated column is one carrier);
+  `loext:table-column` stays outside the fence. The accepted-input change
+  replaces delete v14 and converge v19. `table` remains refused by both, and
+  `delete_duplicate_automatic_style_definitions` keeps its `table-cell` /
+  `table-row` fence.
 - **Empty presentation style references are absent.** `table:style-name`,
   `text:style-name`, `text:cond-style-name`, `text:visited-style-name`,
   `table:paragraph-style-name`, and
@@ -291,7 +300,7 @@ Two changes bumped many operations at once:
 
 ### `repair` operations
 
-#### `delete_unused_automatic_styles` (current: v14)
+#### `delete_unused_automatic_styles` (current: v15)
 
 - v1 → v2: the style-family fence widens to `paragraph | text`, and the
   metric is renamed accordingly (`unreferencedParagraphAutomaticStyles` →
@@ -322,8 +331,10 @@ Two changes bumped many operations at once:
   in presentation documents; empty defaults remain absent.
 - v13 → v14: empty presentation style references in the supported attribute
   set no longer block source projection and never count as users.
+- v14 → v15: `styleFamily` now also accepts `table-column` (accepted-input
+  surface expanded).
 
-#### `converge_duplicate_automatic_styles` (current: v19)
+#### `converge_duplicate_automatic_styles` (current: v20)
 
 - v1 → v2: the canonical serialization used for duplicate-group
   fingerprints is now injective and covers every child node, changing
@@ -367,6 +378,9 @@ Two changes bumped many operations at once:
 - v18 → v19: empty presentation style references in the supported attribute
   set no longer block source projection and never enter the metric or rewrite
   set.
+- v19 → v20: `styleFamily` now also accepts `table-column`, whose
+  `table:table-column/@table:style-name` carriers enter the metric and
+  canonical-name rewrite (accepted-input surface expanded).
 
 #### `delete_unused_converted_named_styles` (current: v4)
 

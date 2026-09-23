@@ -250,17 +250,21 @@ class ConvergeDuplicateStylesTests(unittest.TestCase):
 
     def test_families_outside_the_fence_are_rejected(self) -> None:
         source_sha256 = self.stage(CONVERGE)
-        for family in ("table-column", "graphic"):
+        for family in ("table", "graphic"):
             with self.subTest(family=family):
                 with self.assertRaises(ProtocolError):
                     self.host.invoke(
                         self.request(source_sha256, "plan", style_family=family)
                     )
-        row = self.host.invoke(
-            self.request(source_sha256, "plan", style_family="table-row")
-        )
-        self.assertNotEqual(row.exit_code, 0)
-        self.assertEqual(row.response["error"]["code"], "REPAIR_METRIC_NOT_IMPROVED")
+        for family in ("table-row", "table-column"):
+            with self.subTest(family=family):
+                inside = self.host.invoke(
+                    self.request(source_sha256, "plan", style_family=family)
+                )
+                self.assertNotEqual(inside.exit_code, 0)
+                self.assertEqual(
+                    inside.response["error"]["code"], "REPAIR_METRIC_NOT_IMPROVED"
+                )
 
     def test_apply_does_not_accept_repair_operations(self) -> None:
         """converge belongs to the repair vocabulary; `apply` must not accept it."""
@@ -325,7 +329,7 @@ class ConvergeDuplicateStylesTests(unittest.TestCase):
         current = [entry for entry in entries if entry["production"] is True]
         retired = [entry for entry in entries if entry["production"] is False]
         self.assertEqual(len(current), 1, entries)
-        self.assertEqual([entry["operationVersion"] for entry in retired], [12, 16, 17, 18])
+        self.assertEqual([entry["operationVersion"] for entry in retired], [12, 16, 17, 18, 19])
         (entry,) = current
         self.assertIs(entry["production"], True)
         self.assertEqual(entry["operationVersion"], CONVERGE_VERSION)

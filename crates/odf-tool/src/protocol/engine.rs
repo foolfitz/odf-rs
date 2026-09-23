@@ -1258,8 +1258,8 @@ fn projection_window(
 fn active_repair_capabilities() -> Vec<Value> {
     // Test operations never appear in capabilities, regardless of the build.
     vec![
-        json!({ "name": "delete_unused_automatic_styles", "operationVersion": 14 }),
-        json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 19 }),
+        json!({ "name": "delete_unused_automatic_styles", "operationVersion": 15 }),
+        json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 20 }),
         json!({ "name": "delete_duplicate_automatic_style_definitions", "operationVersion": 1 }),
         json!({ "name": "bind_document_settings", "operationVersion": 1 }),
         json!({ "name": "complete_layout_grid", "operationVersion": 1 }),
@@ -1517,7 +1517,7 @@ fn verified_renamed_projection(
 ///
 /// `target.styleFamily` is resolved **per operation**. The three automatic-style
 /// operations share the `StyleFamily` type but keep separate fences: convergence and
-/// unused-style deletion accept four families, while duplicate-definition deletion is
+/// unused-style deletion accept five families, while duplicate-definition deletion is
 /// limited to table cells and rows. Changing one table does not move the others.
 fn repair_style_family(
     value: &Value,
@@ -1540,6 +1540,7 @@ const DELETE_STYLE_FAMILIES: &[(&str, StyleFamily)] = &[
     ("text", StyleFamily::Text),
     ("table-cell", StyleFamily::TableCell),
     ("table-row", StyleFamily::TableRow),
+    ("table-column", StyleFamily::TableColumn),
 ];
 
 /// The accepted set for `converge_duplicate_automatic_styles`.
@@ -1548,6 +1549,7 @@ const CONVERGE_STYLE_FAMILIES: &[(&str, StyleFamily)] = &[
     ("text", StyleFamily::Text),
     ("table-cell", StyleFamily::TableCell),
     ("table-row", StyleFamily::TableRow),
+    ("table-column", StyleFamily::TableColumn),
 ];
 
 /// The measured fence for duplicate-definition deletion. Supporting a
@@ -2380,7 +2382,7 @@ fn active_capabilities() -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     /// `repair_style_family` resolves per operation. Convergence and unused-style
-    /// deletion have the four-family fence; definition deduplication has its measured
+    /// deletion have the five-family fence; definition deduplication has its measured
     /// two-family fence. The tables are written and tested separately.
     #[test]
     fn automatic_style_repairs_keep_their_operation_specific_family_fences() {
@@ -2395,8 +2397,14 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["paragraph", "text", "table-cell", "table-row"],
-            "delete accepts exactly these four"
+            [
+                "paragraph",
+                "text",
+                "table-cell",
+                "table-row",
+                "table-column"
+            ],
+            "delete accepts exactly these five"
         );
         let delete = json!({"name": "delete_unused_automatic_styles", "target": {"styleFamily": "table-cell"}});
         assert!(
@@ -2405,13 +2413,28 @@ mod tests {
         );
         let row = json!({"name": "delete_unused_automatic_styles", "target": {"styleFamily": "table-row"}});
         assert!(parse_repair_operation(&row).is_ok());
-        for outside in ["table-column", "table", "graphic"] {
+        for outside in ["table", "graphic"] {
             let request = json!({"name": "delete_unused_automatic_styles", "target": {"styleFamily": outside}});
             assert!(
                 parse_repair_operation(&request).is_err(),
                 "{outside} stays outside the fence"
             );
         }
+        let converge_names: Vec<&str> = CONVERGE_STYLE_FAMILIES
+            .iter()
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(
+            converge_names,
+            [
+                "paragraph",
+                "text",
+                "table-cell",
+                "table-row",
+                "table-column"
+            ],
+            "converge accepts exactly these five"
+        );
         let converge = json!({"name": "converge_duplicate_automatic_styles", "target": {"styleFamily": "table-cell"}});
         assert_eq!(
             parse_repair_operation(&converge).is_ok(),
@@ -2428,9 +2451,43 @@ mod tests {
             let request = json!({"name": "delete_duplicate_automatic_style_definitions", "target": {"styleFamily": family}});
             assert!(parse_repair_operation(&request).is_ok());
         }
-        for family in ["paragraph", "text", "table", "graphic"] {
+        for family in ["paragraph", "text", "table-column", "table", "graphic"] {
             let request = json!({"name": "delete_duplicate_automatic_style_definitions", "target": {"styleFamily": family}});
             assert!(parse_repair_operation(&request).is_err());
+        }
+    }
+
+    /// `table-column` resolves to its own variant in convergence and unused-style
+    /// deletion, and `table` stays refused by both, whatever the table order is.
+    #[test]
+    fn table_column_joins_both_automatic_style_fences_and_table_stays_out() {
+        use super::parse_repair_operation;
+        use serde_json::json;
+        for (name, expected) in [
+            (
+                "delete_unused_automatic_styles",
+                RepairOperation::DeleteUnusedAutomaticStyles {
+                    style_family: StyleFamily::TableColumn,
+                },
+            ),
+            (
+                "converge_duplicate_automatic_styles",
+                RepairOperation::ConvergeDuplicateAutomaticStyles {
+                    style_family: StyleFamily::TableColumn,
+                },
+            ),
+        ] {
+            let column = json!({"name": name, "target": {"styleFamily": "table-column"}});
+            assert_eq!(
+                parse_repair_operation(&column).unwrap(),
+                expected,
+                "{name} × table-column must resolve to the table-column family"
+            );
+            let table = json!({"name": name, "target": {"styleFamily": "table"}});
+            assert!(
+                parse_repair_operation(&table).is_err(),
+                "{name} must still refuse the table family"
+            );
         }
     }
 
@@ -2631,7 +2688,7 @@ mod tests {
             "output": "output/result.odt",
             "operations": [{
                 "name": "delete_unused_automatic_styles",
-                "operationVersion": 14,
+                "operationVersion": 15,
                 "target": {
                     "documentFamily": "text",
                     "scope": "document",
