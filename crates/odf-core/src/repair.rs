@@ -134,6 +134,10 @@ impl StyleFamily {
                 (TABLE_NAMESPACE, "style-name"),
                 (TABLE_NAMESPACE, "covered-table-cell"),
                 (TABLE_NAMESPACE, "style-name"),
+                (TABLE_NAMESPACE, "table-row"),
+                (TABLE_NAMESPACE, "default-cell-style-name"),
+                (TABLE_NAMESPACE, "table-column"),
+                (TABLE_NAMESPACE, "default-cell-style-name"),
             ],
             Self::TableRow => &[
                 (TABLE_NAMESPACE, "table-row"),
@@ -245,7 +249,9 @@ impl RepairOperation {
             // the reference gate used to decide whether a source is safe.
             // v12: accepting presentation bodies expands the operation's
             // source-document family while retaining the existing style families.
-            Self::DeleteUnusedAutomaticStyles { .. } => 12,
+            // v13: non-empty row and column defaults are table-cell references,
+            // expanding the accepted input and reference domain for presentations.
+            Self::DeleteUnusedAutomaticStyles { .. } => 13,
             // v2: the fingerprint definition changed.
             // v3: a new gate clause turns a previously accepted mixed-content
             // input into a rejection. **This value must stay in sync with
@@ -298,7 +304,9 @@ impl RepairOperation {
             // the reference gate used to decide whether a source is safe.
             // v17: accepting presentation bodies expands the operation's
             // source-document family while retaining the existing style families.
-            Self::ConvergeDuplicateAutomaticStyles { .. } => 17,
+            // v18: non-empty row and column defaults are counted and rewritten
+            // as table-cell references in presentations.
+            Self::ConvergeDuplicateAutomaticStyles { .. } => 18,
             // v1: first version. **This value must stay in sync with
             // `schemas/operations/registry.json`** (same note as for
             // `ConvergeDuplicateAutomaticStyles`: that file is the source of
@@ -2876,7 +2884,7 @@ fn visible_users(xot: &Xot, document: Node, family: StyleFamily) -> BTreeMap<Str
                 .then(|| attribute(xot, node, attribute_namespace, attribute_local))
                 .flatten()
         });
-        if let Some(name) = name {
+        if let Some(name) = name.filter(|name| !name.is_empty()) {
             *users.entry(name.to_owned()).or_default() += 1;
         }
     }
@@ -7346,6 +7354,13 @@ mod tests {
         .into_bytes()
     }
 
+    fn presentation_table_content(auto_styles: &str, table: &str) -> Vec<u8> {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}" xmlns:table="{TABLE_NAMESPACE}" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:automatic-styles>{auto_styles}</office:automatic-styles><office:body><office:presentation>{table}</office:presentation></office:body></office:document-content>"#
+        )
+        .into_bytes()
+    }
+
     fn converge_table_cell_op() -> RepairOperation {
         RepairOperation::ConvergeDuplicateAutomaticStyles {
             style_family: StyleFamily::TableCell,
@@ -7390,6 +7405,69 @@ mod tests {
             output.contains(r#"style:name="C2""#),
             "converge keeps definitions"
         );
+    }
+
+    #[test]
+    fn presentation_cell_defaults_are_counted_and_rewritten() {
+        let styles = format!("{}{}", cell_style("C1", "0.1cm"), cell_style("C2", "0.1cm"));
+        let content = presentation_table_content(
+            &styles,
+            concat!(
+                r#"<table:table><table:table-column table:default-cell-style-name="C1"/>"#,
+                r#"<table:table-row table:default-cell-style-name="C2"><table:table-cell><text:p>x</text:p></table:table-cell></table:table-row>"#,
+                r#"<table:table-row table:default-cell-style-name=""><table:table-cell table:style-name="C1"/></table:table-row></table:table>"#
+            ),
+        );
+        let execution = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &converge_table_cell_op(),
+            &control(),
+        )
+        .unwrap();
+        assert_eq!((execution.metric.before, execution.metric.after), (1, 0));
+        let output = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
+        assert_eq!(
+            output
+                .matches(r#"table:default-cell-style-name="C1""#)
+                .count(),
+            2
+        );
+        assert!(output.contains(r#"table:default-cell-style-name="""#));
+        assert!(
+            output.contains(r#"style:name="C2""#),
+            "definitions are kept"
+        );
+    }
+
+    #[test]
+    fn presentation_row_default_is_a_delete_reference() {
+        let styles = format!(
+            "{}{}",
+            cell_style("Kept", "0.1cm"),
+            cell_style("Orphan", "0.2cm")
+        );
+        let content = presentation_table_content(
+            &styles,
+            r#"<table:table><table:table-row table:default-cell-style-name="Kept"><table:table-cell><text:p>x</text:p></table:table-cell></table:table-row></table:table>"#,
+        );
+        let operation = RepairOperation::DeleteUnusedAutomaticStyles {
+            style_family: StyleFamily::TableCell,
+        };
+        let execution = execute_repair_operation(
+            &content,
+            &minimal_styles(),
+            &crate::package_update::ExtraParts::default(),
+            &operation,
+            &control(),
+        )
+        .unwrap();
+        assert_eq!((execution.metric.before, execution.metric.after), (1, 0));
+        let output = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
+        assert!(output.contains(r#"style:name="Kept""#));
+        assert!(!output.contains(r#"style:name="Orphan""#));
+        assert!(output.contains(r#"table:default-cell-style-name="Kept""#));
     }
 
     fn row_style(name: &str, height: &str) -> String {
@@ -7968,7 +8046,8 @@ mod tests {
         // v10: accepting table-row expands it again.
         // v11: shape text-style inheritance changes the reference gate.
         // v12: accepting presentation bodies expands the source-family fence.
-        assert_eq!(delete_op().version(), 12);
+        // v13: row and column cell defaults join the table-cell reference set.
+        assert_eq!(delete_op().version(), 13);
     }
 
     #[test]
@@ -8958,7 +9037,7 @@ mod tests {
     /// keeps the implementation from **silently drifting apart** from the
     /// union-coverage theorem.
     #[test]
-    fn reference_carrier_set_is_exactly_the_three_content_side_kinds() {
+    fn reference_carrier_set_is_exactly_the_reference_content_side_kinds() {
         use crate::projection::{RefClass, STYLE_REFERENCE_SOURCES};
         let carriers = crate::projection::content_reference_carriers();
         let mut expected = 0usize;
@@ -8971,10 +9050,15 @@ mod tests {
             );
             let content_side = source.part == "content.xml";
             match source.class {
-                RefClass::NodeRef | RefClass::Chain | RefClass::KnownUnread if content_side => {
+                RefClass::NodeRef
+                | RefClass::InheritedCell
+                | RefClass::Chain
+                | RefClass::KnownUnread
+                    if content_side =>
+                {
                     assert!(
                         carriers.contains(&key),
-                        "all three content-side classes must be present: {key:?}"
+                        "all reference content-side classes must be present: {key:?}"
                     );
                     expected += 1;
                 }

@@ -151,7 +151,7 @@ class DeleteTextFamilyTests(unittest.TestCase):
         current = [entry for entry in entries if entry["production"] is True]
         retired = [entry for entry in entries if entry["production"] is False]
         self.assertEqual(len(current), 1, entries)
-        self.assertEqual([entry["operationVersion"] for entry in retired], [9, 11])
+        self.assertEqual([entry["operationVersion"] for entry in retired], [9, 11, 12])
         (entry,) = current
         self.assertIs(entry["production"], True)
         self.assertEqual(entry["operationVersion"], DELETE_VERSION)

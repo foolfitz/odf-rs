@@ -1,0 +1,55 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:odf-rs:repair-operation:delete_unused_automatic_styles:v13",
+ "title": "delete_unused_automatic_styles v13",
+ "description": "Deletes unreferenced paragraph, text, table-cell, or table-row automatic styles in text or presentation documents. Non-empty table row and column default cell styles count as table-cell references.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "name",
+  "operationVersion",
+  "target",
+  "arguments"
+ ],
+ "properties": {
+  "name": {
+   "const": "delete_unused_automatic_styles"
+  },
+  "operationVersion": {
+   "const": 13
+  },
+  "target": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "scope",
+    "styleFamily"
+   ],
+   "properties": {
+    "documentFamily": {
+     "enum": [
+      "text",
+      "presentation"
+     ]
+    },
+    "scope": {
+     "const": "document"
+    },
+    "styleFamily": {
+     "enum": [
+      "paragraph",
+      "text",
+      "table-cell",
+      "table-row"
+     ]
+    }
+   }
+  },
+  "arguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  }
+ }
+}

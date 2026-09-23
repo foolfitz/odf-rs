@@ -9,7 +9,7 @@
 //! Addresses and style names are constrained to shapes that the consumer
 //! (`style_operations`) can accept; anything else fails closed.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 use xot::{Node, Xot};
@@ -697,8 +697,7 @@ pub const NODE_SPECS: &[NodeSpec] = &[
     },
 ];
 
-/// The `content.xml`-side triples **treated as style references**
-/// (`NodeRef ∪ Chain ∪ KnownUnread`).
+/// The `content.xml`-side triples **treated as style references**.
 ///
 /// **The `NotAReference` rows are deliberately excluded** — their values can
 /// coincide with style names but belong to a different identifier space; the
@@ -718,7 +717,10 @@ pub(crate) fn content_reference_carriers()
             source.part == CONTENT
                 && matches!(
                     source.class,
-                    RefClass::NodeRef | RefClass::Chain | RefClass::KnownUnread
+                    RefClass::NodeRef
+                        | RefClass::InheritedCell
+                        | RefClass::Chain
+                        | RefClass::KnownUnread
                 )
         })
         .map(|source| {
@@ -756,6 +758,9 @@ pub enum RefClass {
     /// Read by the projection as a node's style reference. **Matches the refs
     /// of [`NODE_SPECS`] exactly.**
     NodeRef,
+    /// A row or column default that the projection applies to an unstyled
+    /// ordinary table cell.
+    InheritedCell,
     /// An inheritance source handled by `resolve_chain()`, not a node
     /// reference. This includes both `style:parent-style-name` and the nearest
     /// drawing-shape ancestor's `draw:text-style-name`.
@@ -805,7 +810,7 @@ macro_rules! ref_source {
 /// with `PROJECTION_UNCLASSIFIED_STYLE_REFERENCE` — an unknown reference
 /// fails closed rather than being silently ignored.
 ///
-/// The table currently holds 254 triples, pinned by
+/// The table currently holds 258 triples, pinned by
 /// `reference_source_table_has_no_duplicate_triples`. It was built from a
 /// small real-world document sample and later extended to cover
 /// specification-derived rows and the `loext:*` extension namespace; the
@@ -873,6 +878,18 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         (TABLE_NAMESPACE, "table-column"),
         (TABLE_NAMESPACE, "style-name"),
         RefClass::NodeRef
+    ),
+    ref_source!(
+        CONTENT,
+        (TABLE_NAMESPACE, "table-row"),
+        (TABLE_NAMESPACE, "default-cell-style-name"),
+        RefClass::InheritedCell
+    ),
+    ref_source!(
+        CONTENT,
+        (TABLE_NAMESPACE, "table-column"),
+        (TABLE_NAMESPACE, "default-cell-style-name"),
+        RefClass::InheritedCell
     ),
     ref_source!(
         CONTENT,
@@ -1358,6 +1375,12 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
     ),
     ref_source!(
         STYLES,
+        (TABLE_NAMESPACE, "table-column"),
+        (TABLE_NAMESPACE, "default-cell-style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
         (TEXT_NAMESPACE, "table-of-content"),
         (TEXT_NAMESPACE, "style-name"),
         RefClass::KnownUnread
@@ -1372,6 +1395,12 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
         STYLES,
         (TABLE_NAMESPACE, "table-row"),
         (TABLE_NAMESPACE, "style-name"),
+        RefClass::KnownUnread
+    ),
+    ref_source!(
+        STYLES,
+        (TABLE_NAMESPACE, "table-row"),
+        (TABLE_NAMESPACE, "default-cell-style-name"),
         RefClass::KnownUnread
     ),
     // --- specification-derived additions ---
@@ -2447,10 +2476,12 @@ const fn const_str_eq(left: &str, right: &str) -> bool {
 
 /// Which style families a classified position **could** reference as an automatic style.
 ///
-/// - `Some(families)` = determined from an **existing asset**:
+/// - `Some(families)` = determined from an **existing asset** or from the
+///   table-cell inheritance rule implemented here:
 ///   [`NODE_SPECS`]'s `StyleRef.family` directly carries which family a
 ///   position counts as. This covers the `RefClass::NodeRef` positions
-///   (the `node-ref` class matches [`NODE_SPECS`]'s refs exactly).
+///   (the `node-ref` class matches [`NODE_SPECS`]'s refs exactly), while row
+///   and column defaults are fixed to `table-cell`.
 /// - `None` = **no source of truth exists**. The `RefClass::Chain` and
 ///   `RefClass::KnownUnread` rows carry no family annotation in the
 ///   classification table, and nothing else in this repo can derive one.
@@ -2468,6 +2499,11 @@ pub(crate) fn referenceable_families(
     element: (&str, &str),
     attribute: (&str, &str),
 ) -> Option<&'static [&'static str]> {
+    if matches!(element, (TABLE_NAMESPACE, "table-row" | "table-column"))
+        && attribute == (TABLE_NAMESPACE, "default-cell-style-name")
+    {
+        return Some(std::slice::from_ref(&"table-cell"));
+    }
     let spec = NODE_SPECS.iter().find(|spec| spec.element == element)?;
     spec.refs()
         .find(|style_ref| style_ref.attr == attribute)
@@ -2508,7 +2544,10 @@ pub(crate) fn gate_positions(family: &str) -> BTreeSet<GatePosition> {
             source.part == CONTENT
                 && matches!(
                     source.class,
-                    RefClass::NodeRef | RefClass::Chain | RefClass::KnownUnread
+                    RefClass::NodeRef
+                        | RefClass::InheritedCell
+                        | RefClass::Chain
+                        | RefClass::KnownUnread
                 )
                 && position_may_reference_family(source.element, source.attribute, family)
         })
@@ -2849,6 +2888,7 @@ struct Walker<'a> {
     db: &'a StyleDb,
     control: &'a ExecutionControl,
     presentation: bool,
+    cell_defaults: &'a HashMap<Node, String>,
     chain_stats: ChainStats,
     skipped_unmapped: usize,
     nodes: Vec<ProjectionNode>,
@@ -2915,7 +2955,9 @@ impl Walker<'_> {
         let excerpt: String = text.chars().take(EXCERPT_CHARS).collect();
 
         let (style_namespace, style_local) = spec.primary.attr;
-        let style_name = attribute(self.xot, node, style_namespace, style_local).map(str::to_owned);
+        let style_name = attribute(self.xot, node, style_namespace, style_local)
+            .map(str::to_owned)
+            .or_else(|| self.cell_defaults.get(&node).cloned());
         if let Some(name) = style_name.as_deref()
             && !is_semantic_name(name)
         {
@@ -3007,16 +3049,9 @@ fn parse_part(bytes: &[u8], control: &ExecutionControl) -> Result<(Xot, Node)> {
 /// follow document order and properties are sorted lexicographically by key,
 /// so the same input always produces the same output.
 ///
-/// `table:table-column`/`table:table-row` can use
-/// `table:default-cell-style-name` to give their cells a default style. That
-/// is an inheritance source shaped differently from `resolve_chain()`'s pure
-/// parent chain, and this version **does not implement it**.
-///
-/// Projecting anyway without implementing it would produce a computed style
-/// that's silently missing an inheritance source, and downstream consumers
-/// could pass their checks against that wrong baseline — so its presence
-/// rejects the whole projection instead.
-fn reject_cell_default_styles(xot: &Xot, document: Node) -> Result<()> {
+/// Text documents retain their existing fail-closed boundary because Writer
+/// also has a table-level default that this projection does not model.
+fn reject_text_cell_default_styles(xot: &Xot, document: Node) -> Result<()> {
     for node in xot.descendants(document) {
         let Some((namespace, local)) = element_name(xot, node) else {
             continue;
@@ -3031,6 +3066,117 @@ fn reject_cell_default_styles(xot: &Xot, document: Node) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn repeated_count(xot: &Xot, node: Node, local: &str) -> usize {
+    attribute(xot, node, TABLE_NAMESPACE, local)
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(1)
+}
+
+fn collect_table_columns(
+    xot: &Xot,
+    parent: Node,
+    position: &mut usize,
+    defaults: &mut Vec<(usize, usize, String)>,
+) {
+    for child in element_children(xot, parent) {
+        if is_element(xot, child, TABLE_NAMESPACE, "table-column") {
+            let start = *position;
+            *position =
+                position.saturating_add(repeated_count(xot, child, "number-columns-repeated"));
+            if let Some(style) = attribute(xot, child, TABLE_NAMESPACE, "default-cell-style-name")
+                && !style.is_empty()
+            {
+                defaults.push((start, *position, style.to_owned()));
+            }
+        } else if [
+            "table-header-columns",
+            "table-columns",
+            "table-column-group",
+        ]
+        .into_iter()
+        .any(|local| is_element(xot, child, TABLE_NAMESPACE, local))
+        {
+            collect_table_columns(xot, child, position, defaults);
+        }
+    }
+}
+
+fn collect_table_rows(xot: &Xot, parent: Node, rows: &mut Vec<Node>) {
+    for child in element_children(xot, parent) {
+        if is_element(xot, child, TABLE_NAMESPACE, "table-row") {
+            rows.push(child);
+        } else if ["table-header-rows", "table-rows", "table-row-group"]
+            .into_iter()
+            .any(|local| is_element(xot, child, TABLE_NAMESPACE, local))
+        {
+            collect_table_rows(xot, child, rows);
+        }
+    }
+}
+
+/// Compute the style name that an explicit `table:style-name` would carry
+/// for every inheriting presentation cell. Resolution of that name remains
+/// on the existing cell-style path in `project_node()`.
+fn presentation_cell_defaults(
+    xot: &Xot,
+    body_root: Node,
+    control: &ExecutionControl,
+) -> Result<HashMap<Node, String>> {
+    let mut effective = HashMap::new();
+    for table in xot
+        .descendants(body_root)
+        .filter(|node| is_element(xot, *node, TABLE_NAMESPACE, "table"))
+    {
+        control.check()?;
+        let mut columns = Vec::new();
+        let mut column_position = 0usize;
+        collect_table_columns(xot, table, &mut column_position, &mut columns);
+
+        let mut rows = Vec::new();
+        collect_table_rows(xot, table, &mut rows);
+        let mut nearest_carried_row_default: Option<&str> = None;
+        for row in rows {
+            control.check()?;
+            let row_attribute = attribute(xot, row, TABLE_NAMESPACE, "default-cell-style-name");
+            if let Some(value) = row_attribute {
+                nearest_carried_row_default = (!value.is_empty()).then_some(value);
+            } else if nearest_carried_row_default.is_some()
+                && element_children(xot, row).into_iter().any(|cell| {
+                    is_element(xot, cell, TABLE_NAMESPACE, "table-cell")
+                        && attribute(xot, cell, TABLE_NAMESPACE, "style-name").is_none()
+                })
+            {
+                return Err(projection_error("PROJECTION_AMBIGUOUS_CARRIED_ROW_DEFAULT"));
+            }
+
+            let row_default = row_attribute.filter(|value| !value.is_empty());
+            let mut position = 0usize;
+            for cell in element_children(xot, row) {
+                let ordinary = is_element(xot, cell, TABLE_NAMESPACE, "table-cell");
+                let covered = is_element(xot, cell, TABLE_NAMESPACE, "covered-table-cell");
+                if !ordinary && !covered {
+                    continue;
+                }
+                if ordinary
+                    && attribute(xot, cell, TABLE_NAMESPACE, "style-name").is_none()
+                    && let Some(style) = row_default.or_else(|| {
+                        columns
+                            .iter()
+                            .find(|(start, end, _)| *start <= position && position < *end)
+                            .map(|(_, _, style)| style.as_str())
+                    })
+                {
+                    effective.insert(cell, style.to_owned());
+                }
+                position =
+                    position.saturating_add(repeated_count(xot, cell, "number-columns-repeated"));
+            }
+        }
+    }
+    Ok(effective)
 }
 
 fn reject_drawing_page_text_styles(xot: &Xot, document: Node) -> Result<()> {
@@ -3097,11 +3243,15 @@ pub fn project_text_document(
         return Err(projection_error("PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED"));
     };
 
-    reject_cell_default_styles(&content_xot, content_document)?;
-    if document_family == "presentation" {
+    let cell_defaults = if document_family == "presentation" {
+        let defaults = presentation_cell_defaults(&content_xot, body_root, control)?;
         reject_drawing_page_text_styles(&content_xot, content_document)?;
         reject_drawing_page_text_styles(&styles_xot, styles_document)?;
-    }
+        defaults
+    } else {
+        reject_text_cell_default_styles(&content_xot, content_document)?;
+        HashMap::new()
+    };
 
     // An unclassified style reference rejects the whole projection. This runs
     // before building the StyleDb, because the question it asks — "does this
@@ -3157,6 +3307,7 @@ pub fn project_text_document(
         db: &db,
         control,
         presentation: document_family == "presentation",
+        cell_defaults: &cell_defaults,
         chain_stats: ChainStats::default(),
         skipped_unmapped,
         nodes: Vec::new(),
@@ -4109,11 +4260,11 @@ mod tests {
         declared
     }
 
-    /// The family-referenceability lookup covers all 92 rows of the
-    /// content-side gate domain, and the 9 determinate rows match
-    /// `NODE_SPECS` exactly.
+    /// The family-referenceability lookup covers all 94 rows of the
+    /// content-side gate domain. Nine determinate rows match `NODE_SPECS`
+    /// and two are the table-cell default inheritance sources.
     ///
-    /// This also pins the gate domain's distribution — **9 determinate / 83
+    /// This also pins the gate domain's distribution — **11 determinate / 83
     /// unannotated** — as a regression fact: if the classification table
     /// grows or `NODE_SPECS` changes a family, these numbers stop matching
     /// and this fails.
@@ -4138,11 +4289,14 @@ mod tests {
                 source.part == CONTENT
                     && matches!(
                         source.class,
-                        RefClass::NodeRef | RefClass::Chain | RefClass::KnownUnread
+                        RefClass::NodeRef
+                            | RefClass::InheritedCell
+                            | RefClass::Chain
+                            | RefClass::KnownUnread
                     )
             })
             .collect();
-        assert_eq!(gate_domain.len(), 92, "the gate domain should have 92 rows");
+        assert_eq!(gate_domain.len(), 94, "the gate domain should have 94 rows");
 
         let mut determinate = 0usize;
         let mut fail_closed = 0usize;
@@ -4150,20 +4304,25 @@ mod tests {
             match referenceable_families(source.element, source.attribute) {
                 Some(families) => {
                     determinate += 1;
-                    assert_eq!(
-                        source.class,
-                        RefClass::NodeRef,
-                        "only the node-ref class can have its family determined by NODE_SPECS: {:?}",
-                        (source.element, source.attribute)
-                    );
-                    let spec = node_spec(source.element.0, source.element.1)
-                        .expect("a node-ref class element must be in NODE_SPECS");
-                    let expected: Vec<&str> = spec
-                        .refs()
-                        .filter(|style_ref| style_ref.attr == source.attribute)
-                        .map(|style_ref| style_ref.family)
-                        .collect();
-                    assert_eq!(families, expected.as_slice());
+                    match source.class {
+                        RefClass::NodeRef => {
+                            let spec = node_spec(source.element.0, source.element.1)
+                                .expect("a node-ref class element must be in NODE_SPECS");
+                            let expected: Vec<&str> = spec
+                                .refs()
+                                .filter(|style_ref| style_ref.attr == source.attribute)
+                                .map(|style_ref| style_ref.family)
+                                .collect();
+                            assert_eq!(families, expected.as_slice());
+                        }
+                        RefClass::InheritedCell => {
+                            assert_eq!(families, ["table-cell"].as_slice());
+                        }
+                        _ => panic!(
+                            "an unread or indeterminate class acquired a family: {:?}",
+                            (source.element, source.attribute)
+                        ),
+                    }
                 }
                 None => {
                     fail_closed += 1;
@@ -4175,10 +4334,10 @@ mod tests {
                 }
             }
         }
-        assert_eq!(determinate, 9, "9 rows should have a determinate family");
+        assert_eq!(determinate, 11, "11 rows should have a determinate family");
         assert_eq!(fail_closed, 83, "83 rows should have no family annotation");
 
-        // The nine determinate positions, one by one.
+        // The eleven determinate positions, one by one.
         for (element, attribute, family) in [
             (
                 (TEXT_NAMESPACE, "p"),
@@ -4219,6 +4378,16 @@ mod tests {
                 (TABLE_NAMESPACE, "table-column"),
                 (TABLE_NAMESPACE, "style-name"),
                 "table-column",
+            ),
+            (
+                (TABLE_NAMESPACE, "table-row"),
+                (TABLE_NAMESPACE, "default-cell-style-name"),
+                "table-cell",
+            ),
+            (
+                (TABLE_NAMESPACE, "table-column"),
+                (TABLE_NAMESPACE, "default-cell-style-name"),
+                "table-cell",
             ),
             (
                 (DRAW_NAMESPACE, "frame"),
@@ -4375,7 +4544,7 @@ mod tests {
             count,
             "STYLE_REFERENCE_SOURCES has duplicate triples"
         );
-        assert_eq!(count, 254, "the table should have 254 triples");
+        assert_eq!(count, 258, "the table should have 258 triples");
     }
 
     /// The classification table is **closed** under swapping `part`.
@@ -4421,6 +4590,7 @@ mod tests {
     /// | content side | styles side |
     /// | --- | --- |
     /// | `NodeRef` | `KnownUnread` |
+    /// | `InheritedCell` | `KnownUnread` |
     /// | `KnownUnread` | `KnownUnread` |
     /// | `NotAReference` | `NotAReference` |
     /// | `Chain` | `Chain` |
@@ -4460,6 +4630,7 @@ mod tests {
         // function to be updated whenever `RefClass` gains a variant.
         let expected_styles_side = |content: RefClass| match content {
             RefClass::NodeRef => RefClass::KnownUnread,
+            RefClass::InheritedCell => RefClass::KnownUnread,
             RefClass::KnownUnread => RefClass::KnownUnread,
             RefClass::NotAReference => RefClass::NotAReference,
             RefClass::Chain => RefClass::Chain,
@@ -4511,7 +4682,7 @@ mod tests {
     /// what's listed here, now.
     #[test]
     fn carrier_set_matches_frozen_expectations_with_exactly_two_parts_each() {
-        let expected_carriers: [(&str, &str, &str, &str, &str, &str); 127] = [
+        let expected_carriers: [(&str, &str, &str, &str, &str, &str); 129] = [
             (
                 OFFICE_NAMESPACE,
                 "annotation",
@@ -5148,6 +5319,14 @@ mod tests {
                 TABLE_NAMESPACE,
                 "table-column",
                 TABLE_NAMESPACE,
+                "default-cell-style-name",
+                "InheritedCell",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "table-column",
+                TABLE_NAMESPACE,
                 "style-name",
                 "NodeRef",
                 "KnownUnread",
@@ -5182,6 +5361,14 @@ mod tests {
                 TABLE_NAMESPACE,
                 "style-name",
                 "KnownUnread",
+                "KnownUnread",
+            ),
+            (
+                TABLE_NAMESPACE,
+                "table-row",
+                TABLE_NAMESPACE,
+                "default-cell-style-name",
+                "InheritedCell",
                 "KnownUnread",
             ),
             (
@@ -5619,6 +5806,7 @@ mod tests {
     fn class_name(class: RefClass) -> &'static str {
         match class {
             RefClass::NodeRef => "NodeRef",
+            RefClass::InheritedCell => "InheritedCell",
             RefClass::Chain => "Chain",
             RefClass::KnownUnread => "KnownUnread",
             RefClass::NotAReference => "NotAReference",
@@ -5845,9 +6033,9 @@ mod tests {
         );
     }
 
-    /// A column/row's `table:default-cell-style-name` fails the **whole
-    /// projection** closed, since that inheritance source isn't implemented
-    /// and must not be silently ignored.
+    /// A column/row's `table:default-cell-style-name` retains the text-family
+    /// fail-closed boundary because Writer has an additional table-level
+    /// default that the projection does not model.
     #[test]
     fn default_cell_style_reference_fails_the_projection_closed() {
         for name in [
@@ -6097,14 +6285,90 @@ mod tests {
         }
     }
 
+    const CELL_DEFAULT_NS: &str = concat!(
+        r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#,
+        r#" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0""#,
+        r#" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0""#,
+        r#" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0""#,
+        r#" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0""#,
+    );
+
+    fn project_cell_defaults(body: &str) -> Result<DocumentProjection> {
+        let content = format!(
+            r##"<?xml version="1.0"?><office:document-content{CELL_DEFAULT_NS}>
+<office:automatic-styles>
+ <style:style style:name="ColA" style:family="table-cell"><style:table-cell-properties fo:background-color="#aaaaaa"/></style:style>
+ <style:style style:name="ColB" style:family="table-cell"><style:table-cell-properties fo:background-color="#bbbbbb"/></style:style>
+ <style:style style:name="Row" style:family="table-cell"><style:table-cell-properties fo:background-color="#cccccc"/></style:style>
+ <style:style style:name="Own" style:family="table-cell"><style:table-cell-properties fo:background-color="#dddddd"/></style:style>
+</office:automatic-styles>
+<office:body><office:presentation>{body}</office:presentation></office:body>
+</office:document-content>"##
+        );
+        let styles = format!(
+            r#"<?xml version="1.0"?><office:document-styles{CELL_DEFAULT_NS}><office:styles/></office:document-styles>"#
+        );
+        project_text_document(content.as_bytes(), styles.as_bytes(), &control())
+    }
+
     #[test]
-    fn presentation_still_refuses_table_default_cell_styles() {
-        let content = br#"<?xml version="1.0"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><office:body><office:presentation><table:table-row table:default-cell-style-name="Cell"/></office:presentation></office:body></office:document-content>"#;
-        let styles = br#"<?xml version="1.0"?><office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"><office:styles/></office:document-styles>"#;
-        let error = project_text_document(content, styles, &control()).unwrap_err();
+    fn presentation_cell_defaults_equal_explicit_cell_styles() {
+        let defaults = r#"
+<table:table>
+ <table:table-column-group><table:table-columns>
+  <table:table-column table:number-columns-repeated="2" table:default-cell-style-name="ColA"/>
+  <table:table-column table:default-cell-style-name="ColB"/>
+ </table:table-columns></table:table-column-group>
+ <table:table-row-group>
+  <table:table-row table:number-rows-repeated="2" table:default-cell-style-name="Row">
+   <table:table-cell><text:p>row</text:p></table:table-cell>
+   <table:covered-table-cell/>
+   <table:table-cell table:style-name="Own"><text:p>own</text:p></table:table-cell>
+  </table:table-row>
+  <table:table-row table:default-cell-style-name="">
+   <table:covered-table-cell table:number-columns-repeated="2"/>
+   <table:table-cell><text:p>column-b</text:p></table:table-cell>
+  </table:table-row>
+  <table:table-row><table:table-cell><text:p>reset-column-a</text:p></table:table-cell></table:table-row>
+  <table:table-row table:default-cell-style-name="Row"><table:table-cell><text:p>row-beats-column</text:p></table:table-cell></table:table-row>
+ </table:table-row-group>
+</table:table>"#;
+        let explicit = r#"
+<table:table>
+ <table:table-column-group><table:table-columns>
+  <table:table-column table:number-columns-repeated="2"/>
+  <table:table-column/>
+ </table:table-columns></table:table-column-group>
+ <table:table-row-group>
+  <table:table-row table:number-rows-repeated="2">
+   <table:table-cell table:style-name="Row"><text:p>row</text:p></table:table-cell>
+   <table:covered-table-cell/>
+   <table:table-cell table:style-name="Own"><text:p>own</text:p></table:table-cell>
+  </table:table-row>
+  <table:table-row>
+   <table:covered-table-cell table:number-columns-repeated="2"/>
+   <table:table-cell table:style-name="ColB"><text:p>column-b</text:p></table:table-cell>
+  </table:table-row>
+  <table:table-row><table:table-cell table:style-name="ColA"><text:p>reset-column-a</text:p></table:table-cell></table:table-row>
+  <table:table-row><table:table-cell table:style-name="Row"><text:p>row-beats-column</text:p></table:table-cell></table:table-row>
+ </table:table-row-group>
+</table:table>"#;
+        assert_eq!(
+            project_cell_defaults(defaults).unwrap(),
+            project_cell_defaults(explicit).unwrap()
+        );
+    }
+
+    #[test]
+    fn presentation_refuses_ambiguous_carried_row_default() {
+        let body = r#"<table:table>
+ <table:table-row table:default-cell-style-name="Row"><table:table-cell table:style-name="Own"/></table:table-row>
+ <table:table-row><table:table-cell/></table:table-row>
+</table:table>"#;
+        let error = project_cell_defaults(body).unwrap_err();
         assert_eq!(
             error.diagnostic().code,
-            "PROJECTION_UNSUPPORTED_CELL_DEFAULT_STYLE"
+            "PROJECTION_AMBIGUOUS_CARRIED_ROW_DEFAULT"
         );
     }
 

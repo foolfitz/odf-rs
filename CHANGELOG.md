@@ -46,10 +46,15 @@ assets are recorded here.
   `converge_duplicate_automatic_styles` v17 accept text and presentation
   document families. The other repair operations remain text-only, and a
   repair request whose declared family disagrees with the package is rejected.
+- **Presentation table cells inherit row and column defaults.** Empty defaults
+  are absent, row defaults win, covered cells do not inherit, and an unstyled
+  cell after a carried row default remains fail-closed. Automatic-style repair
+  counts non-empty defaults as table-cell references; converge v18 rewrites
+  them and delete v13 keeps their definitions.
 - **`project` supports presentation documents.** Shape text uses the node,
   shape, and frame presentation style chains before the paragraph default.
-  Drawing-page text or paragraph properties and table default-cell styles
-  remain fail-closed. The project read contract is bumped from 5 to 6.
+  Drawing-page text or paragraph properties remain fail-closed. The project
+  read contract is bumped from 5 to 6.
 - **`project` has an opt-in property table encoding.**
   `options.propertyEncoding: "table"` returns window-local `propertyIds`
   and a first-reference-ordered `propertyTable`; omitted or `"inline"`
@@ -262,7 +267,7 @@ Two changes bumped many operations at once:
 
 ### `repair` operations
 
-#### `delete_unused_automatic_styles` (current: v12)
+#### `delete_unused_automatic_styles` (current: v13)
 
 - v1 → v2: the style-family fence widens to `paragraph | text`, and the
   metric is renamed accordingly (`unreferencedParagraphAutomaticStyles` →
@@ -289,8 +294,10 @@ Two changes bumped many operations at once:
   and resolved by the projection used as the repair verification basis.
 - v11 → v12: the source-document family fence now also accepts presentation
   documents; the supported style families are unchanged.
+- v12 → v13: non-empty row and column defaults count as table-cell references
+  in presentation documents; empty defaults remain absent.
 
-#### `converge_duplicate_automatic_styles` (current: v17)
+#### `converge_duplicate_automatic_styles` (current: v18)
 
 - v1 → v2: the canonical serialization used for duplicate-group
   fingerprints is now injective and covers every child node, changing
@@ -329,6 +336,8 @@ Two changes bumped many operations at once:
   and resolved by the projection used as the repair verification basis.
 - v16 → v17: the source-document family fence now also accepts presentation
   documents; the supported style families are unchanged.
+- v17 → v18: non-empty row and column defaults are counted and rewritten as
+  table-cell references in presentation documents; empty defaults are not.
 
 #### `delete_unused_converted_named_styles` (current: v4)
 

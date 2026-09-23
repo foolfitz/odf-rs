@@ -293,6 +293,52 @@ class ProjectionProtocolTests(unittest.TestCase):
         paragraphs = [node for node in result["nodes"] if node["kind"] == "paragraph"]
         self.assertEqual([node["styleName"] for node in paragraphs], ["Real"])
 
+    def test_presentation_table_cell_defaults_follow_inheritance_rules(self) -> None:
+        fixture = "SYN-PRESENTATION-CELL-DEFAULTS.odp"
+        source_sha256 = self.stage(PROJECTION_FIXTURES / fixture)
+        response = self.host.invoke(
+            self.project_request(fixture, source_sha256, "projection-cell-defaults")
+        )
+        self.assertEqual(response.exit_code, 0, response.response)
+        cells = [
+            (node["kind"], node["excerpt"], node["styleName"])
+            for node in response.response["result"]["nodes"]
+            if node["kind"] in ("table-cell", "covered-table-cell")
+        ]
+        self.assertEqual(
+            cells,
+            [
+                ("table-cell", "row", "Row"),
+                ("covered-table-cell", "", None),
+                ("table-cell", "own", "Own"),
+                ("covered-table-cell", "", None),
+                ("table-cell", "column-b", "ColB"),
+                ("table-cell", "reset-column-a", "ColA"),
+                ("table-cell", "row-beats-column", "Row"),
+            ],
+        )
+
+        inherited = next(
+            node
+            for node in response.response["result"]["nodes"]
+            if node["kind"] == "table-cell" and node["excerpt"] == "row"
+        )
+        self.assertTrue(inherited["computedProperties"])
+
+    def test_the_previous_presentation_default_fixture_now_projects(self) -> None:
+        fixture = "SYN-PRESENTATION-DEFAULT-CELL-REFUSAL.odp"
+        source_sha256 = self.stage(PROJECTION_FIXTURES / fixture)
+        response = self.host.invoke(
+            self.project_request(fixture, source_sha256, "projection-cell-default")
+        )
+        self.assertEqual(response.exit_code, 0, response.response)
+        cell = next(
+            node
+            for node in response.response["result"]["nodes"]
+            if node["kind"] == "table-cell"
+        )
+        self.assertEqual(cell["styleName"], "Cell")
+
     def test_synthetic_presentation_refusals_keep_their_public_messages(self) -> None:
         cases = (
             (
@@ -300,8 +346,8 @@ class ProjectionProtocolTests(unittest.TestCase):
                 "The projection does not support drawing-page text or paragraph properties",
             ),
             (
-                "SYN-PRESENTATION-DEFAULT-CELL-REFUSAL.odp",
-                "The projection does not support a table default cell style source",
+                "SYN-PRESENTATION-CARRIED-ROW-DEFAULT.odp",
+                "The projection does not support an unstyled cell after a carried row default",
             ),
         )
         for fixture, message in cases:

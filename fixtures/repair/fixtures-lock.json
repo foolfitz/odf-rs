@@ -120,6 +120,14 @@
   "REPAIR-TEXT-ORPHANS.odt": {
    "bytes": 7554,
    "sha256": "778aa1a712c9f8bff7a724b150c6d4f3cf9e544c7820635489edc4ab3b37c47c"
+  },
+  "REPAIR-CELL-DEFAULT-CONVERGE.odp": {
+   "bytes": 11877,
+   "sha256": "8d6f18bde5abbb84b14b7daf5f939ee2db9fafd8f9482a0a707752acbc226791"
+  },
+  "REPAIR-CELL-DEFAULT-DELETE.odp": {
+   "bytes": 11860,
+   "sha256": "21bd464213ab1bc6f53b3a62c7e1208561480c654121a0532768a49a51adc528"
   }
  },
  "license": "MIT OR Apache-2.0",
@@ -128,7 +136,10 @@
    "path": "fixtures/styles/corpus/STYLES-ODT-STYLE-CHAIN.odt",
    "sha256": "c6addac1055af35d31447d028102b42fad6cf8fe99494ec4996ca379fc3b6fa4"
   },
-  "method": "Only content.xml is replaced; every other entry and its ZIP metadata are carried over via copy.copy(ZipInfo)."
+  "method": "Only content.xml is replaced; every other entry and its ZIP metadata are carried over via copy.copy(ZipInfo).",
+  "presentationBaseFixture": {
+   "sha256": "a90d03be1cd89f4960e97e1e036ae6431dc06c5c5693837da27e88ee70544245"
+  }
  },
  "purpose": "Synthetic regression fixtures for repair operations (they carry no claim about any real-world document).",
  "schemaVersion": 1

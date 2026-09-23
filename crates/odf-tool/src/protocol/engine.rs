@@ -1247,8 +1247,8 @@ fn projection_window(
 fn active_repair_capabilities() -> Vec<Value> {
     // Test operations never appear in capabilities, regardless of the build.
     vec![
-        json!({ "name": "delete_unused_automatic_styles", "operationVersion": 12 }),
-        json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 17 }),
+        json!({ "name": "delete_unused_automatic_styles", "operationVersion": 13 }),
+        json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 18 }),
         json!({ "name": "delete_duplicate_automatic_style_definitions", "operationVersion": 1 }),
         json!({ "name": "bind_document_settings", "operationVersion": 1 }),
         json!({ "name": "complete_layout_grid", "operationVersion": 1 }),
@@ -2081,6 +2081,9 @@ fn repair_source_projection_message(detail: &str) -> &'static str {
         "PROJECTION_UNSUPPORTED_CELL_DEFAULT_STYLE" => {
             "The source uses a table default cell style the repair cannot verify"
         }
+        "PROJECTION_AMBIGUOUS_CARRIED_ROW_DEFAULT" => {
+            "The source has an unstyled cell after a carried row default the repair cannot verify"
+        }
         "PROJECTION_UNSUPPORTED_DRAWING_PAGE_TEXT_STYLE" => {
             "The source has drawing-page text or paragraph properties the repair cannot verify"
         }
@@ -2108,6 +2111,9 @@ fn projection_source_unsupported_message(cause: &str) -> &'static str {
         }
         "PROJECTION_UNSUPPORTED_CELL_DEFAULT_STYLE" => {
             "The projection does not support a table default cell style source"
+        }
+        "PROJECTION_AMBIGUOUS_CARRIED_ROW_DEFAULT" => {
+            "The projection does not support an unstyled cell after a carried row default"
         }
         "PROJECTION_UNSUPPORTED_DRAWING_PAGE_TEXT_STYLE" => {
             "The projection does not support drawing-page text or paragraph properties"
@@ -2451,7 +2457,7 @@ mod tests {
             "output": "output/result.odt",
             "operations": [{
                 "name": "delete_unused_automatic_styles",
-                "operationVersion": 12,
+                "operationVersion": 13,
                 "target": {
                     "documentFamily": "text",
                     "scope": "document",
@@ -2685,7 +2691,7 @@ mod tests {
     }
 
     #[test]
-    fn seven_projection_causes_have_fixed_public_code_message_and_envelope() {
+    fn eight_projection_causes_have_fixed_public_code_message_and_envelope() {
         let cases = [
             (
                 "PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED",
@@ -2694,6 +2700,10 @@ mod tests {
             (
                 "PROJECTION_UNSUPPORTED_CELL_DEFAULT_STYLE",
                 "The projection does not support a table default cell style source",
+            ),
+            (
+                "PROJECTION_AMBIGUOUS_CARRIED_ROW_DEFAULT",
+                "The projection does not support an unstyled cell after a carried row default",
             ),
             (
                 "PROJECTION_UNSUPPORTED_DRAWING_PAGE_TEXT_STYLE",
@@ -2818,6 +2828,10 @@ mod tests {
                 "The source uses a table default cell style the repair cannot verify",
             ),
             (
+                "PROJECTION_AMBIGUOUS_CARRIED_ROW_DEFAULT",
+                "The source has an unstyled cell after a carried row default the repair cannot verify",
+            ),
+            (
                 "PROJECTION_UNSUPPORTED_DRAWING_PAGE_TEXT_STYLE",
                 "The source has drawing-page text or paragraph properties the repair cannot verify",
             ),
@@ -2904,9 +2918,10 @@ mod tests {
     /// either table is missing a code, this test fails.
     #[test]
     fn both_projection_message_tables_cover_the_same_set_of_codes() {
-        const PROJECTION_CODES: [&str; 7] = [
+        const PROJECTION_CODES: [&str; 8] = [
             "PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED",
             "PROJECTION_UNSUPPORTED_CELL_DEFAULT_STYLE",
+            "PROJECTION_AMBIGUOUS_CARRIED_ROW_DEFAULT",
             "PROJECTION_UNSUPPORTED_DRAWING_PAGE_TEXT_STYLE",
             "PROJECTION_UNCLASSIFIED_STYLE_REFERENCE",
             "PROJECTION_ADDRESS_UNREPRESENTABLE",

@@ -179,7 +179,7 @@
   {
    "name": "delete_unused_automatic_styles",
    "operationVersion": 12,
-   "production": true,
+   "production": false,
    "documentFamily": [
     "text",
     "presentation"
@@ -198,6 +198,29 @@
    ],
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v12.schema.json",
    "schemaSha256": "989bc598af467cd42ec84c69851b0fc66f4c387aaf5cae3fee21c9a48f8324dd"
+  },
+  {
+   "name": "delete_unused_automatic_styles",
+   "operationVersion": 13,
+   "production": true,
+   "documentFamily": [
+    "text",
+    "presentation"
+   ],
+   "targetKind": "document-scope",
+   "styleFamily": [
+    "paragraph",
+    "text",
+    "table-cell",
+    "table-row"
+   ],
+   "metricName": "unreferencedAutomaticStyles",
+   "metricDirection": "decreasing",
+   "declaredParts": [
+    "content.xml"
+   ],
+   "schemaPath": "schemas/operations/delete_unused_automatic_styles-v13.schema.json",
+   "schemaSha256": "fb01359082d7f5a6ea918cd8aa19d3f61e9bdf579ed2c3f300e4d55249719794"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -241,7 +264,7 @@
   {
    "name": "converge_duplicate_automatic_styles",
    "operationVersion": 17,
-   "production": true,
+   "production": false,
    "documentFamily": [
     "text",
     "presentation"
@@ -260,6 +283,29 @@
    ],
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v17.schema.json",
    "schemaSha256": "d3092e181a961404dc24fd4d19ad781f4f5bcd39c61b055cf3a1c985db8db3fa"
+  },
+  {
+   "name": "converge_duplicate_automatic_styles",
+   "operationVersion": 18,
+   "production": true,
+   "documentFamily": [
+    "text",
+    "presentation"
+   ],
+   "targetKind": "document-scope",
+   "styleFamily": [
+    "paragraph",
+    "text",
+    "table-cell",
+    "table-row"
+   ],
+   "metricName": "nonCanonicalDuplicateStyleReferences",
+   "metricDirection": "decreasing",
+   "declaredParts": [
+    "content.xml"
+   ],
+   "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v18.schema.json",
+   "schemaSha256": "9025b3ccc13eb45d7fe07c067d95e795020966e871436a9a40b82f48bbb12079"
   },
   {
    "name": "delete_duplicate_automatic_style_definitions",

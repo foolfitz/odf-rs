@@ -110,6 +110,16 @@
    "set": "presentation",
    "sha256": "7b37a683af0ee0232391a10bb5ef3dec760fe7ea6e9176040bbce5c3e105d6a6"
   },
+  "SYN-PRESENTATION-CARRIED-ROW-DEFAULT.odp": {
+   "bytes": 11913,
+   "set": "presentation-cell-default",
+   "sha256": "d65df2cd7f8812d48c3cf37dbfbde30783cbb8cfe710022a9ee29d8a24c89478"
+  },
+  "SYN-PRESENTATION-CELL-DEFAULTS.odp": {
+   "bytes": 12022,
+   "set": "presentation-cell-default",
+   "sha256": "6de33b6646914b9cb8b244570c9308a3f1a58e0466fecd49610e78dd889f1b56"
+  },
   "SYN-PRESENTATION-DRAWING-PAGE-REFUSAL.odp": {
    "bytes": 1175,
    "set": "presentation",
@@ -141,8 +151,8 @@
    "sha256": "ad49f575fb893796e41ae4d7e55288290b8fbfd9410cf83c135945b06f57eaea"
   }
  },
- "note": "Synthetic fixtures; they carry no claim about any real-world document. The directory holds three fixture sets listed under `sets` and named by `fixtures[*].set`: `style-chain` rewrites `fixtures/styles/corpus/STYLES-ODT-STYLE-CHAIN.odt`, `row-column` rewrites `fixtures/corpus/CORPUS-ODT-MIN.odt`, and `presentation` was assembled from minimal XML parts without a source document. The generator scripts are not part of this repository; the committed bytes are the reference and must not be regenerated and overwritten.",
- "revision": "2026-09-22.1",
+ "note": "Synthetic fixtures; they carry no claim about any real-world document. Existing pinned fixture bytes must not be regenerated. The presentation-cell-default set is generated independently by its checked-in deterministic builder.",
+ "revision": "2026-09-23.1",
  "schemaVersion": 2,
  "sets": {
   "style-chain": {
@@ -159,6 +169,11 @@
   },
   "presentation": {
    "base": null
+  },
+  "presentation-cell-default": {
+   "base": {
+    "sha256": "a90d03be1cd89f4960e97e1e036ae6431dc06c5c5693837da27e88ee70544245"
+   }
   }
  }
 }
