@@ -319,7 +319,14 @@ class TableCellDeleteTests(unittest.TestCase):
 
     def test_row_12_outside_families_are_protocol_refusals(self) -> None:
         source_sha256 = self.stage(PREFIX + "ORPHAN.odt")
-        for family in ("table", "graphic"):
+        # `table` joined the fence in v16 and now reaches the operation layer:
+        # the fixture's only table style is in use.
+        inside = self.host.invoke(
+            self.repair_request(source_sha256, "plan", style_family="table")
+        )
+        self.assertNotEqual(inside.exit_code, 0)
+        self.assertEqual(inside.response["error"]["code"], "REPAIR_METRIC_NOT_IMPROVED")
+        for family in ("graphic",):
             with self.subTest(family=family):
                 request = self.repair_request(
                     source_sha256, "plan", style_family=family

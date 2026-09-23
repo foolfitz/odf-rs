@@ -472,6 +472,29 @@ def build_table_column_fixture(dest: pathlib.Path) -> None:
         _repack(source, dest, {"content.xml": content})
 
 
+def build_table_fixture(dest: pathlib.Path) -> None:
+    """Duplicate used table styles, each table named after its own style as generators do, plus one orphan, exercise both table-family repairs."""
+    styles = "".join(
+        f'<style:style style:name="{name}" style:family="table">'
+        '<style:table-properties style:width="4in" table:align="left"/></style:style>'
+        for name in ("TABW-A", "TABW-B", "TABW-C", "TABW-ORPHAN")
+    )
+    body = "".join(
+        f'<table:table table:name="{name}" table:style-name="{name}">'
+        "<table:table-column/><table:table-row>"
+        f"<table:table-cell><text:p>{text}</text:p></table:table-cell>"
+        "</table:table-row></table:table>"
+        for name, text in (("TABW-A", "a"), ("TABW-B", "b"), ("TABW-C", "c"))
+    )
+    with zipfile.ZipFile(BASE) as source:
+        content = source.read("content.xml").decode()
+        assert content.count(AUTO_CLOSE) == 1
+        assert content.count(TEXT_CLOSE) == 1
+        content = content.replace(AUTO_CLOSE, styles + AUTO_CLOSE, 1)
+        content = content.replace(TEXT_CLOSE, body + TEXT_CLOSE, 1)
+        _repack(source, dest, {"content.xml": content})
+
+
 def build_dedup_cell_fixture(dest: pathlib.Path) -> None:
     """Two identical table-cell definitions with another style between them."""
     styles = (
@@ -573,12 +596,14 @@ WITNESSES: dict[tuple[str, str | None], object] = {
     ("delete_unused_automatic_styles", "table-cell"): copy_fixture("REPAIR-CELL-DELETE-ORPHAN.odt"),
     ("delete_unused_automatic_styles", "table-row"): build_table_row_fixture,
     ("delete_unused_automatic_styles", "table-column"): build_table_column_fixture,
+    ("delete_unused_automatic_styles", "table"): build_table_fixture,
     ("converge_duplicate_automatic_styles", "paragraph"): copy_fixture("REPAIR-CONVERGE.odt"),
     ("converge_duplicate_automatic_styles", "text"): build_text_converge_fixture,
     # The registry declares (converge, table-cell); this witness reuses that operation's own fixture.
     ("converge_duplicate_automatic_styles", "table-cell"): copy_fixture("REPAIR-CELL-CONVERGE-CONVERGE.odt"),
     ("converge_duplicate_automatic_styles", "table-row"): build_table_row_fixture,
     ("converge_duplicate_automatic_styles", "table-column"): build_table_column_fixture,
+    ("converge_duplicate_automatic_styles", "table"): build_table_fixture,
     ("delete_duplicate_automatic_style_definitions", "table-cell"): build_dedup_cell_fixture,
     ("delete_duplicate_automatic_style_definitions", "table-row"): build_dedup_row_fixture,
     ("delete_unused_converted_named_styles", None): build_converted_fixture,

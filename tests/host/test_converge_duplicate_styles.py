@@ -37,6 +37,7 @@ import zipfile
 
 from odf_rs_host import RustToolHost, ToolConfig
 from odf_rs_host.protocol import ProtocolError
+from odf_rs_host.schema import SchemaViolation, StrictSchema
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
@@ -68,12 +69,42 @@ def production_version(name: str) -> int:
     return versions[0]
 
 
-CONVERGE_VERSION = production_version("converge_duplicate_automatic_styles")
+CONVERGE_OPERATION = "converge_duplicate_automatic_styles"
+CONVERGE_VERSION = production_version(CONVERGE_OPERATION)
 DELETE_VERSION = production_version("delete_unused_automatic_styles")
 
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def retired_schema_admits(operation: str, version: int, style_family: str) -> bool:
+    """Whether the retired (`production: false`) schema of `operation` v`version`
+    admits a request naming `style_family`, checked with the host's own validator."""
+    (entry,) = [
+        entry
+        for entry in REGISTRY["repairOperations"]
+        if entry["name"] == operation
+        and entry["operationVersion"] == version
+        and entry["production"] is False
+    ]
+    schema = StrictSchema(json.loads((ROOT / entry["schemaPath"]).read_text()))
+    try:
+        schema.validate(
+            {
+                "name": operation,
+                "operationVersion": version,
+                "target": {
+                    "documentFamily": "text",
+                    "scope": "document",
+                    "styleFamily": style_family,
+                },
+                "arguments": {},
+            }
+        )
+    except SchemaViolation:
+        return False
+    return True
 
 
 class ConvergeDuplicateStylesTests(unittest.TestCase):
@@ -250,13 +281,15 @@ class ConvergeDuplicateStylesTests(unittest.TestCase):
 
     def test_families_outside_the_fence_are_rejected(self) -> None:
         source_sha256 = self.stage(CONVERGE)
-        for family in ("table", "graphic"):
-            with self.subTest(family=family):
-                with self.assertRaises(ProtocolError):
-                    self.host.invoke(
-                        self.request(source_sha256, "plan", style_family=family)
-                    )
-        for family in ("table-row", "table-column"):
+        with self.assertRaises(ProtocolError):
+            self.host.invoke(
+                self.request(source_sha256, "plan", style_family="graphic")
+            )
+        # `table` joined the fence in v21; the retired v20 schema refuses it,
+        # while admitting the family v20 introduced.
+        self.assertFalse(retired_schema_admits(CONVERGE_OPERATION, 20, "table"))
+        self.assertTrue(retired_schema_admits(CONVERGE_OPERATION, 20, "table-column"))
+        for family in ("table-row", "table-column", "table"):
             with self.subTest(family=family):
                 inside = self.host.invoke(
                     self.request(source_sha256, "plan", style_family=family)
@@ -329,7 +362,7 @@ class ConvergeDuplicateStylesTests(unittest.TestCase):
         current = [entry for entry in entries if entry["production"] is True]
         retired = [entry for entry in entries if entry["production"] is False]
         self.assertEqual(len(current), 1, entries)
-        self.assertEqual([entry["operationVersion"] for entry in retired], [12, 16, 17, 18, 19])
+        self.assertEqual([entry["operationVersion"] for entry in retired], [12, 16, 17, 18, 19, 20])
         (entry,) = current
         self.assertIs(entry["production"], True)
         self.assertEqual(entry["operationVersion"], CONVERGE_VERSION)

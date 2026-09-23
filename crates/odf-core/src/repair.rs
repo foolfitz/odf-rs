@@ -73,7 +73,7 @@ pub struct RepairMetric {
 /// `paragraph` for `text:p` / `text:h` and `text` for `text:span`. Extending
 /// this enum requires its own design review: projection coverage is
 /// **necessary but not sufficient** for this fence — the reference table
-/// also lists `table` and `graphic` families that are not in this enum yet.
+/// also lists a `graphic` family that is not in this enum yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StyleFamily {
@@ -96,6 +96,13 @@ pub enum StyleFamily {
     /// columns remain outside the repair fence, as extension-namespace rows
     /// do for `table-row`.
     TableColumn,
+    /// `table`. Convergence and unused-style deletion accept this family;
+    /// duplicate-definition deletion does not. Its only rewritable carrier is
+    /// `table:table/@table:style-name`; `loext:table` remains outside the
+    /// repair fence. A table's own `table:name` is not a style reference,
+    /// even when a generator names the table after its automatic style, so
+    /// neither the convergence gate nor the deletion scan counts it.
+    Table,
 }
 
 impl StyleFamily {
@@ -107,6 +114,7 @@ impl StyleFamily {
             Self::TableCell => "table-cell",
             Self::TableRow => "table-row",
             Self::TableColumn => "table-column",
+            Self::Table => "table",
         }
     }
 
@@ -162,6 +170,13 @@ impl StyleFamily {
                 (TABLE_NAMESPACE, "table-column"),
                 (TABLE_NAMESPACE, "style-name"),
             ],
+            // Only the OASIS element, for the same reason as columns:
+            // `loext:table` also carries a `table:style-name`, but the
+            // projection classifies it as known and unread, so a rewrite
+            // there would be invisible to the computed-style postcondition.
+            // The attribute is `table:style-name`, never `table:name`: the
+            // name is the table's identity, not a style reference.
+            Self::Table => &[(TABLE_NAMESPACE, "table"), (TABLE_NAMESPACE, "style-name")],
         }
     }
 }
@@ -171,7 +186,7 @@ impl StyleFamily {
 pub enum RepairOperation {
     /// Deletes automatic styles in `content.xml` that have no reference.
     /// From v2 on, the family is specified by the request; the current fence
-    /// is paragraph, text, table-cell, table-row, or table-column.
+    /// is paragraph, text, table-cell, table-row, table-column, or table.
     DeleteUnusedAutomaticStyles { style_family: StyleFamily },
     /// Converges the users of a group of fully duplicate automatic styles
     /// onto a single canonical style. **Does not delete any definitions**
@@ -274,7 +289,11 @@ impl RepairOperation {
             // projection and never count as users.
             // v15: accepting the `table-column` family expands the operation's
             // request and deletion domain.
-            Self::DeleteUnusedAutomaticStyles { .. } => 15,
+            // v16: accepting the `table` family expands the request and
+            // deletion domain, and the reference scan no longer counts
+            // `table:table/@table:name`, so in every accepted family a style
+            // named only by a table's name becomes deletable.
+            Self::DeleteUnusedAutomaticStyles { .. } => 16,
             // v2: the fingerprint definition changed.
             // v3: a new gate clause turns a previously accepted mixed-content
             // input into a rejection. **This value must stay in sync with
@@ -333,7 +352,12 @@ impl RepairOperation {
             // projection and never enter the convergence metric or rewrite set.
             // v20: accepting the `table-column` family expands the operation's
             // request and rewrite domain.
-            Self::ConvergeDuplicateAutomaticStyles { .. } => 20,
+            // v21: accepting the `table` family expands the request and
+            // rewrite domain, and clause 7 no longer treats
+            // `table:table/@table:name` as a possible reference, turning
+            // sources whose tables are named after a group member from a
+            // rejection into success.
+            Self::ConvergeDuplicateAutomaticStyles { .. } => 21,
             // v1: first version. **This value must stay in sync with
             // `schemas/operations/registry.json`** (same note as for
             // `ConvergeDuplicateAutomaticStyles`: that file is the source of
@@ -971,23 +995,39 @@ fn unused_paragraph_styles(xot: &Xot, document: Node) -> Vec<Node> {
 ///
 /// Any attribute on any element in `content.xml` whose value, once split on
 /// whitespace, has any token equal to a style name counts as a reference to
-/// that style (except a `style:style` element's own `style:name`).
+/// that style, with exactly two exceptions: a `style:style` element's own
+/// `style:name` (a declaration), and a `table:table` element's own
+/// `table:name` (the table's identity, see below).
 ///
 /// Tokenizing matters for list-valued reference attributes — ODF's
 /// `styleNameRefs` is an `rng:list`, so the whole value of
 /// `text:class-names="Standard P42"` is not equal to `P42`. Tokenizing is
 /// strictly more conservative: whole-value equality is just the special
 /// case of a single token.
+///
+/// The scan is family-blind, so the `table:name` exception applies to every
+/// family the deletion accepts: a paragraph style that shares its name with
+/// a table, and that nothing else names, is deletable.
 fn referenced_tokens(xot: &Xot, document: Node) -> BTreeSet<&str> {
     let mut referenced: BTreeSet<&str> = BTreeSet::new();
     for node in xot.descendants(document) {
         let is_style = is_element(xot, node, STYLE_NAMESPACE, "style");
+        let is_table = is_element(xot, node, TABLE_NAMESPACE, "table");
         for (name, value) in xot.attributes(node).iter() {
-            if is_style {
-                let (local, namespace) = xot.name_ns_str(name);
-                if local == "name" && namespace == STYLE_NAMESPACE {
-                    continue; // the style's own declaration, not a reference
-                }
+            let (local, namespace) = xot.name_ns_str(name);
+            if is_style && local == "name" && namespace == STYLE_NAMESPACE {
+                continue; // the style's own declaration, not a reference
+            }
+            // A table's own name is not a style reference. The ODF schema
+            // types `table:table/@table:name` as a plain `string`, not as a
+            // style-name reference, and the reference classification lists
+            // it as `NotAReference`. Generators routinely name a table after
+            // its automatic `table` style, so counting the name would keep
+            // every such style alive after convergence moved its users away.
+            // Only the OASIS `table:table` element: `table:name` anywhere
+            // else, including `loext:table`, still counts.
+            if is_table && local == "name" && namespace == TABLE_NAMESPACE {
+                continue;
             }
             for token in value.split_whitespace() {
                 referenced.insert(token);
@@ -1417,8 +1457,17 @@ fn check_delete_preconditions(xot: &Xot, document: Node, family: StyleFamily) ->
         // scan that picks deletion candidates (`referenced_tokens`) is
         // family-blind, so a definition still named from an
         // extension-namespace column, or from any other attribute in
-        // `content.xml`, is never a candidate.
+        // `content.xml` that can hold a style name, is never a candidate.
         StyleFamily::TableColumn => {}
+        // No table-specific precondition, for the same reasons as rows and
+        // columns: the projection resolves `table:table/@table:style-name` on
+        // every table element, and the family-blind reference scan keeps any
+        // definition still named from `loext:table` or from any other
+        // attribute that can hold a style name. The one position the scan
+        // skips, a table's own `table:name`, is typed as a plain string
+        // rather than a style reference, so a style named only there has no
+        // user, whatever its family.
+        StyleFamily::Table => {}
     }
     // The family test is keyed off direct children of `office:body`; an
     // older "anywhere among descendants" rule could be bypassed by a decoy
@@ -1496,8 +1545,10 @@ fn usable_family(xot: &Xot, node: Node) -> Option<&str> {
 ///
 /// The scan itself is family-blind (it compares tokens by value), so for a
 /// **deletion** operation the only possible mistake it can make is keeping
-/// too much, which is safe. The `family` parameter only decides the
-/// **candidate set**.
+/// too much, which is safe. That holds because the only two positions the
+/// scan skips are not references: a style's own `style:name`, and a
+/// `table:table` element's own `table:name`. The `family` parameter only
+/// decides the **candidate set**.
 fn unreferenced_automatic_styles(xot: &Xot, document: Node, family: StyleFamily) -> Vec<Node> {
     let referenced = referenced_tokens(xot, document);
     let Some(automatic) = xot
@@ -2402,6 +2453,13 @@ fn verify_converted_named_style_postconditions(
 /// is a subset of the output's overall reference set, which is itself a
 /// subset of the input's (deleting styles cannot create new references).
 ///
+/// The first subset step needs `referenced_tokens()` to read every position
+/// scanned here. It skips exactly two positions — a style's own
+/// `style:name` and a `table:table` element's own `table:name` — and
+/// neither is in `content_reference_carriers()`: the first is a declaration
+/// the classification never lists, the second is classified
+/// `NotAReference`. `referenced_tokens_skips_no_reference_carrier` pins both.
+///
 /// Scanning the three carrier kinds the schema classifies as references
 /// (excluding `NotAReference`) is therefore sufficient to catch every
 /// reference that could possibly survive.
@@ -3212,6 +3270,22 @@ fn check_converge_preconditions(
                 }
                 if is_style && local == "name" && namespace == STYLE_NAMESPACE {
                     continue; // the style's own declaration
+                }
+                // A table's own name is not a style reference: the ODF
+                // schema types `table:table/@table:name` as a plain `string`,
+                // not as a style-name reference, and the reference
+                // classification lists it as `NotAReference`. Generators name
+                // a table after its automatic `table` style, so treating the
+                // name as a reference would refuse nearly every such source.
+                // Only this element and attribute: `table:name` anywhere
+                // else, including `loext:table`, still refuses the source.
+                // Clause 9 needs no counterpart: its position table holds only
+                // classified reference positions, never `NotAReference` rows.
+                if element == Some((TABLE_NAMESPACE, "table"))
+                    && local == "name"
+                    && namespace == TABLE_NAMESPACE
+                {
+                    continue;
                 }
                 let is_visible_carrier = family
                     .carriers()
@@ -7857,6 +7931,339 @@ mod tests {
         assert!(output.contains(r#"<loext:table-column table:style-name="C2"/>"#));
     }
 
+    const TEST_LOEXT_NAMESPACE: &str =
+        "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0";
+
+    fn table_family_style(name: &str, width: &str) -> String {
+        format!(
+            r#"<style:style style:name="{name}" style:family="table"><style:table-properties style:width="{width}" table:align="left"/></style:style>"#
+        )
+    }
+
+    fn converge_table_op() -> RepairOperation {
+        RepairOperation::ConvergeDuplicateAutomaticStyles {
+            style_family: StyleFamily::Table,
+        }
+    }
+
+    fn delete_table_op() -> RepairOperation {
+        RepairOperation::DeleteUnusedAutomaticStyles {
+            style_family: StyleFamily::Table,
+        }
+    }
+
+    /// A text document whose body is `body`; the table and extension
+    /// namespaces are declared on the root.
+    fn table_family_content(auto_styles: &str, body: &str) -> Vec<u8> {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}" xmlns:table="{TABLE_NAMESPACE}" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:loext="{TEST_LOEXT_NAMESPACE}"><office:automatic-styles>{auto_styles}</office:automatic-styles><office:body><office:text>{body}</office:text></office:body></office:document-content>"#
+        )
+        .into_bytes()
+    }
+
+    /// One `table:table` whose `table:name` is `name` and whose
+    /// `table:style-name` is `style`.
+    fn named_table(name: &str, style: &str) -> String {
+        format!(
+            r#"<table:table table:name="{name}" table:style-name="{style}"><table:table-column/><table:table-row><table:table-cell><text:p>cell</text:p></table:table-cell></table:table-row></table:table>"#
+        )
+    }
+
+    /// Every `table:name` in document order, with its element's namespace
+    /// and local name.
+    fn table_names(content: &[u8]) -> Vec<(String, String, String)> {
+        let (xot, document) = parse(content, &control()).unwrap();
+        xot.descendants(document)
+            .filter_map(|node| {
+                let element = xot.element(node)?;
+                let (local, namespace) = xot.name_ns_str(element.name());
+                attribute(&xot, node, TABLE_NAMESPACE, "name")
+                    .map(|name| (namespace.to_owned(), local.to_owned(), name.to_owned()))
+            })
+            .collect()
+    }
+
+    /// Every `table:style-name` value, on any element, that names no
+    /// `style:style` defined in the document.
+    fn undefined_table_style_references(content: &[u8]) -> Vec<String> {
+        let (xot, document) = parse(content, &control()).unwrap();
+        let defined: BTreeSet<&str> = xot
+            .descendants(document)
+            .filter(|node| is_element(&xot, *node, STYLE_NAMESPACE, "style"))
+            .filter_map(|node| attribute(&xot, node, STYLE_NAMESPACE, "name"))
+            .collect();
+        xot.descendants(document)
+            .filter_map(|node| attribute(&xot, node, TABLE_NAMESPACE, "style-name"))
+            .filter(|name| !defined.contains(name))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The real-world shape: generators name each automatic `table` style
+    /// after its table, so every table's `table:name` equals a style name.
+    /// Convergence rewrites only `table:table/@table:style-name`; deletion
+    /// then removes the definitions left without users, although each is
+    /// still spelled in its table's name.
+    #[test]
+    fn tables_named_after_their_styles_converge_and_their_orphans_are_deleted() {
+        assert_eq!(StyleFamily::Table.as_str(), "table");
+        assert_eq!(
+            StyleFamily::Table.carriers(),
+            &[(TABLE_NAMESPACE, "table"), (TABLE_NAMESPACE, "style-name")]
+        );
+        // Identical except for their names.
+        let styles = format!(
+            "{}{}{}",
+            table_family_style("Table1", "10cm"),
+            table_family_style("Table2", "10cm"),
+            table_family_style("Table3", "10cm")
+        );
+        let body = |second: &str, third: &str| {
+            format!(
+                "{}{}{}",
+                named_table("Table1", "Table1"),
+                named_table("Table2", second),
+                named_table("Table3", third)
+            )
+        };
+        let content = table_family_content(&styles, &body("Table2", "Table3"));
+        let names = table_names(&content);
+        assert_eq!(
+            names
+                .iter()
+                .map(|(_, _, name)| name.as_str())
+                .collect::<Vec<_>>(),
+            ["Table1", "Table2", "Table3"]
+        );
+
+        let (converged, outcome) = pipeline_step(&content, &converge_table_op());
+        let metric = outcome.unwrap();
+        assert_eq!((metric.before, metric.after), (2, 0));
+        // The output is the input with exactly the two non-canonical
+        // `table:style-name` values replaced.
+        let expected = table_family_content(&styles, &body("Table1", "Table1"));
+        let (expected_xot, expected_document) = parse(&expected, &control()).unwrap();
+        assert_eq!(
+            String::from_utf8(converged.clone()).unwrap(),
+            String::from_utf8(serialize(&expected_xot, expected_document, &control()).unwrap())
+                .unwrap()
+        );
+        assert_eq!(
+            table_names(&converged),
+            names,
+            "convergence leaves every table:name as it was"
+        );
+
+        let (deleted, outcome) = pipeline_step(&converged, &delete_table_op());
+        let metric = outcome.unwrap();
+        assert_eq!(
+            (metric.before, metric.after),
+            (2, 0),
+            "Table2 and Table3 are named only by their tables' names"
+        );
+        let output = String::from_utf8(deleted.clone()).unwrap();
+        assert!(output.contains(r#"style:name="Table1""#));
+        assert!(!output.contains(r#"style:name="Table2""#));
+        assert!(!output.contains(r#"style:name="Table3""#));
+        assert_eq!(table_names(&deleted), names);
+        assert_eq!(
+            undefined_table_style_references(&deleted),
+            Vec::<String>::new()
+        );
+    }
+
+    /// A reference to a group member from a position other than
+    /// `table:table/@table:name` still counts. The position chosen is
+    /// `loext:table/@table:style-name`: a real style reference, classified as
+    /// known and unread, so the projection cannot see a rewrite there.
+    #[test]
+    fn a_real_reference_outside_the_table_name_still_blocks_both_operations() {
+        let extension = r#"<loext:table table:style-name="Table2"/>"#;
+        let styles = format!(
+            "{}{}",
+            table_family_style("Table1", "10cm"),
+            table_family_style("Table2", "10cm")
+        );
+        let tables = format!(
+            "{}{}",
+            named_table("Table1", "Table1"),
+            named_table("Table2", "Table2")
+        );
+
+        let source = table_family_content(&styles, &format!("{tables}{extension}"));
+        let (after, outcome) = pipeline_step(&source, &converge_table_op());
+        assert_eq!(
+            outcome.unwrap_err().diagnostic().code,
+            "REPAIR_REFERENCE_OUTSIDE_PROJECTION"
+        );
+        assert_eq!(after, source, "a refused step changes nothing");
+        // Control: the same source without the extension table converges.
+        let (_, outcome) = pipeline_step(
+            &table_family_content(&styles, &tables),
+            &converge_table_op(),
+        );
+        let metric = outcome.unwrap();
+        assert_eq!((metric.before, metric.after), (1, 0));
+
+        // Deletion on the converged shape, plus one true orphan.
+        let styles = format!("{styles}{}", table_family_style("TableOrphan", "4cm"));
+        let converged = format!(
+            "{}{}",
+            named_table("Table1", "Table1"),
+            named_table("Table2", "Table1")
+        );
+        let source = table_family_content(&styles, &format!("{converged}{extension}"));
+        let (deleted, outcome) = pipeline_step(&source, &delete_table_op());
+        let metric = outcome.unwrap();
+        assert_eq!((metric.before, metric.after), (1, 0));
+        let output = String::from_utf8(deleted.clone()).unwrap();
+        assert!(!output.contains(r#"style:name="TableOrphan""#));
+        assert!(
+            output.contains(r#"style:name="Table2""#),
+            "the extension table still names Table2"
+        );
+        assert_eq!(
+            undefined_table_style_references(&deleted),
+            Vec::<String>::new()
+        );
+        // Control: without the extension table, Table2 goes too.
+        let (deleted, outcome) = pipeline_step(
+            &table_family_content(&styles, &converged),
+            &delete_table_op(),
+        );
+        let metric = outcome.unwrap();
+        assert_eq!((metric.before, metric.after), (2, 0));
+        assert!(
+            !String::from_utf8(deleted)
+                .unwrap()
+                .contains(r#"style:name="Table2""#)
+        );
+    }
+
+    /// Only `table:table` is exempt. `table:name` on any other element —
+    /// here `loext:table`, which the projection's classification also lists
+    /// as not a reference — still counts as a possible reference at both
+    /// sites.
+    #[test]
+    fn a_table_name_on_another_element_still_counts_at_both_sites() {
+        assert_eq!(
+            crate::projection::classify_reference(
+                "content.xml",
+                (TEST_LOEXT_NAMESPACE, "table"),
+                (TABLE_NAMESPACE, "name"),
+            ),
+            Some(crate::projection::RefClass::NotAReference),
+            "the exemption is deliberately narrower than the classification"
+        );
+        let extension = r#"<loext:table table:name="Table2"/>"#;
+        let styles = format!(
+            "{}{}",
+            table_family_style("Table1", "10cm"),
+            table_family_style("Table2", "10cm")
+        );
+        // The OASIS tables are named `First` and `Second`, so the extension
+        // element is the only place `Table2` could be referenced from.
+        let tables = format!(
+            "{}{}",
+            named_table("First", "Table1"),
+            named_table("Second", "Table2")
+        );
+
+        let source = table_family_content(&styles, &format!("{tables}{extension}"));
+        let (after, outcome) = pipeline_step(&source, &converge_table_op());
+        assert_eq!(
+            outcome.unwrap_err().diagnostic().code,
+            "REPAIR_REFERENCE_OUTSIDE_PROJECTION"
+        );
+        assert_eq!(after, source);
+        let (_, outcome) = pipeline_step(
+            &table_family_content(&styles, &tables),
+            &converge_table_op(),
+        );
+        let metric = outcome.unwrap();
+        assert_eq!((metric.before, metric.after), (1, 0), "control");
+
+        let styles = format!("{styles}{}", table_family_style("TableOrphan", "4cm"));
+        let converged = format!(
+            "{}{}",
+            named_table("First", "Table1"),
+            named_table("Second", "Table1")
+        );
+        let source = table_family_content(&styles, &format!("{converged}{extension}"));
+        let (deleted, outcome) = pipeline_step(&source, &delete_table_op());
+        let metric = outcome.unwrap();
+        assert_eq!((metric.before, metric.after), (1, 0));
+        let output = String::from_utf8(deleted).unwrap();
+        assert!(!output.contains(r#"style:name="TableOrphan""#));
+        assert!(output.contains(r#"style:name="Table2""#));
+        let (_, outcome) = pipeline_step(
+            &table_family_content(&styles, &converged),
+            &delete_table_op(),
+        );
+        let metric = outcome.unwrap();
+        assert_eq!((metric.before, metric.after), (2, 0), "control");
+    }
+
+    /// The reference scan is family-blind, so the `table:name` exemption
+    /// reaches every family deletion accepts: a paragraph style that shares
+    /// its name with a table, and that nothing else names, is deleted.
+    #[test]
+    fn a_paragraph_style_named_only_by_a_table_name_is_deleted() {
+        let content = table_family_content(
+            &format!("{}{}", para_style("P1"), para_style("Table1")),
+            r#"<text:p text:style-name="P1">a</text:p><table:table table:name="Table1"><table:table-column/><table:table-row><table:table-cell><text:p text:style-name="P1">b</text:p></table:table-cell></table:table-row></table:table>"#,
+        );
+        let (deleted, outcome) = pipeline_step(&content, &delete_op());
+        let metric = outcome.unwrap();
+        assert_eq!((metric.before, metric.after), (1, 0));
+        let output = String::from_utf8(deleted).unwrap();
+        assert!(output.contains(r#"style:name="P1""#));
+        assert!(!output.contains(r#"style:name="Table1""#));
+        assert!(output.contains(r#"table:name="Table1""#));
+    }
+
+    /// `referenced_tokens()` skips exactly two positions, and neither is a
+    /// reference carrier that `P-5` scans; otherwise `P-5` could flag the
+    /// operation's own correct deletion (see `deleted_styles_still_referenced`).
+    #[test]
+    fn referenced_tokens_skips_no_reference_carrier() {
+        use crate::projection::{RefClass, classify_reference, content_reference_carriers};
+        let carriers = content_reference_carriers();
+        for (element, attribute) in [
+            ((STYLE_NAMESPACE, "style"), (STYLE_NAMESPACE, "name")),
+            ((TABLE_NAMESPACE, "table"), (TABLE_NAMESPACE, "name")),
+        ] {
+            assert!(
+                !carriers.contains(&(element.0, element.1, attribute.0, attribute.1)),
+                "{element:?}@{attribute:?} is skipped by the scan and must not be a P-5 carrier"
+            );
+        }
+        assert_eq!(
+            classify_reference(
+                "content.xml",
+                (TABLE_NAMESPACE, "table"),
+                (TABLE_NAMESPACE, "name")
+            ),
+            Some(RefClass::NotAReference)
+        );
+
+        let content = table_family_content(
+            &table_family_style("Declared", "1cm"),
+            concat!(
+                r#"<table:table table:name="OwnName" table:style-name="StyleRef"/>"#,
+                r#"<loext:table table:name="ExtensionName" table:style-name="ExtensionRef"/>"#
+            ),
+        );
+        let (xot, document) = parse(&content, &control()).unwrap();
+        let tokens = referenced_tokens(&xot, document);
+        for skipped in ["Declared", "OwnName"] {
+            assert!(!tokens.contains(skipped), "{skipped} must be skipped");
+        }
+        for counted in ["StyleRef", "ExtensionName", "ExtensionRef"] {
+            assert!(tokens.contains(counted), "{counted} must be counted");
+        }
+    }
+
     fn print_row_diagnostic_detail(row: u32, error: &PackageError) {
         let diagnostic = error.diagnostic();
         let detail = diagnostic
@@ -8367,7 +8774,9 @@ mod tests {
         // v13: row and column cell defaults join the table-cell reference set.
         // v14: presentation empty style references are treated as absent.
         // v15: accepting table-column expands the acceptance surface.
-        assert_eq!(delete_op().version(), 15);
+        // v16: accepting table expands it, and a table's own table:name no
+        // longer counts as a reference in any family.
+        assert_eq!(delete_op().version(), 16);
     }
 
     #[test]
@@ -9234,10 +9643,11 @@ mod tests {
     /// `T6` (**acceptance**): a same-named value on a `NotAReference` triple
     /// must **not** trigger `P-5`.
     ///
-    /// **The non-injected version of this test is vacuous** —
-    /// `referenced_tokens()` treats the same-named value on
-    /// `table:table@table:name` as a reference, so the style would never
-    /// even reach `doomed`. So this case is also exercised via injection.
+    /// Exercised twice. With an injected selection, `P-5` is the only check
+    /// that could object. Without injection, the real selector reaches the
+    /// same state: `referenced_tokens()` skips `table:table@table:name`, so
+    /// `TARGET` is selected and deleted, and `P-5` then scans an output whose
+    /// table still carries `table:name="TARGET"`.
     #[test]
     fn t6_not_a_reference_address_does_not_trigger_p5() {
         let table = r#"<table:table xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" table:name="TARGET"/>"#;
@@ -9252,6 +9662,28 @@ mod tests {
             select_named_automatic_styles(&["TARGET"]),
         )
         .expect("table:name is NotAReference; P-5 must not trigger");
+
+        let extra = crate::package_update::ExtraParts::default();
+        let execution =
+            execute_repair_operation(&input, &minimal_styles(), &extra, &delete_op(), &control())
+                .unwrap();
+        assert_eq!(
+            (execution.metric.before, execution.metric.after),
+            (1, 0),
+            "the real selector picks TARGET"
+        );
+        verify_repair_postconditions(
+            &delete_op(),
+            &input,
+            &minimal_styles(),
+            &extra,
+            &execution,
+            &control(),
+        )
+        .expect("table:name is NotAReference; P-5 must not trigger on the real selection");
+        let rewritten = String::from_utf8(execution.rewritten[0].1.clone()).unwrap();
+        assert!(!rewritten.contains(r#"style:name="TARGET""#));
+        assert!(rewritten.contains(r#"table:name="TARGET""#));
     }
 
     /// `T8` (**acceptance**): the same name reused across families.

@@ -143,8 +143,8 @@ example, produced by running `odf-tool protocol` against the
         { "name": "set_page_layout_properties", "operationVersion": 1 }
       ],
       "repairOperations": [
-        { "name": "delete_unused_automatic_styles", "operationVersion": 15 },
-        { "name": "converge_duplicate_automatic_styles", "operationVersion": 20 },
+        { "name": "delete_unused_automatic_styles", "operationVersion": 16 },
+        { "name": "converge_duplicate_automatic_styles", "operationVersion": 21 },
         { "name": "bind_document_settings", "operationVersion": 1 },
         { "name": "complete_layout_grid", "operationVersion": 1 },
         { "name": "rename_converted_named_styles", "operationVersion": 4 },
@@ -364,8 +364,8 @@ registry and the schema files cannot silently drift apart.
 
 | Name | Version | What it does |
 | --- | --- | --- |
-| `delete_unused_automatic_styles` | 15 | Deletes automatic styles in the paragraph, text, table-cell, table-row, or table-column family in text or presentation documents when they have no reference. Empty presentation style references in the supported attribute set are absent; non-empty row and column defaults count as table-cell references. |
-| `converge_duplicate_automatic_styles` | 20 | Converges the users of a group of fully duplicate paragraph, text, table-cell, table-row, or table-column automatic styles in text or presentation documents onto a single canonical style. Empty presentation style references in the supported attribute set are absent; non-empty row and column defaults are rewritable table-cell references. Does not delete any definitions. |
+| `delete_unused_automatic_styles` | 16 | Deletes automatic styles in the paragraph, text, table-cell, table-row, table-column, or table family in text or presentation documents when they have no reference. A table's own `table:name` is not a reference. Empty presentation style references in the supported attribute set are absent; non-empty row and column defaults count as table-cell references. |
+| `converge_duplicate_automatic_styles` | 21 | Converges the users of a group of fully duplicate paragraph, text, table-cell, table-row, table-column, or table automatic styles in text or presentation documents onto a single canonical style. A table's own `table:name` is not a reference. Empty presentation style references in the supported attribute set are absent; non-empty row and column defaults are rewritable table-cell references. Does not delete any definitions. |
 | `rename_converted_named_styles` | 4 | Renames named styles under `office:styles` in `styles.xml` that match the converted-document fingerprint and have at least one reference, rewriting all of their references. |
 | `delete_unused_converted_named_styles` | 4 | Deletes named styles under `office:styles` in `styles.xml` that match the converted-document fingerprint and have zero references anywhere in the package. |
 | `delete_duplicate_automatic_style_definitions` | 1 | Removes surplus identical table-cell or table-row automatic-style definitions with the same name, keeping the first definition and every reference unchanged. |

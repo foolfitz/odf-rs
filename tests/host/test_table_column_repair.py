@@ -4,7 +4,8 @@
 `converge_duplicate_automatic_styles` and `delete_unused_automatic_styles`
 accept `styleFamily: "table-column"`. Its only rewritable carrier is
 `table:table-column/@table:style-name`; `loext:table-column` stays outside
-the fence. `table` stays refused by both operations, and
+the fence. `graphic` stays refused by both operations, the versions that
+introduced `table-column` (converge v20, delete v15) refused `table` too, and
 `delete_duplicate_automatic_style_definitions` keeps its own narrower fence.
 
 The witnesses are generated at run time from a pinned base document, with the
@@ -29,6 +30,7 @@ import zipfile
 
 from odf_rs_host import RustToolHost, ToolConfig
 from odf_rs_host.protocol import ProtocolError
+from odf_rs_host.schema import SchemaViolation, StrictSchema
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
@@ -343,18 +345,46 @@ class TableColumnRepairTests(unittest.TestCase):
             ["COLX-B"],
         )
 
-    def test_table_family_stays_refused_by_both_operations(self) -> None:
+    def test_graphic_stays_refused_and_the_column_versions_refused_table(self) -> None:
         build_duplicate_columns(self.workspace / "doc.odt")
         for operation in (CONVERGE, DELETE):
             with self.subTest(operation=operation, layer="host schema"):
                 with self.assertRaises(ProtocolError):
-                    self.host.invoke(self.request(operation, "doc.odt", "plan", style_family="table"))
+                    self.host.invoke(self.request(operation, "doc.odt", "plan", style_family="graphic"))
             with self.subTest(operation=operation, layer="tool"):
                 code, response = self.tool_response(
-                    self.request(operation, "doc.odt", "plan", style_family="table")
+                    self.request(operation, "doc.odt", "plan", style_family="graphic")
                 )
                 self.assertEqual(code, 2, response)
                 self.assertEqual(response["error"]["code"], "PROTOCOL_INVALID_REQUEST")
+        # The retired schemas of the versions that introduced `table-column`
+        # admit it and refuse `table`, which joined one version later.
+        for operation, version in ((CONVERGE, 20), (DELETE, 15)):
+            (entry,) = [
+                entry
+                for entry in REGISTRY["repairOperations"]
+                if entry["name"] == operation
+                and entry["operationVersion"] == version
+                and entry["production"] is False
+            ]
+            schema = StrictSchema(json.loads((ROOT / entry["schemaPath"]).read_text()))
+            for family, admitted in (("table-column", True), ("table", False)):
+                with self.subTest(operation=operation, version=version, family=family):
+                    value = {
+                        "name": operation,
+                        "operationVersion": version,
+                        "target": {
+                            "documentFamily": "text",
+                            "scope": "document",
+                            "styleFamily": family,
+                        },
+                        "arguments": {},
+                    }
+                    if admitted:
+                        schema.validate(value)
+                    else:
+                        with self.assertRaises(SchemaViolation):
+                            schema.validate(value)
 
     def test_definition_deduplication_keeps_its_own_fence(self) -> None:
         build_duplicate_columns(self.workspace / "doc.odt")
@@ -377,7 +407,7 @@ class TableColumnRepairTests(unittest.TestCase):
             ]
             self.assertEqual(
                 entry["styleFamily"],
-                ["paragraph", "text", "table-cell", "table-row", "table-column"],
+                ["paragraph", "text", "table-cell", "table-row", "table-column", "table"],
             )
 
 

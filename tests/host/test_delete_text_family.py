@@ -8,7 +8,8 @@ Three load-bearing cases:
 
 - `test_text_family_orphans_are_deleted_without_affecting_other_families`.
 - `test_families_outside_the_fence_are_rejected`: unsupported families remain
-  blocked while `table-row` and `table-column` reach the operation layer.
+  blocked while `table-row`, `table-column` and `table` reach the operation
+  layer; the retired v15 schema still refuses `table`.
 - `test_every_earlier_version_is_rejected`: every version before the current
   one, starting at v1, must be rejected by the protocol.
 """
@@ -23,6 +24,7 @@ import zipfile
 
 from odf_rs_host import RustToolHost, ToolConfig
 from odf_rs_host.protocol import ProtocolError
+from odf_rs_host.schema import SchemaViolation, StrictSchema
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = pathlib.Path(os.environ.get("ODF_RS_TOOL_BINARY", ROOT / "target/debug/odf-tool"))
@@ -47,6 +49,35 @@ DELETE_VERSION = next(
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def retired_schema_admits(operation: str, version: int, style_family: str) -> bool:
+    """Whether the retired (`production: false`) schema of `operation` v`version`
+    admits a request naming `style_family`, checked with the host's own validator."""
+    (entry,) = [
+        entry
+        for entry in REGISTRY["repairOperations"]
+        if entry["name"] == operation
+        and entry["operationVersion"] == version
+        and entry["production"] is False
+    ]
+    schema = StrictSchema(json.loads((ROOT / entry["schemaPath"]).read_text()))
+    try:
+        schema.validate(
+            {
+                "name": operation,
+                "operationVersion": version,
+                "target": {
+                    "documentFamily": "text",
+                    "scope": "document",
+                    "styleFamily": style_family,
+                },
+                "arguments": {},
+            }
+        )
+    except SchemaViolation:
+        return False
+    return True
 
 
 class DeleteTextFamilyTests(unittest.TestCase):
@@ -126,12 +157,15 @@ class DeleteTextFamilyTests(unittest.TestCase):
         self.assertEqual(plan.response["error"]["code"], "REPAIR_METRIC_NOT_IMPROVED")
 
     def test_families_outside_the_fence_are_rejected(self) -> None:
-        for family in ("table", "graphic"):
-            with self.subTest(family=family):
-                with self.assertRaises(ProtocolError):
-                    self.host.invoke(self.request("plan", style_family=family))
+        with self.assertRaises(ProtocolError):
+            self.host.invoke(self.request("plan", style_family="graphic"))
+        # `table` joined the fence in v16; the retired v15 schema refuses it,
+        # while admitting the family v15 introduced.
+        operation = "delete_unused_automatic_styles"
+        self.assertFalse(retired_schema_admits(operation, 15, "table"))
+        self.assertTrue(retired_schema_admits(operation, 15, "table-column"))
 
-        for family in ("table-row", "table-column"):
+        for family in ("table-row", "table-column", "table"):
             with self.subTest(family=family):
                 inside = self.host.invoke(self.request("plan", style_family=family))
                 self.assertNotEqual(inside.exit_code, 0)
@@ -155,7 +189,7 @@ class DeleteTextFamilyTests(unittest.TestCase):
         current = [entry for entry in entries if entry["production"] is True]
         retired = [entry for entry in entries if entry["production"] is False]
         self.assertEqual(len(current), 1, entries)
-        self.assertEqual([entry["operationVersion"] for entry in retired], [9, 11, 12, 13, 14])
+        self.assertEqual([entry["operationVersion"] for entry in retired], [9, 11, 12, 13, 14, 15])
         (entry,) = current
         self.assertIs(entry["production"], True)
         self.assertEqual(entry["operationVersion"], DELETE_VERSION)
@@ -166,7 +200,7 @@ class DeleteTextFamilyTests(unittest.TestCase):
         )
         self.assertEqual(
             entry["styleFamily"],
-            ["paragraph", "text", "table-cell", "table-row", "table-column"],
+            ["paragraph", "text", "table-cell", "table-row", "table-column", "table"],
         )
         # A name in repairOperations must not appear in either of the other two sections.
         for section in ("productionOperations", "testOperations"):

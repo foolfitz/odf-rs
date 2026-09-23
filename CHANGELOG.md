@@ -66,6 +66,23 @@ assets are recorded here.
   replaces delete v14 and converge v19. `table` remains refused by both, and
   `delete_duplicate_automatic_style_definitions` keeps its `table-cell` /
   `table-row` fence.
+- **Automatic-style repair covers tables, and a table's name is not a style
+  reference.** `delete_unused_automatic_styles` v16 and
+  `converge_duplicate_automatic_styles` v21 accept `styleFamily: "table"`.
+  The only rewritable carrier is `table:table/@table:style-name`;
+  `loext:table` stays outside the fence. Generators name each automatic
+  table style after its table (`<table:table table:name="Table2"
+  table:style-name="Table2">`), and both operations used to count that
+  `table:name` as a possible style reference: convergence refused the source
+  and deletion kept the definition. Both now ignore `table:table/@table:name`,
+  which the ODF schema types as a plain string rather than a style
+  reference; `table:name` on any other element, including `loext:table`,
+  still counts. Deletion's reference scan is family-blind, so the second
+  change reaches every family it accepts: a style of any family that is
+  named only by a table's name is now deleted. Together these replace delete
+  v15 and converge v20, and requests naming those versions are rejected.
+  `delete_duplicate_automatic_style_definitions` keeps its `table-cell` /
+  `table-row` fence.
 - **Empty presentation style references are absent.** `table:style-name`,
   `text:style-name`, `text:cond-style-name`, `text:visited-style-name`,
   `table:paragraph-style-name`, and
@@ -300,7 +317,7 @@ Two changes bumped many operations at once:
 
 ### `repair` operations
 
-#### `delete_unused_automatic_styles` (current: v15)
+#### `delete_unused_automatic_styles` (current: v16)
 
 - v1 → v2: the style-family fence widens to `paragraph | text`, and the
   metric is renamed accordingly (`unreferencedParagraphAutomaticStyles` →
@@ -333,8 +350,11 @@ Two changes bumped many operations at once:
   set no longer block source projection and never count as users.
 - v14 → v15: `styleFamily` now also accepts `table-column` (accepted-input
   surface expanded).
+- v15 → v16: `styleFamily` now also accepts `table`, and
+  `table:table/@table:name` no longer counts as a reference, so in every
+  accepted family a style named only by a table's name is deleted.
 
-#### `converge_duplicate_automatic_styles` (current: v20)
+#### `converge_duplicate_automatic_styles` (current: v21)
 
 - v1 → v2: the canonical serialization used for duplicate-group
   fingerprints is now injective and covers every child node, changing
@@ -381,6 +401,11 @@ Two changes bumped many operations at once:
 - v19 → v20: `styleFamily` now also accepts `table-column`, whose
   `table:table-column/@table:style-name` carriers enter the metric and
   canonical-name rewrite (accepted-input surface expanded).
+- v20 → v21: `styleFamily` now also accepts `table`, whose
+  `table:table/@table:style-name` carriers enter the metric and
+  canonical-name rewrite, and `table:table/@table:name` no longer refuses a
+  source whose table is named after a group member (accepted-input surface
+  expanded).
 
 #### `delete_unused_converted_named_styles` (current: v4)
 

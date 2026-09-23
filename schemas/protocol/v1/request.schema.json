@@ -1157,7 +1157,7 @@
      "const": "delete_unused_automatic_styles"
     },
     "operationVersion": {
-     "const": 15
+     "const": 16
     },
     "target": {
      "type": "object",
@@ -1183,7 +1183,8 @@
         "text",
         "table-cell",
         "table-row",
-        "table-column"
+        "table-column",
+        "table"
        ]
       }
      }
@@ -1209,7 +1210,7 @@
      "const": "converge_duplicate_automatic_styles"
     },
     "operationVersion": {
-     "const": 20
+     "const": 21
     },
     "target": {
      "type": "object",
@@ -1235,7 +1236,8 @@
         "text",
         "table-cell",
         "table-row",
-        "table-column"
+        "table-column",
+        "table"
        ]
       }
      }
