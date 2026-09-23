@@ -3228,31 +3228,25 @@ fn reject_drawing_page_text_styles(xot: &Xot, document: Node) -> Result<()> {
     Ok(())
 }
 
-pub fn project_text_document(
-    content_xml: &[u8],
-    styles_xml: &[u8],
-    control: &ExecutionControl,
-) -> Result<DocumentProjection> {
-    let (content_xot, content_document) = parse_part(content_xml, control)?;
-    let (styles_xot, styles_document) = parse_part(styles_xml, control)?;
-    control.check()?;
-
-    // A family node is meaningful only as the sole direct family child of
-    // the document's direct office:body. Searching all descendants would let
-    // unrelated nested markup replace the subtree that is actually projected.
-    let root = content_xot
-        .children(content_document)
-        .find(|node| content_xot.element(*node).is_some())
-        .filter(|node| is_element(&content_xot, *node, OFFICE_NAMESPACE, "document-content"))
+/// The document family and the element that holds its body content.
+///
+/// A family node is meaningful only as the sole direct family child of the
+/// document's direct office:body. Searching all descendants would let
+/// unrelated nested markup replace the subtree that is actually read.
+fn document_body(xot: &Xot, document: Node) -> Result<(&'static str, Node)> {
+    let root = xot
+        .children(document)
+        .find(|node| xot.element(*node).is_some())
+        .filter(|node| is_element(xot, *node, OFFICE_NAMESPACE, "document-content"))
         .ok_or_else(|| projection_error("PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED"))?;
-    let bodies: Vec<Node> = content_xot
+    let bodies: Vec<Node> = xot
         .children(root)
-        .filter(|node| is_element(&content_xot, *node, OFFICE_NAMESPACE, "body"))
+        .filter(|node| is_element(xot, *node, OFFICE_NAMESPACE, "body"))
         .collect();
     let [body] = bodies[..] else {
         return Err(projection_error("PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED"));
     };
-    let families: Vec<(&str, Node)> = content_xot
+    let families: Vec<(&'static str, Node)> = xot
         .children(body)
         .filter_map(|node| {
             [
@@ -3265,11 +3259,42 @@ pub fn project_text_document(
                 "database",
             ]
             .into_iter()
-            .find(|family| is_element(&content_xot, node, OFFICE_NAMESPACE, family))
+            .find(|family| is_element(xot, node, OFFICE_NAMESPACE, family))
             .map(|family| (family, node))
         })
         .collect();
-    let [(document_family @ ("text" | "presentation"), body_root)] = families[..] else {
+    let [family] = families[..] else {
+        return Err(projection_error("PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED"));
+    };
+    Ok(family)
+}
+
+/// Sort both parts' style definitions into one [`StyleDb`]: `styles.xml`
+/// first, then `content.xml`.
+fn build_style_db(
+    content_xot: &Xot,
+    content_document: Node,
+    styles_xot: &Xot,
+    styles_document: Node,
+) -> StyleDb {
+    let mut db = StyleDb::default();
+    collect_styles(styles_xot, styles_document, "styles.xml", &mut db);
+    collect_styles(content_xot, content_document, "content.xml", &mut db);
+    db
+}
+
+pub fn project_text_document(
+    content_xml: &[u8],
+    styles_xml: &[u8],
+    control: &ExecutionControl,
+) -> Result<DocumentProjection> {
+    let (content_xot, content_document) = parse_part(content_xml, control)?;
+    let (styles_xot, styles_document) = parse_part(styles_xml, control)?;
+    control.check()?;
+
+    let (document_family @ ("text" | "presentation"), body_root) =
+        document_body(&content_xot, content_document)?
+    else {
         return Err(projection_error("PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED"));
     };
 
@@ -3314,9 +3339,7 @@ pub fn project_text_document(
     }
     control.check()?;
 
-    let mut db = StyleDb::default();
-    collect_styles(&styles_xot, styles_document, "styles.xml", &mut db);
-    collect_styles(&content_xot, content_document, "content.xml", &mut db);
+    let db = build_style_db(&content_xot, content_document, &styles_xot, styles_document);
 
     let skipped_unmapped = db
         .auto_content
