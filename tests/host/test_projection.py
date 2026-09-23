@@ -281,6 +281,18 @@ class ProjectionProtocolTests(unittest.TestCase):
                 paragraph = next(node for node in result["nodes"] if node["kind"] == "paragraph")
                 self.assertTrue(paragraph["computedProperties"])
 
+    def test_presentation_body_wins_over_a_nested_text_decoy(self) -> None:
+        fixture = "SYN-PRESENTATION-NESTED-TEXT-DECOY.odp"
+        source_sha256 = self.stage(PROJECTION_FIXTURES / fixture)
+        response = self.host.invoke(
+            self.project_request(fixture, source_sha256, "projection-nested-text-decoy")
+        )
+        self.assertEqual(response.exit_code, 0, response.response)
+        result = response.response["result"]
+        self.assertEqual(result["documentFamily"], "presentation")
+        paragraphs = [node for node in result["nodes"] if node["kind"] == "paragraph"]
+        self.assertEqual([node["styleName"] for node in paragraphs], ["Real"])
+
     def test_synthetic_presentation_refusals_keep_their_public_messages(self) -> None:
         cases = (
             (

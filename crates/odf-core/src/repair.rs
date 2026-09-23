@@ -243,7 +243,9 @@ impl RepairOperation {
             // request and rewrite domain.
             // v11: reading drawing-shape paragraph-style inheritance changes
             // the reference gate used to decide whether a source is safe.
-            Self::DeleteUnusedAutomaticStyles { .. } => 11,
+            // v12: accepting presentation bodies expands the operation's
+            // source-document family while retaining the existing style families.
+            Self::DeleteUnusedAutomaticStyles { .. } => 12,
             // v2: the fingerprint definition changed.
             // v3: a new gate clause turns a previously accepted mixed-content
             // input into a rejection. **This value must stay in sync with
@@ -294,7 +296,9 @@ impl RepairOperation {
             // request and rewrite domain.
             // v16: reading drawing-shape paragraph-style inheritance changes
             // the reference gate used to decide whether a source is safe.
-            Self::ConvergeDuplicateAutomaticStyles { .. } => 16,
+            // v17: accepting presentation bodies expands the operation's
+            // source-document family while retaining the existing style families.
+            Self::ConvergeDuplicateAutomaticStyles { .. } => 17,
             // v1: first version. **This value must stay in sync with
             // `schemas/operations/registry.json`** (same note as for
             // `ConvergeDuplicateAutomaticStyles`: that file is the source of
@@ -978,12 +982,11 @@ fn check_text_document_family(content_xml: &[u8], control: &ExecutionControl) ->
 /// 1. The root element is `office:document-content`.
 /// 2. It has exactly one `office:body` among its **direct children**.
 /// 3. That body has **exactly one** family element among its direct
-///    children, and it is `office:text`.
+///    children, and the operation explicitly accepts that family.
 ///
-/// **This function is shared by three call sites**
-/// (`check_text_document_family()`, `check_delete_preconditions()`,
-/// `check_converge_preconditions()`) — having it copy-pasted three times is
-/// exactly how the same bug used to exist in all three places at once.
+/// The structural check is shared, but each call site supplies its own
+/// accepted-family set. That keeps text-only operations narrow while the
+/// two automatic-style repairs also accept presentations.
 ///
 /// An earlier version had three bugs, recorded here so they are not
 /// reintroduced:
@@ -1008,6 +1011,14 @@ const DOCUMENT_FAMILIES: [&str; 7] = [
 ];
 
 fn check_text_body(xot: &Xot, document: Node) -> Result<()> {
+    check_document_body(xot, document, &["text"])
+}
+
+fn check_text_or_presentation_body(xot: &Xot, document: Node) -> Result<()> {
+    check_document_body(xot, document, &["text", "presentation"])
+}
+
+fn check_document_body(xot: &Xot, document: Node, accepted: &[&str]) -> Result<()> {
     // (1) The root element. `document` is the document node; its only
     // element child is the root.
     let root = xot
@@ -1051,14 +1062,14 @@ fn check_text_body(xot: &Xot, document: Node) -> Result<()> {
         })
         .collect();
     match families[..] {
-        ["text"] => Ok(()),
+        [only] if accepted.contains(&only) => Ok(()),
         [] => Err(repair_error_with_detail(
             "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED",
             "office:body has no document-family child",
         )),
         [only] => Err(repair_error_with_detail(
             "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED",
-            format!("document family is office:{only}, not office:text"),
+            format!("document family office:{only} is not accepted by this operation"),
         )),
         ref many => Err(repair_error_with_detail(
             "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED",
@@ -1366,11 +1377,10 @@ fn check_delete_preconditions(xot: &Xot, document: Node, family: StyleFamily) ->
         // entry point through a deliberate precondition decision.
         StyleFamily::TableRow => {}
     }
-    // Non-text families are rejected below. The family test is keyed off
-    // direct children of `office:body` and shared with the other two call
-    // sites via `check_text_body()` — an older "anywhere among descendants"
-    // rule could be bypassed by a decoy `office:text` inside a spreadsheet.
-    check_text_body(xot, document)?;
+    // The family test is keyed off direct children of `office:body`; an
+    // older "anywhere among descendants" rule could be bypassed by a decoy
+    // `office:text` inside another family.
+    check_text_or_presentation_body(xot, document)?;
 
     let automatic = xot
         .descendants(document)
@@ -3026,9 +3036,10 @@ fn check_converge_preconditions(
     // `REPAIR_POSTCONDITION_PROJECTION_FAILED` for the same underlying fact
     // that this operation and `delete` would otherwise report two different
     // ways.
-    // Shares `check_text_body()` with the other two operations. Narrowing
-    // the acceptance surface here is why the version bumped from v5 to v6.
-    check_text_body(xot, document)?;
+    // This call site deliberately accepts presentations while the shared
+    // helper remains parameterized for operations whose source fence is
+    // still text-only.
+    check_text_or_presentation_body(xot, document)?;
 
     // Clause 5: missing style:name. Clause 8: the same name used across
     // different families. The definition-deduplication operation relies on
@@ -7956,7 +7967,8 @@ mod tests {
         // surface.
         // v10: accepting table-row expands it again.
         // v11: shape text-style inheritance changes the reference gate.
-        assert_eq!(delete_op().version(), 11);
+        // v12: accepting presentation bodies expands the source-family fence.
+        assert_eq!(delete_op().version(), 12);
     }
 
     #[test]
@@ -10721,6 +10733,73 @@ mod tests {
                 verdict.unwrap_err().diagnostic().code.as_str(),
                 "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED",
                 "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn automatic_style_repairs_accept_a_presentation_body() {
+        let presentation = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}"><office:automatic-styles/><office:body><office:presentation/></office:body></office:document-content>"#
+        )
+        .into_bytes();
+        let styles = converted_styles("");
+        for operation in [
+            RepairOperation::DeleteUnusedAutomaticStyles {
+                style_family: StyleFamily::Paragraph,
+            },
+            RepairOperation::ConvergeDuplicateAutomaticStyles {
+                style_family: StyleFamily::Paragraph,
+            },
+        ] {
+            let verdict = measure_repair_metric(
+                &operation,
+                &presentation,
+                &styles,
+                &crate::package_update::ExtraParts::default(),
+                &control(),
+            );
+            assert!(
+                verdict.is_ok(),
+                "{} must accept a presentation body: {verdict:?}",
+                operation.name(),
+            );
+        }
+    }
+
+    #[test]
+    fn operations_outside_the_widened_pair_still_reject_a_presentation_body() {
+        let presentation = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{OFFICE_NAMESPACE}" xmlns:style="{STYLE_NAMESPACE}" xmlns:text="{TEXT_NAMESPACE}"><office:automatic-styles/><office:body><office:presentation/></office:body></office:document-content>"#
+        )
+        .into_bytes();
+        let styles = converted_styles("");
+        for operation in [
+            RepairOperation::DeleteUnusedConvertedNamedStyles,
+            RepairOperation::RenameConvertedNamedStyles,
+            RepairOperation::DeleteDuplicateAutomaticStyleDefinitions {
+                style_family: StyleFamily::TableCell,
+            },
+        ] {
+            let verdict = measure_repair_metric(
+                &operation,
+                &presentation,
+                &styles,
+                &crate::package_update::ExtraParts::default(),
+                &control(),
+            );
+            let error = match verdict {
+                Ok(metric) => panic!(
+                    "{} must retain its text-only source fence, but returned {metric}",
+                    operation.name()
+                ),
+                Err(error) => error,
+            };
+            assert_eq!(
+                error.diagnostic().code,
+                "REPAIR_DOCUMENT_FAMILY_UNSUPPORTED",
+                "{}",
+                operation.name()
             );
         }
     }

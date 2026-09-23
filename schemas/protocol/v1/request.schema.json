@@ -1102,7 +1102,7 @@
      "const": "delete_unused_automatic_styles"
     },
     "operationVersion": {
-     "const": 11
+     "const": 12
     },
     "target": {
      "type": "object",
@@ -1114,7 +1114,10 @@
      ],
      "properties": {
       "documentFamily": {
-       "const": "text"
+       "enum": [
+        "text",
+        "presentation"
+       ]
       },
       "scope": {
        "const": "document"
@@ -1150,7 +1153,7 @@
      "const": "converge_duplicate_automatic_styles"
     },
     "operationVersion": {
-     "const": 16
+     "const": 17
     },
     "target": {
      "type": "object",
@@ -1162,7 +1165,10 @@
      ],
      "properties": {
       "documentFamily": {
-       "const": "text"
+       "enum": [
+        "text",
+        "presentation"
+       ]
       },
       "scope": {
        "const": "document"

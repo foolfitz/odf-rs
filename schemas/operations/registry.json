@@ -159,7 +159,7 @@
   {
    "name": "delete_unused_automatic_styles",
    "operationVersion": 11,
-   "production": true,
+   "production": false,
    "documentFamily": "text",
    "targetKind": "document-scope",
    "styleFamily": [
@@ -175,6 +175,29 @@
    ],
    "schemaPath": "schemas/operations/delete_unused_automatic_styles-v11.schema.json",
    "schemaSha256": "3040890971bb22514f6d5591db7b032bb599a9f107f9bc0f2766dd8b244d22e9"
+  },
+  {
+   "name": "delete_unused_automatic_styles",
+   "operationVersion": 12,
+   "production": true,
+   "documentFamily": [
+    "text",
+    "presentation"
+   ],
+   "targetKind": "document-scope",
+   "styleFamily": [
+    "paragraph",
+    "text",
+    "table-cell",
+    "table-row"
+   ],
+   "metricName": "unreferencedAutomaticStyles",
+   "metricDirection": "decreasing",
+   "declaredParts": [
+    "content.xml"
+   ],
+   "schemaPath": "schemas/operations/delete_unused_automatic_styles-v12.schema.json",
+   "schemaSha256": "989bc598af467cd42ec84c69851b0fc66f4c387aaf5cae3fee21c9a48f8324dd"
   },
   {
    "name": "converge_duplicate_automatic_styles",
@@ -198,7 +221,7 @@
   {
    "name": "converge_duplicate_automatic_styles",
    "operationVersion": 16,
-   "production": true,
+   "production": false,
    "documentFamily": "text",
    "targetKind": "document-scope",
    "styleFamily": [
@@ -214,6 +237,29 @@
    ],
    "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v16.schema.json",
    "schemaSha256": "07e753c8671f97fa551266315821d92091c214a24acd76f08101fd7997744d84"
+  },
+  {
+   "name": "converge_duplicate_automatic_styles",
+   "operationVersion": 17,
+   "production": true,
+   "documentFamily": [
+    "text",
+    "presentation"
+   ],
+   "targetKind": "document-scope",
+   "styleFamily": [
+    "paragraph",
+    "text",
+    "table-cell",
+    "table-row"
+   ],
+   "metricName": "nonCanonicalDuplicateStyleReferences",
+   "metricDirection": "decreasing",
+   "declaredParts": [
+    "content.xml"
+   ],
+   "schemaPath": "schemas/operations/converge_duplicate_automatic_styles-v17.schema.json",
+   "schemaSha256": "d3092e181a961404dc24fd4d19ad781f4f5bcd39c61b055cf3a1c985db8db3fa"
   },
   {
    "name": "delete_duplicate_automatic_style_definitions",

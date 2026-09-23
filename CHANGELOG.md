@@ -41,6 +41,11 @@ assets are recorded here.
 
 ### Additions
 
+- **Automatic-style repair supports presentations.**
+  `delete_unused_automatic_styles` v12 and
+  `converge_duplicate_automatic_styles` v17 accept text and presentation
+  document families. The other repair operations remain text-only, and a
+  repair request whose declared family disagrees with the package is rejected.
 - **`project` supports presentation documents.** Shape text uses the node,
   shape, and frame presentation style chains before the paragraph default.
   Drawing-page text or paragraph properties and table default-cell styles
@@ -147,6 +152,12 @@ assets are recorded here.
 
 ### Fixes
 
+- **Projection selects only the direct document-family body.** A nested
+  `office:text` element can no longer displace the direct
+  `office:presentation` body or make a presentation report itself as text.
+- **Repair responses preserve the package media type.** Successful ODP
+  commits now report the presentation media type instead of the text media
+  type, and request/source family disagreements fail closed.
 - **Style operations add a properties element where the schema puts it.**
   When `set_style_properties` or `create_paragraph_style` had to create a
   `style:paragraph-properties` in a style that already held a
@@ -251,7 +262,7 @@ Two changes bumped many operations at once:
 
 ### `repair` operations
 
-#### `delete_unused_automatic_styles` (current: v11)
+#### `delete_unused_automatic_styles` (current: v12)
 
 - v1 → v2: the style-family fence widens to `paragraph | text`, and the
   metric is renamed accordingly (`unreferencedParagraphAutomaticStyles` →
@@ -276,8 +287,10 @@ Two changes bumped many operations at once:
   surface expanded).
 - v10 → v11: drawing-shape paragraph-style inheritance is now classified
   and resolved by the projection used as the repair verification basis.
+- v11 → v12: the source-document family fence now also accepts presentation
+  documents; the supported style families are unchanged.
 
-#### `converge_duplicate_automatic_styles` (current: v16)
+#### `converge_duplicate_automatic_styles` (current: v17)
 
 - v1 → v2: the canonical serialization used for duplicate-group
   fingerprints is now injective and covers every child node, changing
@@ -314,6 +327,8 @@ Two changes bumped many operations at once:
   surface expanded).
 - v15 → v16: drawing-shape paragraph-style inheritance is now classified
   and resolved by the projection used as the repair verification basis.
+- v16 → v17: the source-document family fence now also accepts presentation
+  documents; the supported style families are unchanged.
 
 #### `delete_unused_converted_named_styles` (current: v4)
 

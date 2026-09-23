@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -38,6 +39,7 @@ with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as handle:
         "mode": mode,
         "operation": operation["name"],
         "styleFamily": family,
+        "documentFamily": operation["target"]["documentFamily"],
         "expectedSourceSha256": request["expectedSourceSha256"],
     }) + "\n")
 
@@ -188,6 +190,15 @@ class StepDerivationTests(unittest.TestCase):
 
 
 class GuardTests(unittest.TestCase):
+    def test_outcome_keeps_the_public_error_message(self):
+        response = {
+            "status": "error",
+            "error": {"code": "SAME_CODE", "message": "distinct cause"},
+        }
+        self.assertEqual(
+            load_script().outcome(response)["errorMessage"], "distinct cause"
+        )
+
     def test_new_production_repair_is_named_and_refused_before_steps_run(self):
         registry = load_registry()
         name = "fictitious_unplaced_repair"
@@ -239,6 +250,8 @@ class GuardTests(unittest.TestCase):
             ("styleFamily", "paragraph", "styleFamily"),
             ("styleFamily", ["paragraph", 7], "styleFamily"),
             ("documentFamily", None, "documentFamily"),
+            ("documentFamily", [], "documentFamily"),
+            ("documentFamily", ["text", "text"], "documentFamily"),
         )
         for field, value, message in cases:
             with self.subTest(field=field, value=value):
@@ -305,7 +318,7 @@ class OutputPathTests(unittest.TestCase):
 
 
 class PipelineRunTests(unittest.TestCase):
-    def run_with_stub(self, failed_steps=()):
+    def run_with_stub(self, failed_steps=(), document_family="text"):
         tree = make_tree()
         self.addCleanup(shutil.rmtree, tree, ignore_errors=True)
         base = pathlib.Path(tempfile.mkdtemp(prefix="pipeline-run-"))
@@ -314,8 +327,14 @@ class PipelineRunTests(unittest.TestCase):
         stub = base / "stub_tool.py"
         stub.write_text(f"#!{sys.executable}\n{STUB}", encoding="utf-8")
         stub.chmod(0o755)
-        source = base / "source.odt"
-        source.write_bytes(b"SOURCE")
+        suffix = {"text": ".odt", "presentation": ".odp"}[document_family]
+        media_type = {
+            "text": "application/vnd.oasis.opendocument.text",
+            "presentation": "application/vnd.oasis.opendocument.presentation",
+        }[document_family]
+        source = base / f"source{suffix}"
+        with zipfile.ZipFile(source, "w") as archive:
+            archive.writestr("mimetype", media_type)
         log = base / "stub.log"
         environment = os.environ.copy()
         environment.update(
@@ -385,13 +404,28 @@ class PipelineRunTests(unittest.TestCase):
         self.assertEqual(report["documents"][0]["stepsSucceeded"], 9)
         self.assert_carry_forward_chain(rows)
 
+    def test_presentation_sources_use_the_widened_family_only_where_declared(self):
+        process, report, sent = self.run_with_stub(document_family="presentation")
+        self.assertEqual(process.returncode, 0, process.stderr)
+        rows = report["documents"][0]["stepRows"]
+        self.assertEqual(
+            [row["documentFamily"] for row in rows],
+            ["text", "text"] + ["presentation"] * 8,
+        )
+        plans = [request for request in sent if request["mode"] == "plan"]
+        self.assertEqual(
+            [request["documentFamily"] for request in plans],
+            [row["documentFamily"] for row in rows],
+        )
+
     def test_missing_binary_is_driver_error_exit_one(self):
         tree = make_tree()
         self.addCleanup(shutil.rmtree, tree, ignore_errors=True)
         base = pathlib.Path(tempfile.mkdtemp(prefix="pipeline-driver-error-"))
         self.addCleanup(shutil.rmtree, base, ignore_errors=True)
         source = base / "source.odt"
-        source.write_bytes(b"SOURCE")
+        with zipfile.ZipFile(source, "w") as archive:
+            archive.writestr("mimetype", "application/vnd.oasis.opendocument.text")
 
         process = subprocess.run(
             [

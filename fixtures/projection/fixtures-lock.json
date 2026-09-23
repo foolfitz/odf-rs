@@ -120,6 +120,11 @@
    "set": "presentation",
    "sha256": "1101d3643c92f795751dd3c12c6abbdab82c098bac1d0843c5e60c007ad7390d"
   },
+  "SYN-PRESENTATION-NESTED-TEXT-DECOY.odp": {
+   "bytes": 1137,
+   "set": "presentation",
+   "sha256": "1e7875ef2b2ade7b01a6bea1c93e582290d08626ad5624bebbe9009aace42ab4"
+  },
   "SYN-PRESENTATION-SHAPE.odp": {
    "bytes": 1191,
    "set": "presentation",
@@ -137,7 +142,7 @@
   }
  },
  "note": "Synthetic fixtures; they carry no claim about any real-world document. The directory holds three fixture sets listed under `sets` and named by `fixtures[*].set`: `style-chain` rewrites `fixtures/styles/corpus/STYLES-ODT-STYLE-CHAIN.odt`, `row-column` rewrites `fixtures/corpus/CORPUS-ODT-MIN.odt`, and `presentation` was assembled from minimal XML parts without a source document. The generator scripts are not part of this repository; the committed bytes are the reference and must not be regenerated and overwritten.",
- "revision": "2026-09-21.1",
+ "revision": "2026-09-22.1",
  "schemaVersion": 2,
  "sets": {
   "style-chain": {

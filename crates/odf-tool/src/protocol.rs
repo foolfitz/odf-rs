@@ -62,15 +62,15 @@ const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 5] = [
         // this file plus `valid_*_operation_request()`, the capabilities/parse
         // arm/`registered_operation()` in `engine.rs`, `PRODUCTION_OPERATION_ASSETS` in
         // `odf_rs_host/protocol.py`, and the README.
-        "schemas/operations/delete_unused_automatic_styles-v11.schema.json",
+        "schemas/operations/delete_unused_automatic_styles-v12.schema.json",
         env!("ODF_RS_DELETE_UNUSED_AUTOMATIC_STYLES_SCHEMA_SHA256"),
-        11,
+        12,
     ),
     (
         "converge_duplicate_automatic_styles",
-        "schemas/operations/converge_duplicate_automatic_styles-v16.schema.json",
+        "schemas/operations/converge_duplicate_automatic_styles-v17.schema.json",
         env!("ODF_RS_CONVERGE_DUPLICATE_AUTOMATIC_STYLES_SCHEMA_SHA256"),
-        16,
+        17,
     ),
     (
         "delete_duplicate_automatic_style_definitions",
@@ -866,21 +866,28 @@ fn valid_repair_operation_request(operation: &Value) -> bool {
     };
     let name = object.get("name").and_then(Value::as_str);
     let version = object.get("operationVersion").and_then(Value::as_u64);
+    let document_family = repair_request_document_family(operation);
     match (name, version) {
         // Only the current version of each repair operation is accepted; every earlier
         // version falls through to the rejecting arm below.
-        (Some("delete_unused_automatic_styles"), Some(11)) => true,
-        (Some("converge_duplicate_automatic_styles"), Some(16)) => true,
-        (Some("delete_duplicate_automatic_style_definitions"), Some(1)) => true,
-        (Some("bind_document_settings"), Some(1)) => true,
-        (Some("complete_layout_grid"), Some(1)) => true,
-        (Some("delete_unused_converted_named_styles"), Some(4)) => true,
-        (Some("experimental_drop_unused_paragraph_styles"), Some(0)) => {
-            cfg!(feature = "protocol-test-operation")
+        (Some("delete_unused_automatic_styles"), Some(12))
+        | (Some("converge_duplicate_automatic_styles"), Some(17)) => {
+            matches!(document_family, Some("text" | "presentation"))
         }
-        (Some("rename_converted_named_styles"), Some(4)) => true,
+        (Some("delete_duplicate_automatic_style_definitions"), Some(1))
+        | (Some("bind_document_settings"), Some(1))
+        | (Some("complete_layout_grid"), Some(1))
+        | (Some("delete_unused_converted_named_styles"), Some(4))
+        | (Some("rename_converted_named_styles"), Some(4)) => document_family == Some("text"),
+        (Some("experimental_drop_unused_paragraph_styles"), Some(0)) => {
+            cfg!(feature = "protocol-test-operation") && document_family == Some("text")
+        }
         _ => false,
     }
+}
+
+pub(super) fn repair_request_document_family(operation: &Value) -> Option<&str> {
+    operation.get("target")?.get("documentFamily")?.as_str()
 }
 
 fn valid_operation_request(operation: &OperationRequest) -> bool {
@@ -2285,18 +2292,59 @@ mod tests {
         for (name, version) in &declared {
             assert!(
                 valid_repair_operation_request(&json!({
-                    "name": name, "operationVersion": version
+                    "name": name,
+                    "operationVersion": version,
+                    "target": {"documentFamily": "text"}
                 })),
                 "the protocol must accept the production version declared by the \
                  registry: {name} v{version}"
             );
             assert!(
                 !valid_repair_operation_request(&json!({
-                    "name": name, "operationVersion": version - 1
+                    "name": name,
+                    "operationVersion": version - 1,
+                    "target": {"documentFamily": "text"}
                 })),
                 "the protocol must reject the previous version: {name} v{}",
                 version - 1
             );
+        }
+    }
+
+    #[test]
+    fn repair_request_family_matches_each_operations_declared_fence() {
+        for (name, version) in [
+            ("delete_unused_automatic_styles", 12),
+            ("converge_duplicate_automatic_styles", 17),
+        ] {
+            for document_family in ["text", "presentation"] {
+                assert!(valid_repair_operation_request(&json!({
+                    "name": name,
+                    "operationVersion": version,
+                    "target": {"documentFamily": document_family}
+                })));
+            }
+        }
+        for name in [
+            "delete_unused_converted_named_styles",
+            "rename_converted_named_styles",
+            "delete_duplicate_automatic_style_definitions",
+            "bind_document_settings",
+            "complete_layout_grid",
+        ] {
+            let version = if matches!(
+                name,
+                "delete_unused_converted_named_styles" | "rename_converted_named_styles"
+            ) {
+                4
+            } else {
+                1
+            };
+            assert!(!valid_repair_operation_request(&json!({
+                "name": name,
+                "operationVersion": version,
+                "target": {"documentFamily": "presentation"}
+            })));
         }
     }
 
@@ -2666,8 +2714,8 @@ mod tests {
             .collect();
         assert_eq!(
             declaring.len(),
-            10,
-            "ten records must declare a hash: current and superseded automatic-style \
+            12,
+            "twelve records must declare a hash: current and superseded automatic-style \
              operations, definition deduplication, the two converted-style operations, \
              the two document-scoped additions, and the test-build-only experimental \
              operation"

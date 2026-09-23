@@ -6,8 +6,8 @@ use super::{
     ProtocolFailure, ProtocolRequest, Provenance, READ_CONTRACT_INSPECT, READ_CONTRACT_PROJECT,
     READ_CONTRACT_VALIDATE, ReanchorArguments, RepairRequest, ScalarOperationValue,
     StyleAssignmentArguments, StyleNamePreconditions, StyleOperationTarget, TextBlockTarget,
-    TextOperationArguments, ToolInfo, canonical_sha256, parse_request, serialize_error,
-    verify_assets,
+    TextOperationArguments, ToolInfo, canonical_sha256, parse_request,
+    repair_request_document_family, serialize_error, verify_assets,
 };
 #[cfg(feature = "protocol-test-operation")]
 use super::{ExperimentalOperationArguments, ExperimentalOperationPreconditions};
@@ -1247,8 +1247,8 @@ fn projection_window(
 fn active_repair_capabilities() -> Vec<Value> {
     // Test operations never appear in capabilities, regardless of the build.
     vec![
-        json!({ "name": "delete_unused_automatic_styles", "operationVersion": 11 }),
-        json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 16 }),
+        json!({ "name": "delete_unused_automatic_styles", "operationVersion": 12 }),
+        json!({ "name": "converge_duplicate_automatic_styles", "operationVersion": 17 }),
         json!({ "name": "delete_duplicate_automatic_style_definitions", "operationVersion": 1 }),
         json!({ "name": "bind_document_settings", "operationVersion": 1 }),
         json!({ "name": "complete_layout_grid", "operationVersion": 1 }),
@@ -1301,6 +1301,19 @@ fn repair_success(
         inspection,
         SourcePartRequirement::All(PROJECT_AND_REPAIR_PARTS),
     )?;
+    let requested_family = repair_request_document_family(&request.operations[0])
+        .ok_or_else(ProtocolFailure::invalid_request)?;
+    let source_family = match inspection.package_media_type.as_str() {
+        "application/vnd.oasis.opendocument.text" => Some("text"),
+        "application/vnd.oasis.opendocument.presentation" => Some("presentation"),
+        _ => None,
+    };
+    if source_family != Some(requested_family) {
+        return Err(ProtocolFailure::new(
+            ProtocolCode::OperationDocumentFamilyMismatch,
+            "The operation does not support the source document family",
+        ));
+    }
     let odf_version = detect_content_odf_version(source, limits, control)
         .map_err(|error| core_failure(&error))?;
     let output_path = RequestPath::parse(&request.output).map_err(|_| {
@@ -1431,7 +1444,7 @@ fn repair_success(
             "path": report.output_path,
             "bytes": report.output.source_bytes,
             "sha256": report.output.source_sha256,
-            "mediaType": "application/vnd.oasis.opendocument.text"
+            "mediaType": inspection.package_media_type
         }
     });
     if let Some(codes) = report.new_error_codes {
@@ -2438,8 +2451,12 @@ mod tests {
             "output": "output/result.odt",
             "operations": [{
                 "name": "delete_unused_automatic_styles",
-                "operationVersion": 11,
-                "target": {"styleFamily": "paragraph"},
+                "operationVersion": 12,
+                "target": {
+                    "documentFamily": "text",
+                    "scope": "document",
+                    "styleFamily": "paragraph"
+                },
                 "arguments": {}
             }],
             "options": {
@@ -3012,6 +3029,114 @@ mod tests {
                 fs::remove_dir_all(root).unwrap();
             }
         }
+
+        let fixture = "fixtures/operations/corpus/OPERATIONS-ODP-MIN.odp";
+        for (operation, version, style_family) in [
+            ("delete_unused_converted_named_styles", 4, None),
+            ("rename_converted_named_styles", 4, None),
+            (
+                "delete_duplicate_automatic_style_definitions",
+                1,
+                Some("table-cell"),
+            ),
+            ("bind_document_settings", 1, None),
+            ("complete_layout_grid", 1, None),
+        ] {
+            let (root, source) = fixture_workspace(fixture);
+            let mut request = repair_request(&sha256_hex(&source), "plan");
+            request["operations"][0]["name"] = json!(operation);
+            request["operations"][0]["operationVersion"] = json!(version);
+            if let Some(style_family) = style_family {
+                request["operations"][0]["target"]["styleFamily"] = json!(style_family);
+            } else {
+                request["operations"][0]["target"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("styleFamily");
+            }
+            let (exit, stdout) = run_protocol(
+                &root,
+                &repository_root(),
+                &serde_json::to_vec(&request).unwrap(),
+            );
+            let label = format!("{fixture} / {operation}");
+            assert_eq!(exit, 5, "{label}: {}", String::from_utf8_lossy(&stdout));
+            let response: Value = serde_json::from_slice(&stdout).unwrap();
+            assert_eq!(
+                response["error"]["code"], "OPERATION_DOCUMENT_FAMILY_MISMATCH",
+                "{label}"
+            );
+            assert_eq!(
+                response["diagnostics"].as_array().unwrap().len(),
+                0,
+                "{label}"
+            );
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn widened_repairs_accept_a_matching_presentation_request() {
+        let fixture = "fixtures/operations/corpus/OPERATIONS-ODP-MIN.odp";
+        for operation in [
+            "delete_unused_automatic_styles",
+            "converge_duplicate_automatic_styles",
+        ] {
+            let (root, source) = fixture_workspace(fixture);
+            let mut request = repair_request(&sha256_hex(&source), "plan");
+            request["operations"][0]["name"] = json!(operation);
+            request["operations"][0]["operationVersion"] = active_repair_capabilities()
+                .into_iter()
+                .find(|entry| entry["name"] == operation)
+                .unwrap()["operationVersion"]
+                .clone();
+            request["operations"][0]["target"]["documentFamily"] = json!("presentation");
+            let (exit, stdout) = run_protocol(
+                &root,
+                &repository_root(),
+                &serde_json::to_vec(&request).unwrap(),
+            );
+            let response: Value = serde_json::from_slice(&stdout).unwrap();
+            assert_ne!(
+                response["error"]["code"],
+                "OPERATION_DOCUMENT_FAMILY_MISMATCH",
+                "{operation}: {}",
+                String::from_utf8_lossy(&stdout)
+            );
+            assert!(matches!(exit, 0 | 5));
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn repair_commit_reports_the_presentation_source_media_type() {
+        let fixture = "fixtures/projection/SYN-PRESENTATION-NESTED-TEXT-DECOY.odp";
+        let (root, source) = fixture_workspace(fixture);
+        let mut plan = repair_request(&sha256_hex(&source), "plan");
+        plan["operations"][0]["target"]["documentFamily"] = json!("presentation");
+        let (exit, stdout) = run_protocol(
+            &root,
+            &repository_root(),
+            &serde_json::to_vec(&plan).unwrap(),
+        );
+        assert_eq!(exit, 0, "{}", String::from_utf8_lossy(&stdout));
+        let plan_response: Value = serde_json::from_slice(&stdout).unwrap();
+
+        let mut commit = repair_request(&sha256_hex(&source), "commit");
+        commit["operations"][0]["target"]["documentFamily"] = json!("presentation");
+        commit["expectedPlanSha256"] = plan_response["result"]["planSha256"].clone();
+        let (exit, stdout) = run_protocol(
+            &root,
+            &repository_root(),
+            &serde_json::to_vec(&commit).unwrap(),
+        );
+        assert_eq!(exit, 0, "{}", String::from_utf8_lossy(&stdout));
+        let response: Value = serde_json::from_slice(&stdout).unwrap();
+        assert_eq!(
+            response["result"]["output"]["mediaType"],
+            "application/vnd.oasis.opendocument.presentation"
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     /// `repair`'s capabilities advertisement agrees **both ways** (name plus

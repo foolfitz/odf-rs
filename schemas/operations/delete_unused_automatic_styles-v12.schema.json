@@ -1,0 +1,55 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:odf-rs:repair-operation:delete_unused_automatic_styles:v12",
+ "title": "delete_unused_automatic_styles v12",
+ "description": "Deletes unreferenced paragraph, text, table-cell, or table-row automatic styles in text or presentation documents. The reference gate includes drawing-shape paragraph-style inheritance through draw:text-style-name.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "name",
+  "operationVersion",
+  "target",
+  "arguments"
+ ],
+ "properties": {
+  "name": {
+   "const": "delete_unused_automatic_styles"
+  },
+  "operationVersion": {
+   "const": 12
+  },
+  "target": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "scope",
+    "styleFamily"
+   ],
+   "properties": {
+    "documentFamily": {
+     "enum": [
+      "text",
+      "presentation"
+     ]
+    },
+    "scope": {
+     "const": "document"
+    },
+    "styleFamily": {
+     "enum": [
+      "paragraph",
+      "text",
+      "table-cell",
+      "table-row"
+     ]
+    }
+   }
+  },
+  "arguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  }
+ }
+}

@@ -48,6 +48,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 
 sys.dont_write_bytecode = True
@@ -149,9 +150,18 @@ def derive_steps(registry):
             )
 
         document_family = entry.get("documentFamily")
-        if not isinstance(document_family, str) or not document_family:
+        if isinstance(document_family, str):
+            document_families = (document_family,)
+        elif (
+            isinstance(document_family, list)
+            and document_family
+            and all(isinstance(value, str) and value for value in document_family)
+            and len(set(document_family)) == len(document_family)
+        ):
+            document_families = tuple(document_family)
+        else:
             raise PipelineRefused(
-                f"{name} v{version} has no non-empty documentFamily string: "
+                f"{name} v{version} has no valid documentFamily value: "
                 f"{document_family!r}"
             )
 
@@ -161,8 +171,36 @@ def derive_steps(registry):
                     f"{name} v{version} has an invalid styleFamily member: "
                     f"{family!r}"
                 )
-            steps.append((name, version, family, document_family))
+            steps.append((name, version, family, document_families))
     return steps
+
+
+def displayed_document_family(document_families):
+    """Keep single-family report rows compact while exposing wider fences."""
+    if len(document_families) == 1:
+        return document_families[0]
+    return list(document_families)
+
+
+def source_document_family(source):
+    """Read the package MIME entry and return the request family it declares."""
+    media_types = {
+        "application/vnd.oasis.opendocument.text": "text",
+        "application/vnd.oasis.opendocument.presentation": "presentation",
+    }
+    try:
+        with zipfile.ZipFile(source) as archive:
+            media_type = archive.read("mimetype").decode("ascii")
+    except (OSError, KeyError, UnicodeDecodeError, zipfile.BadZipFile) as error:
+        raise PipelineRefused(
+            f"cannot determine the document family for {source}: {type(error).__name__}"
+        ) from error
+    family = media_types.get(media_type)
+    if family is None:
+        raise PipelineRefused(
+            f"the pipeline does not support package media type {media_type!r} for {source}"
+        )
+    return family
 
 
 def output_relative(source):
@@ -263,6 +301,7 @@ def outcome(response):
     return {
         "status": response.get("status"),
         "errorCode": error.get("code"),
+        "errorMessage": error.get("message"),
         "metric": first.get("metric"),
         "driverError": response.get("driverError"),
     }
@@ -355,6 +394,7 @@ def run_pipeline(
     assets,
     source,
     steps,
+    source_family,
     scratch,
     validation_profile,
     timeout,
@@ -363,7 +403,12 @@ def run_pipeline(
     rows = []
     source_path = pathlib.Path(source)
     current = source_path
-    for operation, version, family, document_family in steps:
+    for operation, version, family, document_families in steps:
+        document_family = (
+            source_family
+            if source_family in document_families
+            else document_families[0]
+        )
         row, produced = run_step(
             binary,
             assets,
@@ -427,9 +472,9 @@ def main(argv=None):
                     "operation": operation,
                     "operationVersion": version,
                     "styleFamily": family,
-                    "documentFamily": document_family,
+                    "documentFamily": displayed_document_family(document_families),
                 }
-                for operation, version, family, document_family in steps
+                for operation, version, family, document_families in steps
             ],
             sys.stdout,
             ensure_ascii=False,
@@ -467,6 +512,12 @@ def main(argv=None):
         )
         return 2
 
+    try:
+        sources = [(source, source_document_family(source)) for source in args.sources]
+    except PipelineRefused as error:
+        print(f"refused: {error}", file=sys.stderr)
+        return 2
+
     out_dir = pathlib.Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     report = {
@@ -475,16 +526,16 @@ def main(argv=None):
                 "operation": operation,
                 "operationVersion": version,
                 "styleFamily": family,
-                "documentFamily": document_family,
+                "documentFamily": displayed_document_family(document_families),
             }
-            for operation, version, family, document_family in steps
+            for operation, version, family, document_families in steps
         ],
         "documents": [],
     }
 
     scratch = pathlib.Path(tempfile.mkdtemp(prefix="repair-pipeline-"))
     try:
-        for source in args.sources:
+        for source, source_family in sources:
             source_path = pathlib.Path(source)
             record = {
                 "source": str(output_relative(source_path)),
@@ -495,6 +546,7 @@ def main(argv=None):
                 args.assets,
                 source_path,
                 steps,
+                source_family,
                 scratch,
                 args.validation_profile,
                 args.timeout,

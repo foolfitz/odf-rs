@@ -313,11 +313,6 @@ fn element_name(xot: &Xot, node: Node) -> Option<(String, String)> {
     Some((namespace.to_owned(), local.to_owned()))
 }
 
-fn find_descendant(xot: &Xot, root: Node, namespace: &str, local: &str) -> Option<Node> {
-    xot.descendants(root)
-        .find(|node| is_element(xot, *node, namespace, local))
-}
-
 fn collect_text(xot: &Xot, node: Node, out: &mut String) {
     for child in xot.children(node) {
         if let Some(text) = xot.text_str(child) {
@@ -3066,18 +3061,39 @@ pub fn project_text_document(
     let (styles_xot, styles_document) = parse_part(styles_xml, control)?;
     control.check()?;
 
-    let (document_family, body_root) = if let Some(root) =
-        find_descendant(&content_xot, content_document, OFFICE_NAMESPACE, "text")
-    {
-        ("text", root)
-    } else if let Some(root) = find_descendant(
-        &content_xot,
-        content_document,
-        OFFICE_NAMESPACE,
-        "presentation",
-    ) {
-        ("presentation", root)
-    } else {
+    // A family node is meaningful only as the sole direct family child of
+    // the document's direct office:body. Searching all descendants would let
+    // unrelated nested markup replace the subtree that is actually projected.
+    let root = content_xot
+        .children(content_document)
+        .find(|node| content_xot.element(*node).is_some())
+        .filter(|node| is_element(&content_xot, *node, OFFICE_NAMESPACE, "document-content"))
+        .ok_or_else(|| projection_error("PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED"))?;
+    let bodies: Vec<Node> = content_xot
+        .children(root)
+        .filter(|node| is_element(&content_xot, *node, OFFICE_NAMESPACE, "body"))
+        .collect();
+    let [body] = bodies[..] else {
+        return Err(projection_error("PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED"));
+    };
+    let families: Vec<(&str, Node)> = content_xot
+        .children(body)
+        .filter_map(|node| {
+            [
+                "text",
+                "spreadsheet",
+                "presentation",
+                "drawing",
+                "chart",
+                "image",
+                "database",
+            ]
+            .into_iter()
+            .find(|family| is_element(&content_xot, node, OFFICE_NAMESPACE, family))
+            .map(|family| (family, node))
+        })
+        .collect();
+    let [(document_family @ ("text" | "presentation"), body_root)] = families[..] else {
         return Err(projection_error("PROJECTION_DOCUMENT_FAMILY_UNSUPPORTED"));
     };
 

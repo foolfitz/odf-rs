@@ -151,10 +151,11 @@ class DeleteTextFamilyTests(unittest.TestCase):
         current = [entry for entry in entries if entry["production"] is True]
         retired = [entry for entry in entries if entry["production"] is False]
         self.assertEqual(len(current), 1, entries)
-        self.assertEqual([entry["operationVersion"] for entry in retired], [9])
+        self.assertEqual([entry["operationVersion"] for entry in retired], [9, 11])
         (entry,) = current
         self.assertIs(entry["production"], True)
         self.assertEqual(entry["operationVersion"], DELETE_VERSION)
+        self.assertEqual(entry["documentFamily"], ["text", "presentation"])
         self.assertEqual(
             entry["schemaPath"],
             f"schemas/operations/delete_unused_automatic_styles-v{DELETE_VERSION}.schema.json",

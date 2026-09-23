@@ -143,8 +143,8 @@ example, produced by running `odf-tool protocol` against the
         { "name": "set_page_layout_properties", "operationVersion": 1 }
       ],
       "repairOperations": [
-        { "name": "delete_unused_automatic_styles", "operationVersion": 11 },
-        { "name": "converge_duplicate_automatic_styles", "operationVersion": 16 },
+        { "name": "delete_unused_automatic_styles", "operationVersion": 12 },
+        { "name": "converge_duplicate_automatic_styles", "operationVersion": 17 },
         { "name": "bind_document_settings", "operationVersion": 1 },
         { "name": "complete_layout_grid", "operationVersion": 1 },
         { "name": "rename_converted_named_styles", "operationVersion": 4 },
@@ -300,8 +300,8 @@ registry and the schema files cannot silently drift apart.
 
 | Name | Version | What it does |
 | --- | --- | --- |
-| `delete_unused_automatic_styles` | 11 | Deletes automatic styles in the paragraph, text, table-cell, or table-row family in `content.xml` that have no reference. Covered table-cell references and drawing-shape paragraph-style inheritance participate in its safety checks. |
-| `converge_duplicate_automatic_styles` | 16 | Converges the users of a group of fully duplicate automatic styles in the paragraph, text, table-cell, or table-row family onto a single canonical style. Covered table cells are rewritable table-cell carriers, and drawing-shape paragraph-style inheritance participates in its safety checks. Does not delete any definitions. |
+| `delete_unused_automatic_styles` | 12 | Deletes automatic styles in the paragraph, text, table-cell, or table-row family in text or presentation documents when they have no reference. Covered table-cell references and drawing-shape paragraph-style inheritance participate in its safety checks. |
+| `converge_duplicate_automatic_styles` | 17 | Converges the users of a group of fully duplicate automatic styles in text or presentation documents onto a single canonical style. The supported style families are paragraph, text, table-cell, and table-row; covered table cells are rewritable carriers, and drawing-shape paragraph-style inheritance participates in its safety checks. Does not delete any definitions. |
 | `rename_converted_named_styles` | 4 | Renames named styles under `office:styles` in `styles.xml` that match the converted-document fingerprint and have at least one reference, rewriting all of their references. |
 | `delete_unused_converted_named_styles` | 4 | Deletes named styles under `office:styles` in `styles.xml` that match the converted-document fingerprint and have zero references anywhere in the package. |
 | `delete_duplicate_automatic_style_definitions` | 1 | Removes surplus identical table-cell or table-row automatic-style definitions with the same name, keeping the first definition and every reference unchanged. |

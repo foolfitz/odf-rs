@@ -1,0 +1,55 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:odf-rs:repair-operation:converge_duplicate_automatic_styles:v17",
+ "title": "converge_duplicate_automatic_styles v17",
+ "description": "Converges duplicate paragraph, text, table-cell, or table-row automatic styles in text or presentation documents. Covered table cells are counted and rewritten as table-cell carriers, and the reference gate includes drawing-shape paragraph-style inheritance through draw:text-style-name.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "name",
+  "operationVersion",
+  "target",
+  "arguments"
+ ],
+ "properties": {
+  "name": {
+   "const": "converge_duplicate_automatic_styles"
+  },
+  "operationVersion": {
+   "const": 17
+  },
+  "target": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "scope",
+    "styleFamily"
+   ],
+   "properties": {
+    "documentFamily": {
+     "enum": [
+      "text",
+      "presentation"
+     ]
+    },
+    "scope": {
+     "const": "document"
+    },
+    "styleFamily": {
+     "enum": [
+      "paragraph",
+      "text",
+      "table-cell",
+      "table-row"
+     ]
+    }
+   }
+  },
+  "arguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  }
+ }
+}
