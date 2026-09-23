@@ -18,6 +18,12 @@ use crate::diagnostic::{Diagnostic, PackageError, Result};
 use crate::limits::ExecutionControl;
 use crate::xml::preflight_xml;
 
+mod tables;
+pub use tables::{
+    AnchorCell, CoveredCell, GridPosition, MAX_TABLE_GRID_POSITIONS, MissingCell, TableCell,
+    TableColumn, TableGrid, TableParent, TableRow, TextTables, read_text_tables,
+};
+
 const OFFICE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
 const STYLE_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
 const TEXT_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";

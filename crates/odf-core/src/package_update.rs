@@ -5,7 +5,7 @@ use crate::operations::{
     OperationBatchMutation, OperationMutationReport, RepresentativeOperation,
     mutate_representative_operations,
 };
-use crate::projection::{DocumentProjection, project_text_document};
+use crate::projection::{DocumentProjection, TextTables, project_text_document, read_text_tables};
 use crate::publish::{create_staging, ensure_output_absent, publish_staging};
 use crate::repair::{
     OriginalXmlParts, RenamedStyle, RepairExecution, RepairMetric, RepairOperation,
@@ -1050,6 +1050,26 @@ pub fn project_source_document(
     let content = read_part(&source.file, TARGET_PART, limits, control)?;
     let styles = read_part(&source.file, "styles.xml", limits, control)?;
     project_text_document(&content, &styles, control)
+}
+
+/// The package-layer entry point for the read-only table grids.
+///
+/// Reads `content.xml` and `styles.xml` only; never creates staging or
+/// writes any part.
+pub fn project_source_tables(
+    workspace: &Workspace,
+    source_path: &RequestPath,
+    limits: &ResourceLimits,
+    control: &ExecutionControl,
+) -> Result<TextTables> {
+    let mut source = workspace.open_source(source_path)?;
+    let before = inspect_package(&mut source.file, limits, control)?;
+    if before.source_bytes != source.identity.bytes {
+        return Err(PackageError::code("SOURCE_CHANGED_DURING_INSPECTION"));
+    }
+    let content = read_part(&source.file, TARGET_PART, limits, control)?;
+    let styles = read_part(&source.file, "styles.xml", limits, control)?;
+    read_text_tables(&content, &styles, control)
 }
 
 /// Plans a sequence of style operations (dry-run: no staging is created,

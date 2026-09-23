@@ -43,7 +43,7 @@ pub use package_update::{
 };
 pub use package_update::{
     RepairPackageUpdateReport, ValidationVerdict, VerdictUndeterminedCause, plan_repair_operation,
-    project_source_document, update_repair_operation_validated,
+    project_source_document, project_source_tables, update_repair_operation_validated,
     update_repair_operation_validated_detailed,
 };
 pub use package_update::{
@@ -51,8 +51,9 @@ pub use package_update::{
     update_style_operations_validated,
 };
 pub use projection::{
-    ComputedStyleProperty, DocumentProjection, ProjectionNode, ProjectionStats,
-    project_text_document,
+    AnchorCell, ComputedStyleProperty, CoveredCell, DocumentProjection, GridPosition,
+    MAX_TABLE_GRID_POSITIONS, MissingCell, ProjectionNode, ProjectionStats, TableCell, TableColumn,
+    TableGrid, TableParent, TableRow, TextTables, project_text_document, read_text_tables,
 };
 pub use repair::{
     MetricDirection, RenamedStyle, RepairExecution, RepairMetric, RepairOperation, StyleFamily,
