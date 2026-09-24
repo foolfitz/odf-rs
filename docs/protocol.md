@@ -215,10 +215,14 @@ too.
   fewer windows. A caller that only needs to choose nodes can read this skeleton
   first and then request the chosen nodes' properties with
   `options.addresses`.
-  The skeleton is small next to the full projection, not next to the
+  How much the skeleton saves depends on the document family. For a text
+  document it is small next to the full projection, not next to the
   document's own XML — for some documents it is larger — so it helps a
   caller choose nodes rather than fit a document into a context the XML
-  would not fit.
+  would not fit. For a presentation it is typically a small fraction of
+  the XML, so reading the skeleton, choosing nodes and then fetching them
+  is how a caller with a small context can work with a presentation whose
+  XML it could not hold.
   `options.propertyEncoding` is `inline` by default. With `table`, each
   returned node replaces `computedProperties` with ordered `propertyIds`,
   and the result carries a window-local `propertyTable` in first-reference
