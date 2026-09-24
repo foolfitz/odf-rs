@@ -207,6 +207,14 @@ too.
   node's `computedProperties` and leaves `effectiveIndents` alone. The
   window pages through the filtered nodes, and `stats.nodeCount` stays the
   document's total.
+  Keys are checked for form only, so a key that names no projected property
+  keeps no entry: `style:text-properties/none:none` (`none` is not a prefix
+  the projection emits) returns every node with an empty
+  `computedProperties` — addresses, kinds, excerpts, style names, outline
+  levels and indents only, a small fraction of the full size and so far
+  fewer windows. A caller that only needs to choose nodes can read this skeleton
+  first and then request the chosen nodes' properties with
+  `options.addresses`.
   `options.propertyEncoding` is `inline` by default. With `table`, each
   returned node replaces `computedProperties` with ordered `propertyIds`,
   and the result carries a window-local `propertyTable` in first-reference

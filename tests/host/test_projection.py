@@ -35,6 +35,9 @@ ADDRESS_PATTERN = re.compile(r"^[0-9]{1,4}(/[0-9]{1,4}){0,15}$")
 PROPERTY_KEY_PATTERN = re.compile(
     r"^style:[a-z-]+-properties/[a-z][a-z0-9]*:[a-zA-Z][a-zA-Z0-9-]*$"
 )
+# Well-formed, but `none` is not in the projection's prefix table, so it names no
+# projected property anywhere: filtering on it returns the skeleton.
+SKELETON_PROPERTY_KEY = "style:text-properties/none:none"
 SEMANTIC_NAME_PATTERN = re.compile("^[^\\x00-\\x1f\\x7f/:@*\\[\\]<>\"'\\\\]+$")
 
 FIXTURES = (
@@ -577,6 +580,43 @@ class ProjectionProtocolTests(unittest.TestCase):
         missing = self.host.invoke(request)
         self.assertNotEqual(missing.exit_code, 0)
         self.assertEqual(missing.response["error"]["code"], "PROJECTION_ADDRESS_NOT_FOUND")
+
+    def test_a_property_key_naming_no_property_returns_the_skeleton(self) -> None:
+        # Keys are checked for form only, and one that matches nothing keeps nothing: every
+        # node comes back with its address, kind, excerpt, style name and indents, and an
+        # empty `computedProperties`. The caller picks from that skeleton, then fetches the
+        # chosen nodes' properties with `options.addresses`.
+        self.assertRegex(SKELETON_PROPERTY_KEY, PROPERTY_KEY_PATTERN)
+        fixture = "STYLES-ODT-CONVERTED-LIKE.odt"
+        source_sha256 = self.stage(STYLE_CORPUS / fixture)
+        full = self.host.invoke(self.project_request(fixture, source_sha256, "projection-full"))
+        self.assertEqual(full.exit_code, 0, full.response)
+        full_result = full.response["result"]
+        self.assertIsNone(full_result["window"]["nextOffset"])
+        styled = [node["address"] for node in full_result["nodes"] if node["computedProperties"]]
+        self.assertGreaterEqual(len(styled), 2)
+
+        request = self.project_request(fixture, source_sha256, "projection-skeleton")
+        request["options"] = {"propertyKeys": [SKELETON_PROPERTY_KEY]}
+        skeleton = self.host.invoke(request)
+        self.assertEqual(skeleton.exit_code, 0, skeleton.response)
+        result = skeleton.response["result"]
+        self.assertEqual(
+            result["nodes"],
+            [{**node, "computedProperties": []} for node in full_result["nodes"]],
+        )
+        self.assertEqual(result["stats"]["nodeCount"], full_result["stats"]["nodeCount"])
+        self.assertLess(result["stats"]["projectionBytes"], full_result["stats"]["projectionBytes"])
+
+        chosen = [styled[-1], styled[0]]
+        detail_request = self.project_request(fixture, source_sha256, "projection-detail")
+        detail_request["options"] = {"addresses": chosen}
+        detail = self.host.invoke(detail_request)
+        self.assertEqual(detail.exit_code, 0, detail.response)
+        self.assertEqual(
+            detail.response["result"]["nodes"],
+            [node for node in full_result["nodes"] if node["address"] in chosen],
+        )
 
     def test_default_and_explicit_inline_are_identical_and_table_round_trips(self) -> None:
         fixture = "STYLES-ODT-STYLE-CHAIN.odt"
