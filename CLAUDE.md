@@ -3,7 +3,8 @@
 Guidance for Claude Code when working in this repository. Start with
 [`README.md`](README.md) (what the library is), [`ARCHITECTURE.md`](ARCHITECTURE.md)
 (crate layout) and [`CONTRIBUTING.md`](CONTRIBUTING.md) (test procedure and
-the checklist for changing an operation).
+the checklist for changing an operation). If the task is to repair documents
+with the tool rather than change the code, follow [`AGENTS.md`](AGENTS.md).
 
 ## Commands
 
