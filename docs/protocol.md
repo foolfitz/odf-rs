@@ -215,6 +215,11 @@ too.
   fewer windows. A caller that only needs to choose nodes can read this skeleton
   first and then request the chosen nodes' properties with
   `options.addresses`.
+  For a presentation, several nodes can share one excerpt: a text box
+  projects as a `frame`, the `paragraph` inside it and the `span` inside
+  that, all with the same text; choose the node of the kind you are asked
+  about. An enclosing node's address is a prefix of the nested node's —
+  `0/1`, `0/1/0/0`, `0/1/0/0/0`.
   How much the skeleton saves depends on the document family. For a text
   document it is small next to the full projection, not next to the
   document's own XML — for some documents it is larger — so it helps a
