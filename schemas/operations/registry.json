@@ -109,6 +109,20 @@
    "schemaSha256": "f09908cdef5af908e5c3040bdf97a2d22972e9ae250a1af953249b568f589da0"
   },
   {
+   "name": "disable_external_leading_under_word_grid_metrics",
+   "operationVersion": 1,
+   "production": true,
+   "documentFamily": "text",
+   "targetKind": "document-scope",
+   "metricName": "externalLeadingUnderWordGridMetrics",
+   "metricDirection": "decreasing",
+   "declaredParts": [
+    "settings.xml"
+   ],
+   "schemaPath": "schemas/operations/disable_external_leading_under_word_grid_metrics-v1.schema.json",
+   "schemaSha256": "e92715c33036d449fc16c23a1ffc03d7ffd881189ed70228a7195a667f034d66"
+  },
+  {
    "name": "experimental_drop_unused_paragraph_styles",
    "operationVersion": 0,
    "production": false,

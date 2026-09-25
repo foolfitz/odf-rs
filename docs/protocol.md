@@ -148,6 +148,7 @@ example, produced by running `odf-tool protocol` against the
         { "name": "delete_duplicate_automatic_style_definitions", "operationVersion": 2 },
         { "name": "bind_document_settings", "operationVersion": 1 },
         { "name": "complete_layout_grid", "operationVersion": 1 },
+        { "name": "disable_external_leading_under_word_grid_metrics", "operationVersion": 1 },
         { "name": "rename_converted_named_styles", "operationVersion": 4 },
         { "name": "delete_unused_converted_named_styles", "operationVersion": 4 }
       ],
@@ -407,6 +408,7 @@ registry and the schema files cannot silently drift apart.
 | `delete_duplicate_automatic_style_definitions` | 2 | Removes surplus identical table-cell, table-row, table-column, or table automatic-style definitions with the same name, keeping the first definition and every reference unchanged. |
 | `bind_document_settings` | 1 | Binds the OpenOffice settings namespace and writes the closed two-item Word compatibility setting set when `settings.xml` contains no configuration items. |
 | `complete_layout_grid` | 1 | Supplies the missing base and ruby heights for text-grid declarations whose pitch can be derived entirely from their page layout. |
+| `disable_external_leading_under_word_grid_metrics` | 1 | When the honoured compatibility settings in `settings.xml` turn `MsWordCompGridMetrics` on (LibreOffice does so on every DOC/DOCX import), writes `AddExternalLeading=false` and changes nothing else. Under that flag LibreOffice scales fonts that declare a CJK code page to 1.27 times their height and still adds the font's external leading. A document without the flag, or with external leading already off, has nothing to repair. The setting is document-wide. |
 
 ## Diagnostic code reference
 

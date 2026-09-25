@@ -70,9 +70,10 @@ PIPELINE = (
 # The pipeline is the automatic-style chain: deduplication clears the
 # duplicate-name precondition, convergence removes users, and deletion then
 # removes unused definitions. The named-style repairs are independent, while
-# bind_document_settings rewrites settings.xml and complete_layout_grid fills a
-# page-layout declaration in styles.xml. Neither has a dependency on that
-# chain, so imposing an order would be arbitrary; all four run on their own.
+# bind_document_settings and disable_external_leading_under_word_grid_metrics
+# rewrite settings.xml and complete_layout_grid fills a page-layout declaration
+# in styles.xml. None of them has a dependency on that chain, so imposing an
+# order would be arbitrary; all five run on their own.
 # Any change to this set must force a review of that placement or exclusion.
 KNOWN_PRODUCTION_REPAIR_OPS = frozenset(
     {
@@ -83,6 +84,7 @@ KNOWN_PRODUCTION_REPAIR_OPS = frozenset(
         "rename_converted_named_styles",
         "bind_document_settings",
         "complete_layout_grid",
+        "disable_external_leading_under_word_grid_metrics",
     }
 )
 

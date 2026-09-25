@@ -1,0 +1,43 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:odf-rs:repair-operation:disable_external_leading_under_word_grid_metrics:v1",
+ "title": "disable_external_leading_under_word_grid_metrics v1",
+ "description": "Write AddExternalLeading=false into the honoured configuration settings when they turn MsWordCompGridMetrics on, and change nothing else.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "name",
+  "operationVersion",
+  "target",
+  "arguments"
+ ],
+ "properties": {
+  "name": {
+   "const": "disable_external_leading_under_word_grid_metrics"
+  },
+  "operationVersion": {
+   "const": 1
+  },
+  "target": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "documentFamily",
+    "scope"
+   ],
+   "properties": {
+    "documentFamily": {
+     "const": "text"
+    },
+    "scope": {
+     "const": "document"
+    }
+   }
+  },
+  "arguments": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  }
+ }
+}

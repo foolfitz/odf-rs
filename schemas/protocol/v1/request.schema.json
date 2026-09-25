@@ -1459,6 +1459,45 @@
     }
    }
   },
+  "disableExternalLeadingUnderWordGridMetricsOperation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "operationVersion",
+    "target",
+    "arguments"
+   ],
+   "properties": {
+    "name": {
+     "const": "disable_external_leading_under_word_grid_metrics"
+    },
+    "operationVersion": {
+     "const": 1
+    },
+    "target": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "documentFamily",
+      "scope"
+     ],
+     "properties": {
+      "documentFamily": {
+       "const": "text"
+      },
+      "scope": {
+       "const": "document"
+      }
+     }
+    },
+    "arguments": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {}
+    }
+   }
+  },
   "repairOperation": {
    "oneOf": [
     {
@@ -1481,6 +1520,9 @@
     },
     {
      "$ref": "#/$defs/completeLayoutGridOperation"
+    },
+    {
+     "$ref": "#/$defs/disableExternalLeadingUnderWordGridMetricsOperation"
     },
     {
      "$ref": "#/$defs/experimentalRepairOperation"

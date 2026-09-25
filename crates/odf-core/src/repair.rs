@@ -225,6 +225,12 @@ pub enum RepairOperation {
     /// Completes text-grid declarations whose line pitch can be derived from
     /// the enclosing page layout.
     CompleteLayoutGrid,
+    /// Writes `AddExternalLeading=false` into a `settings.xml` whose honoured
+    /// configuration set turns `MsWordCompGridMetrics` on, and changes nothing
+    /// else. LibreOffice sets that flag on every DOC/DOCX import; under it,
+    /// fonts that declare a CJK code page are scaled to 1.27 times their
+    /// height and the font's external leading is still added on top.
+    DisableExternalLeadingUnderWordGridMetrics,
 }
 
 impl RepairOperation {
@@ -243,6 +249,9 @@ impl RepairOperation {
             }
             Self::BindDocumentSettings => "bind_document_settings",
             Self::CompleteLayoutGrid => "complete_layout_grid",
+            Self::DisableExternalLeadingUnderWordGridMetrics => {
+                "disable_external_leading_under_word_grid_metrics"
+            }
         }
     }
 
@@ -398,7 +407,9 @@ impl RepairOperation {
             // generators write the same automatic style name more than once —
             // expanding the acceptance surface. The semantics are unchanged.
             Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => 2,
-            Self::BindDocumentSettings | Self::CompleteLayoutGrid => 1,
+            Self::BindDocumentSettings
+            | Self::CompleteLayoutGrid
+            | Self::DisableExternalLeadingUnderWordGridMetrics => 1,
         }
     }
 
@@ -415,6 +426,9 @@ impl RepairOperation {
             }
             Self::BindDocumentSettings => "missingOrUnreachableWordCompatItems",
             Self::CompleteLayoutGrid => "incompleteTextGridDeclarations",
+            Self::DisableExternalLeadingUnderWordGridMetrics => {
+                "externalLeadingUnderWordGridMetrics"
+            }
         }
     }
 
@@ -427,7 +441,9 @@ impl RepairOperation {
             Self::ExperimentalDropUnusedParagraphStyles { .. } => MetricDirection::Decreasing,
             Self::RenameConvertedNamedStyles => MetricDirection::Decreasing,
             Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => MetricDirection::Decreasing,
-            Self::BindDocumentSettings | Self::CompleteLayoutGrid => MetricDirection::Decreasing,
+            Self::BindDocumentSettings
+            | Self::CompleteLayoutGrid
+            | Self::DisableExternalLeadingUnderWordGridMetrics => MetricDirection::Decreasing,
         }
     }
 
@@ -454,7 +470,9 @@ impl RepairOperation {
             Self::DeleteDuplicateAutomaticStyleDefinitions { .. } => {
                 vec!["content.xml".to_owned()]
             }
-            Self::BindDocumentSettings => vec!["settings.xml".to_owned()],
+            Self::BindDocumentSettings | Self::DisableExternalLeadingUnderWordGridMetrics => {
+                vec!["settings.xml".to_owned()]
+            }
             Self::CompleteLayoutGrid => vec!["styles.xml".to_owned()],
         }
     }
@@ -713,6 +731,249 @@ fn rewrite_document_settings(bytes: &[u8], control: &ExecutionControl) -> Result
     }
 
     serialize_settings(&xot, document, control)
+}
+
+/// The flag LibreOffice sets on DOC/DOCX import that scales the height of
+/// fonts declaring a CJK code page.
+const WORD_GRID_METRICS_ITEM: &str = "MsWordCompGridMetrics";
+/// The flag that adds the font's external leading to every line.
+const EXTERNAL_LEADING_ITEM: &str = "AddExternalLeading";
+
+/// Whether `node` is a `config:config-item-set` that LibreOffice reads as its
+/// compatibility settings. Its `config:name` is a QName: the local name must
+/// be `configuration-settings` and the prefix must be bound, in scope at this
+/// element, to the OpenOffice namespace. LibreOffice ignores a set whose
+/// prefix does not resolve, together with every item in it.
+fn is_honoured_configuration_settings(xot: &Xot, node: Node) -> bool {
+    if !is_element(xot, node, CONFIG_NAMESPACE, "config-item-set") {
+        return false;
+    }
+    let Some((prefix, local)) =
+        attribute(xot, node, CONFIG_NAMESPACE, "name").and_then(|name| name.split_once(':'))
+    else {
+        return false;
+    };
+    local == "configuration-settings"
+        && xot
+            .prefix(prefix)
+            .and_then(|prefix| xot.namespace_for_prefix(node, prefix))
+            .is_some_and(|namespace| xot.namespace_str(namespace) == OOO_NAMESPACE)
+}
+
+/// The honoured configuration set, if there is one. More than one is refused:
+/// which of them LibreOffice would apply is not something this operation
+/// should guess.
+fn honoured_configuration_settings(xot: &Xot, document: Node) -> Result<Option<Node>> {
+    let root = settings_root(xot, document)?;
+    let sets: Vec<Node> = xot
+        .children(root)
+        .filter(|node| is_element(xot, *node, OFFICE_NAMESPACE, "settings"))
+        .flat_map(|settings| xot.children(settings))
+        .filter(|node| is_honoured_configuration_settings(xot, *node))
+        .collect();
+    match sets.as_slice() {
+        [] => Ok(None),
+        [set] => Ok(Some(*set)),
+        _ => Err(repair_error_with_detail(
+            "REPAIR_PRECONDITION_UNSUPPORTED",
+            "settings.xml has more than one honoured configuration-settings set",
+        )),
+    }
+}
+
+fn config_items_named(xot: &Xot, set: Node, name: &str) -> Vec<Node> {
+    xot.children(set)
+        .filter(|node| {
+            is_element(xot, *node, CONFIG_NAMESPACE, "config-item")
+                && attribute(xot, *node, CONFIG_NAMESPACE, "name") == Some(name)
+        })
+        .collect()
+}
+
+/// A boolean item of the honoured set: `None` when absent. A repeated item, a
+/// type other than `boolean`, content other than text, or a value other than
+/// `true`/`false` is refused rather than interpreted.
+fn boolean_config_item(xot: &Xot, set: Node, name: &str) -> Result<Option<(Node, bool)>> {
+    let refuse = || {
+        repair_error_with_detail(
+            "REPAIR_PRECONDITION_UNSUPPORTED",
+            format!("settings.xml item {name} is not a single boolean item"),
+        )
+    };
+    match config_items_named(xot, set, name).as_slice() {
+        [] => Ok(None),
+        [item] => {
+            if attribute(xot, *item, CONFIG_NAMESPACE, "type") != Some("boolean")
+                || !xot.children(*item).all(|node| xot.text(node).is_some())
+            {
+                return Err(refuse());
+            }
+            let value: String = xot
+                .children(*item)
+                .filter_map(|node| xot.text(node).map(|text| text.get().to_owned()))
+                .collect();
+            match value.as_str() {
+                "true" => Ok(Some((*item, true))),
+                "false" => Ok(Some((*item, false))),
+                _ => Err(refuse()),
+            }
+        }
+        _ => Err(refuse()),
+    }
+}
+
+/// The items this operation reads, from the honoured set.
+struct GridMetricsSettings {
+    set: Node,
+    grid_metrics: Option<(Node, bool)>,
+    external_leading: Option<(Node, bool)>,
+}
+
+fn grid_metrics_settings(xot: &Xot, document: Node) -> Result<Option<GridMetricsSettings>> {
+    let Some(set) = honoured_configuration_settings(xot, document)? else {
+        return Ok(None);
+    };
+    Ok(Some(GridMetricsSettings {
+        set,
+        grid_metrics: boolean_config_item(xot, set, WORD_GRID_METRICS_ITEM)?,
+        external_leading: boolean_config_item(xot, set, EXTERNAL_LEADING_ITEM)?,
+    }))
+}
+
+/// 1 when the honoured set turns `MsWordCompGridMetrics` on and does not say
+/// `AddExternalLeading=false`, otherwise 0.
+///
+/// An absent `AddExternalLeading` counts: LibreOffice's ODT import reads a
+/// missing item as false, but the output is not made to depend on that
+/// unwritten rule, so the operation writes the item explicitly.
+fn external_leading_under_word_grid_metrics(xot: &Xot, document: Node) -> Result<u64> {
+    Ok(match grid_metrics_settings(xot, document)? {
+        Some(GridMetricsSettings {
+            grid_metrics: Some((_, true)),
+            external_leading: None | Some((_, true)),
+            ..
+        }) => 1,
+        _ => 0,
+    })
+}
+
+fn measure_external_leading(bytes: &[u8], control: &ExecutionControl) -> Result<u64> {
+    let (xot, document) = parse_settings(bytes, control)?;
+    external_leading_under_word_grid_metrics(&xot, document)
+}
+
+fn rewrite_external_leading(bytes: &[u8], control: &ExecutionControl) -> Result<Vec<u8>> {
+    let (mut xot, document) = parse_settings(bytes, control)?;
+    if external_leading_under_word_grid_metrics(&xot, document)? == 1 {
+        let settings = grid_metrics_settings(&xot, document)?
+            .ok_or_else(|| repair_error("REPAIR_PRECONDITION_UNSUPPORTED"))?;
+        match settings.external_leading {
+            Some((item, _)) => {
+                let children: Vec<Node> = xot.children(item).collect();
+                for child in children {
+                    xot.remove(child)
+                        .map_err(|_| repair_error("XML_MUTATION_FAILED"))?;
+                }
+                let value = xot.new_text("false");
+                xot.append(item, value)
+                    .map_err(|_| repair_error("XML_MUTATION_FAILED"))?;
+            }
+            None => {
+                let config_namespace = xot.add_namespace(CONFIG_NAMESPACE);
+                let name = xot.add_name_ns("config-item", config_namespace);
+                let item = xot.new_element(name);
+                set_attribute(
+                    &mut xot,
+                    item,
+                    config_namespace,
+                    "name",
+                    EXTERNAL_LEADING_ITEM,
+                );
+                set_attribute(&mut xot, item, config_namespace, "type", "boolean");
+                let value = xot.new_text("false");
+                xot.append(item, value)
+                    .map_err(|_| repair_error("XML_MUTATION_FAILED"))?;
+                xot.append(settings.set, item)
+                    .map_err(|_| repair_error("XML_MUTATION_FAILED"))?;
+            }
+        }
+    }
+    serialize_settings(&xot, document, control)
+}
+
+/// `settings.xml` serialized with every `AddExternalLeading` item of the
+/// honoured set removed: two documents that are equal under this differ at
+/// most in that item.
+fn settings_without_external_leading(bytes: &[u8], control: &ExecutionControl) -> Result<String> {
+    let (mut xot, document) = parse_settings(bytes, control)?;
+    if let Some(set) = honoured_configuration_settings(&xot, document)? {
+        for item in config_items_named(&xot, set, EXTERNAL_LEADING_ITEM) {
+            xot.remove(item)
+                .map_err(|_| repair_error("XML_MUTATION_FAILED"))?;
+        }
+    }
+    crate::xml::serialize_tree_to_string(&xot, document)
+        .map_err(|_| repair_error("XML_SERIALIZE_FAILED"))
+}
+
+/// Postconditions, recomputed from the source rather than trusted from the
+/// execution:
+///
+/// 1. only `settings.xml` is rewritten and the metric ends at 0;
+/// 2. `before` is the metric of the source;
+/// 3. a source with nothing to repair comes back unchanged;
+/// 4. otherwise the output differs from the source in the
+///    `AddExternalLeading` item only, and that item is a single boolean
+///    `false` next to an unchanged `MsWordCompGridMetrics=true`.
+fn verify_external_leading_postconditions(
+    operation: &RepairOperation,
+    original: &[u8],
+    execution: &RepairExecution,
+    control: &ExecutionControl,
+) -> Result<()> {
+    let failed = || repair_error("REPAIR_POSTCONDITION_FAILED");
+    let rewritten = execution
+        .rewritten
+        .iter()
+        .find(|(name, _)| name == "settings.xml")
+        .map(|(_, bytes)| bytes.as_slice())
+        .ok_or_else(|| repair_error("REPAIR_POSTCONDITION_INPUT_MISSING"))?;
+    if execution.rewritten.len() != 1
+        || execution.metric.name != operation.metric_name()
+        || execution.metric.direction != MetricDirection::Decreasing
+        || execution.metric.after != 0
+    {
+        return Err(failed());
+    }
+    let source_metric = measure_external_leading(original, control)?;
+    if execution.metric.before != source_metric {
+        return Err(failed());
+    }
+    if source_metric == 0 {
+        let (source_xot, source_document) = parse_settings(original, control)?;
+        let (xot, document) = parse_settings(rewritten, control).map_err(|_| failed())?;
+        let unchanged = crate::xml::serialize_tree_to_string(&source_xot, source_document)
+            .map_err(|_| repair_error("XML_SERIALIZE_FAILED"))?
+            == crate::xml::serialize_tree_to_string(&xot, document).map_err(|_| failed())?;
+        return if unchanged { Ok(()) } else { Err(failed()) };
+    }
+    let (xot, document) = parse_settings(rewritten, control).map_err(|_| failed())?;
+    let written = grid_metrics_settings(&xot, document).map_err(|_| failed())?;
+    let flag_kept_and_leading_off = matches!(
+        written,
+        Some(GridMetricsSettings {
+            grid_metrics: Some((_, true)),
+            external_leading: Some((_, false)),
+            ..
+        })
+    );
+    if !flag_kept_and_leading_off
+        || settings_without_external_leading(original, control)?
+            != settings_without_external_leading(rewritten, control).map_err(|_| failed())?
+    {
+        return Err(failed());
+    }
+    Ok(())
 }
 
 fn odf_decimal(text: &str) -> bool {
@@ -1696,6 +1957,10 @@ fn measure_repair_metric_side(
             let _ = (content_xml, extra, side);
             measure_layout_grid(styles_xml, control)
         }
+        RepairOperation::DisableExternalLeadingUnderWordGridMetrics => {
+            let _ = (content_xml, styles_xml, extra, side);
+            measure_external_leading(originals.require("settings.xml")?, control)
+        }
     }
 }
 
@@ -2030,6 +2295,21 @@ pub fn execute_repair_operation_with_parts(
                 renamed: Vec::new(),
             })
         }
+        RepairOperation::DisableExternalLeadingUnderWordGridMetrics => {
+            let settings = rewrite_external_leading(originals.require("settings.xml")?, control)?;
+            let after = measure_external_leading(&settings, control)?;
+            Ok(RepairExecution {
+                rewritten: vec![("settings.xml".to_owned(), settings)],
+                declared_parts: operation.declared_parts(),
+                metric: RepairMetric {
+                    name: operation.metric_name().to_owned(),
+                    direction: operation.metric_direction(),
+                    before,
+                    after,
+                },
+                renamed: Vec::new(),
+            })
+        }
         RepairOperation::BindDocumentSettings => {
             let settings = rewrite_document_settings(originals.require("settings.xml")?, control)?;
             let after = measure_document_settings(&settings, false, control)?;
@@ -2206,6 +2486,14 @@ pub fn verify_repair_postconditions_with_parts(
                 return Err(repair_error("REPAIR_POSTCONDITION_FAILED"));
             }
             verify_layout_grid_output(original_styles, rewritten, control)
+        }
+        RepairOperation::DisableExternalLeadingUnderWordGridMetrics => {
+            verify_external_leading_postconditions(
+                operation,
+                originals.require("settings.xml")?,
+                execution,
+                control,
+            )
         }
         RepairOperation::BindDocumentSettings => {
             let original = originals.require("settings.xml")?;
@@ -10931,6 +11219,9 @@ mod tests {
         );
         assert!(!RepairOperation::BindDocumentSettings.needs_reference_corpus());
         assert!(!RepairOperation::CompleteLayoutGrid.needs_reference_corpus());
+        assert!(
+            !RepairOperation::DisableExternalLeadingUnderWordGridMetrics.needs_reference_corpus()
+        );
         // **Exhaustiveness gate**: adding a variant makes this `match` fail
         // to compile, forcing a look back at this test.
         fn assert_every_variant_is_covered_above(op: &RepairOperation) {
@@ -10942,7 +11233,8 @@ mod tests {
                 | RepairOperation::RenameConvertedNamedStyles
                 | RepairOperation::DeleteUnusedConvertedNamedStyles
                 | RepairOperation::BindDocumentSettings
-                | RepairOperation::CompleteLayoutGrid => {}
+                | RepairOperation::CompleteLayoutGrid
+                | RepairOperation::DisableExternalLeadingUnderWordGridMetrics => {}
             }
         }
         assert_every_variant_is_covered_above(&RepairOperation::DeleteUnusedConvertedNamedStyles);
@@ -12630,6 +12922,293 @@ mod tests {
         .unwrap_err();
         assert_eq!(error.diagnostic().code, "XML_LIMIT_ATTRIBUTES");
         assert_eq!(error.diagnostic().part.as_deref(), Some("settings.xml"));
+    }
+
+    const GRID_METRICS_ON: &str = r#"<config:config-item config:name="MsWordCompGridMetrics" config:type="boolean">true</config:config-item>"#;
+    const EXTERNAL_LEADING_ON: &str = r#"<config:config-item config:name="AddExternalLeading" config:type="boolean">true</config:config-item>"#;
+    const UNRELATED_ITEM: &str = r#"<config:config-item config:name="PrinterName" config:type="string">keep</config:config-item>"#;
+
+    /// A `settings.xml` shaped like LibreOffice's: `ooo` bound on the root, a
+    /// view set, then the configuration set holding `items`.
+    fn libreoffice_settings(items: &str) -> Vec<u8> {
+        settings_source(
+            &format!(
+                r#"<config:config-item-set config:name="ooo:view-settings"><config:config-item config:name="ViewAreaTop" config:type="long">0</config:config-item></config:config-item-set><config:config-item-set config:name="ooo:configuration-settings">{items}</config:config-item-set>"#
+            ),
+            &format!(r#"xmlns:ooo="{OOO_NAMESPACE}""#),
+        )
+    }
+
+    const LEADING: RepairOperation = RepairOperation::DisableExternalLeadingUnderWordGridMetrics;
+
+    fn leading_execution(settings: &[u8]) -> Result<RepairExecution> {
+        execute_repair_operation_with_parts(
+            &bind_originals(settings),
+            &crate::package_update::ExtraParts::default(),
+            &LEADING,
+            &control(),
+        )
+    }
+
+    fn verify_leading(settings: &[u8], execution: &RepairExecution) -> Result<()> {
+        verify_repair_postconditions_with_parts(
+            &LEADING,
+            &bind_originals(settings),
+            &crate::package_update::ExtraParts::default(),
+            execution,
+            &control(),
+        )
+    }
+
+    fn reserialized_settings(settings: &[u8]) -> String {
+        let (xot, document) = parse_settings(settings, &control()).unwrap();
+        crate::xml::serialize_tree_to_string(&xot, document).unwrap()
+    }
+
+    #[test]
+    fn external_leading_is_turned_off_and_nothing_else_changes() {
+        let source = libreoffice_settings(&format!(
+            "{UNRELATED_ITEM}{GRID_METRICS_ON}{EXTERNAL_LEADING_ON}"
+        ));
+        let execution = leading_execution(&source).unwrap();
+        assert_eq!((execution.metric.before, execution.metric.after), (1, 0));
+        assert_eq!(execution.rewritten.len(), 1);
+        assert_eq!(execution.rewritten[0].0, "settings.xml");
+        verify_leading(&source, &execution).expect("engine output must satisfy its contract");
+
+        // Independent of the operation's own item handling: the expected
+        // output is the source with that one value edited as text.
+        let expected = String::from_utf8(source.clone()).unwrap().replace(
+            r#"config:name="AddExternalLeading" config:type="boolean">true<"#,
+            r#"config:name="AddExternalLeading" config:type="boolean">false<"#,
+        );
+        assert_eq!(
+            std::str::from_utf8(&execution.rewritten[0].1).unwrap(),
+            reserialized_settings(expected.as_bytes())
+        );
+    }
+
+    #[test]
+    fn external_leading_is_written_when_the_item_is_missing() {
+        let source = libreoffice_settings(&format!("{UNRELATED_ITEM}{GRID_METRICS_ON}"));
+        let execution = leading_execution(&source).unwrap();
+        assert_eq!((execution.metric.before, execution.metric.after), (1, 0));
+        verify_leading(&source, &execution).expect("engine output must satisfy its contract");
+        let expected = String::from_utf8(source.clone()).unwrap().replace(
+            r#"</config:config-item-set></office:settings>"#,
+            r#"<config:config-item config:name="AddExternalLeading" config:type="boolean">false</config:config-item></config:config-item-set></office:settings>"#,
+        );
+        assert_eq!(
+            std::str::from_utf8(&execution.rewritten[0].1).unwrap(),
+            reserialized_settings(expected.as_bytes())
+        );
+    }
+
+    #[test]
+    fn external_leading_has_nothing_to_repair_unless_the_flag_is_on_and_honoured() {
+        let flag_off = GRID_METRICS_ON.replace(">true<", ">false<");
+        let leading_off = EXTERNAL_LEADING_ON.replace(">true<", ">false<");
+        let cases = [
+            // The flag is absent or off.
+            libreoffice_settings(&format!("{UNRELATED_ITEM}{EXTERNAL_LEADING_ON}")),
+            libreoffice_settings(&format!("{flag_off}{EXTERNAL_LEADING_ON}")),
+            // External leading is already off.
+            libreoffice_settings(&format!("{GRID_METRICS_ON}{leading_off}")),
+            // `ooo` is not bound, so LibreOffice ignores the whole set.
+            settings_source(
+                &format!(
+                    r#"<config:config-item-set config:name="ooo:configuration-settings">{GRID_METRICS_ON}{EXTERNAL_LEADING_ON}</config:config-item-set>"#
+                ),
+                "",
+            ),
+            // `ooo` is bound to another namespace.
+            settings_source(
+                &format!(
+                    r#"<config:config-item-set config:name="ooo:configuration-settings">{GRID_METRICS_ON}{EXTERNAL_LEADING_ON}</config:config-item-set>"#
+                ),
+                r#"xmlns:ooo="urn:example:not-openoffice""#,
+            ),
+            // The items sit in a set LibreOffice does not read as its
+            // compatibility settings.
+            settings_source(
+                &format!(
+                    r#"<config:config-item-set config:name="ooo:view-settings">{GRID_METRICS_ON}{EXTERNAL_LEADING_ON}</config:config-item-set>"#
+                ),
+                &format!(r#"xmlns:ooo="{OOO_NAMESPACE}""#),
+            ),
+            // A Word export: no settings at all.
+            settings_source("", ""),
+        ];
+        for source in cases {
+            let execution = leading_execution(&source).unwrap();
+            assert_eq!(
+                (execution.metric.before, execution.metric.after),
+                (0, 0),
+                "{}",
+                String::from_utf8_lossy(&source)
+            );
+            verify_leading(&source, &execution).expect("an untouched source passes");
+            assert_eq!(
+                std::str::from_utf8(&execution.rewritten[0].1).unwrap(),
+                reserialized_settings(&source)
+            );
+        }
+    }
+
+    #[test]
+    fn external_leading_resolves_the_set_name_as_a_qname_in_scope() {
+        let items = format!("{GRID_METRICS_ON}{EXTERNAL_LEADING_ON}");
+        let cases = [
+            // Bound on the set itself rather than on the root.
+            settings_source(
+                &format!(
+                    r#"<config:config-item-set xmlns:ooo="{OOO_NAMESPACE}" config:name="ooo:configuration-settings">{items}</config:config-item-set>"#
+                ),
+                "",
+            ),
+            // Another prefix bound to the same namespace.
+            settings_source(
+                &format!(
+                    r#"<config:config-item-set config:name="o:configuration-settings">{items}</config:config-item-set>"#
+                ),
+                &format!(r#"xmlns:o="{OOO_NAMESPACE}""#),
+            ),
+        ];
+        for source in cases {
+            let execution = leading_execution(&source).unwrap();
+            assert_eq!((execution.metric.before, execution.metric.after), (1, 0));
+            verify_leading(&source, &execution).unwrap();
+        }
+    }
+
+    #[test]
+    fn external_leading_refuses_items_it_would_have_to_interpret() {
+        let second_set = format!(
+            r#"<config:config-item-set config:name="ooo:configuration-settings">{GRID_METRICS_ON}</config:config-item-set>"#
+        );
+        let cases = [
+            libreoffice_settings(&format!(
+                "{GRID_METRICS_ON}{GRID_METRICS_ON}{EXTERNAL_LEADING_ON}"
+            )),
+            libreoffice_settings(&format!(
+                "{GRID_METRICS_ON}{EXTERNAL_LEADING_ON}{EXTERNAL_LEADING_ON}"
+            )),
+            libreoffice_settings(&format!(
+                "{}{EXTERNAL_LEADING_ON}",
+                GRID_METRICS_ON.replace("boolean", "string")
+            )),
+            libreoffice_settings(&format!(
+                "{GRID_METRICS_ON}{}",
+                EXTERNAL_LEADING_ON.replace(">true<", ">1<")
+            )),
+            libreoffice_settings(&format!(
+                "{GRID_METRICS_ON}{}",
+                EXTERNAL_LEADING_ON.replace(">true<", "><config:x/>true<")
+            )),
+            settings_source(
+                &format!(
+                    r#"<config:config-item-set config:name="ooo:configuration-settings">{GRID_METRICS_ON}{EXTERNAL_LEADING_ON}</config:config-item-set>{second_set}"#
+                ),
+                &format!(r#"xmlns:ooo="{OOO_NAMESPACE}""#),
+            ),
+        ];
+        for source in cases {
+            let error = leading_execution(&source).unwrap_err();
+            assert_eq!(
+                error.diagnostic().code,
+                "REPAIR_PRECONDITION_UNSUPPORTED",
+                "{}",
+                String::from_utf8_lossy(&source)
+            );
+            assert_eq!(error.diagnostic().part, None, "not a missing-part refusal");
+        }
+    }
+
+    #[test]
+    fn external_leading_postcondition_rejects_any_other_edit() {
+        let source = libreoffice_settings(&format!(
+            "{UNRELATED_ITEM}{GRID_METRICS_ON}{EXTERNAL_LEADING_ON}"
+        ));
+        let execution = leading_execution(&source).unwrap();
+        let output = std::str::from_utf8(&execution.rewritten[0].1).unwrap();
+        let cases = [
+            // The item is left on.
+            output.replace(
+                r#""AddExternalLeading" config:type="boolean">false<"#,
+                r#""AddExternalLeading" config:type="boolean">true<"#,
+            ),
+            // The flag is turned off with it.
+            output.replace(
+                r#""MsWordCompGridMetrics" config:type="boolean">true<"#,
+                r#""MsWordCompGridMetrics" config:type="boolean">false<"#,
+            ),
+            // Another item is edited.
+            output.replace(">keep<", ">changed<"),
+            // An item is added.
+            output.replace(
+                "</config:config-item-set></office:settings>",
+                r#"<config:config-item config:name="AddLeading" config:type="boolean">false</config:config-item></config:config-item-set></office:settings>"#,
+            ),
+            // The item's type changes.
+            output.replace(
+                r#""AddExternalLeading" config:type="boolean""#,
+                r#""AddExternalLeading" config:type="string""#,
+            ),
+            // The set stops being honoured.
+            output.replace(&format!(r#" xmlns:ooo="{OOO_NAMESPACE}""#), ""),
+            // The view settings change.
+            output.replace(">0<", ">1<"),
+        ];
+        for tampered in cases {
+            assert_ne!(tampered, output, "each case must change the output");
+            let mut forged = execution.clone();
+            forged.rewritten[0].1 = tampered.into_bytes();
+            let error = verify_leading(&source, &forged).unwrap_err();
+            assert_eq!(error.diagnostic().code, "REPAIR_POSTCONDITION_FAILED");
+        }
+
+        let mut forged = execution.clone();
+        forged.metric.before = 0;
+        assert_eq!(
+            verify_leading(&source, &forged)
+                .unwrap_err()
+                .diagnostic()
+                .code,
+            "REPAIR_POSTCONDITION_FAILED"
+        );
+        let mut forged = execution.clone();
+        forged
+            .rewritten
+            .push(("styles.xml".to_owned(), b"<s/>".to_vec()));
+        assert_eq!(
+            verify_leading(&source, &forged)
+                .unwrap_err()
+                .diagnostic()
+                .code,
+            "REPAIR_POSTCONDITION_FAILED"
+        );
+
+        // A source with nothing to repair must come back unchanged.
+        let settled = libreoffice_settings(&format!(
+            "{GRID_METRICS_ON}{}",
+            EXTERNAL_LEADING_ON.replace(">true<", ">false<")
+        ));
+        let execution = leading_execution(&settled).unwrap();
+        let mut forged = execution.clone();
+        forged.rewritten[0].1 = std::str::from_utf8(&execution.rewritten[0].1)
+            .unwrap()
+            .replace(
+                r#""AddExternalLeading" config:type="boolean">false<"#,
+                r#""AddExternalLeading" config:type="boolean">true<"#,
+            )
+            .into_bytes();
+        assert_eq!(
+            verify_leading(&settled, &forged)
+                .unwrap_err()
+                .diagnostic()
+                .code,
+            "REPAIR_POSTCONDITION_FAILED"
+        );
     }
 
     fn grid_styles(properties: &str, surrounding: &str) -> Vec<u8> {

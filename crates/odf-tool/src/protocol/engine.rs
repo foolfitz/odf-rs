@@ -1270,6 +1270,7 @@ fn active_repair_capabilities() -> Vec<Value> {
         json!({ "name": "delete_duplicate_automatic_style_definitions", "operationVersion": 2 }),
         json!({ "name": "bind_document_settings", "operationVersion": 1 }),
         json!({ "name": "complete_layout_grid", "operationVersion": 1 }),
+        json!({ "name": "disable_external_leading_under_word_grid_metrics", "operationVersion": 1 }),
         json!({ "name": "rename_converted_named_styles", "operationVersion": 4 }),
         // This operation was pulled from production after a defect was found in an
         // earlier version and later restored under a fixed version (see the version
@@ -1615,6 +1616,9 @@ fn parse_repair_operation(value: &Value) -> Result<RepairOperation, ProtocolFail
         }
         Some("bind_document_settings") => Ok(RepairOperation::BindDocumentSettings),
         Some("complete_layout_grid") => Ok(RepairOperation::CompleteLayoutGrid),
+        Some("disable_external_leading_under_word_grid_metrics") => {
+            Ok(RepairOperation::DisableExternalLeadingUnderWordGridMetrics)
+        }
         _ => Err(ProtocolFailure::invalid_request()),
     }
 }
@@ -3321,6 +3325,7 @@ mod tests {
             ),
             ("bind_document_settings", 1, None),
             ("complete_layout_grid", 1, None),
+            ("disable_external_leading_under_word_grid_metrics", 1, None),
         ] {
             let (root, source) = fixture_workspace(fixture);
             let mut request = repair_request(&sha256_hex(&source), "plan");

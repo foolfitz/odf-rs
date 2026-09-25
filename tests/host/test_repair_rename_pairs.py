@@ -613,6 +613,23 @@ def build_settings_fixture(dest: pathlib.Path) -> None:
         _repack(source, dest, {"settings.xml": settings})
 
 
+def build_external_leading_fixture(dest: pathlib.Path) -> None:
+    """Honoured compatibility settings that turn the Word grid metrics on with external leading."""
+    settings = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        f'<office:document-settings xmlns:office="{OFFICE[1:-1]}" '
+        'xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" '
+        'xmlns:ooo="http://openoffice.org/2004/office" office:version="1.4">'
+        '<office:settings><config:config-item-set config:name="ooo:configuration-settings">'
+        '<config:config-item config:name="MsWordCompGridMetrics" config:type="boolean">true</config:config-item>'
+        '<config:config-item config:name="AddExternalLeading" config:type="boolean">true</config:config-item>'
+        "</config:config-item-set></office:settings>"
+        "</office:document-settings>"
+    )
+    with zipfile.ZipFile(BASE) as source:
+        _repack(source, dest, {"settings.xml": settings})
+
+
 def build_layout_grid_fixture(dest: pathlib.Path) -> None:
     """A text page layout with one incomplete, arithmetically valid grid."""
     styles = (
@@ -668,6 +685,7 @@ WITNESSES: dict[tuple[str, str | None], object] = {
     ("rename_converted_named_styles", None): build_converted_fixture,
     ("bind_document_settings", None): build_settings_fixture,
     ("complete_layout_grid", None): build_layout_grid_fixture,
+    ("disable_external_leading_under_word_grid_metrics", None): build_external_leading_fixture,
 }
 
 

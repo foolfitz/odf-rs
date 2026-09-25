@@ -202,7 +202,9 @@ class ProtocolSchemaTests(unittest.TestCase):
         #   tablesWindow, tableGrid, tableGridParent, tableGridColumn,
         #   tableGridRow, tableGridPosition and the three cell forms to the
         #   response (57->68).
-        self.assertEqual(observed["request"], (75, []))
+        # - Adding disableExternalLeadingUnderWordGridMetricsOperation (with a
+        #   target and arguments) took the request from 75 to 78.
+        self.assertEqual(observed["request"], (78, []))
         self.assertEqual(observed["response"], (68, []))
 
 

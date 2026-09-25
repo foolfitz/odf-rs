@@ -136,6 +136,20 @@ assets are recorded here.
   unowned `settings.xml`, it binds the OpenOffice namespace and writes the
   closed two-item Word compatibility setting set. Sources that already bind
   that prefix or carry any configuration item are refused rather than merged.
+- **New repair operation: `disable_external_leading_under_word_grid_metrics`
+  v1.** LibreOffice turns `MsWordCompGridMetrics` on for every DOC/DOCX
+  import; under it, fonts that declare a CJK code page are scaled to 1.27
+  times their height and the font's external leading is still added on top,
+  so Chinese text runs taller than in Word. When the honoured configuration
+  set (its name resolved as a QName in scope) turns that flag on, the
+  operation writes `AddExternalLeading=false`, keeping the flag, and changes
+  nothing else. An absent `AddExternalLeading` is written explicitly rather
+  than left to LibreOffice's missing-item rule. A document without the flag,
+  or already without external leading, has nothing to repair
+  (`REPAIR_METRIC_NOT_IMPROVED`), which is also what a second run returns; a
+  repeated or non-boolean item, or more than one honoured set, is refused.
+  The setting is document-wide, so Latin text in the same document loses its
+  external leading too.
 - **New repair operation: `complete_layout_grid` v1.** It completes text-grid
   declarations that omit both grid-height attributes by deriving the line
   pitch from the page height, margins, and header/footer minimum heights in
@@ -443,6 +457,10 @@ Two changes bumped many operations at once:
   but the published output bytes differ.
 - v2 → v3: [header classification](#deflate-header).
 - v3 → v4: [version routing](#version-routing).
+
+#### `disable_external_leading_under_word_grid_metrics` (current: v1)
+
+- v1 is the first version.
 
 #### `delete_duplicate_automatic_style_definitions` (current: v2)
 

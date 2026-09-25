@@ -59,7 +59,7 @@ const REQUEST_SCHEMA_PATH: &str = "schemas/protocol/v1/request.schema.json";
 const RESPONSE_SCHEMA_PATH: &str = "schemas/protocol/v1/response.schema.json";
 const REGISTRY_PATH: &str = "schemas/operations/registry.json";
 const SCHEMA_LOCK_PATH: &str = "schemas/schema-lock.json";
-const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 5] = [
+const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 6] = [
     (
         "delete_unused_automatic_styles",
         // Bumping this schema version touches roughly ten places: the registry, the
@@ -94,6 +94,12 @@ const REPAIR_OPERATION_SCHEMAS: [(&str, &str, &str, u64); 5] = [
         "complete_layout_grid",
         "schemas/operations/complete_layout_grid-v1.schema.json",
         env!("ODF_RS_COMPLETE_LAYOUT_GRID_SCHEMA_SHA256"),
+        1,
+    ),
+    (
+        "disable_external_leading_under_word_grid_metrics",
+        "schemas/operations/disable_external_leading_under_word_grid_metrics-v1.schema.json",
+        env!("ODF_RS_DISABLE_EXTERNAL_LEADING_SCHEMA_SHA256"),
         1,
     ),
 ];
@@ -967,6 +973,7 @@ fn valid_repair_operation_request(operation: &Value) -> bool {
         (Some("delete_duplicate_automatic_style_definitions"), Some(2))
         | (Some("bind_document_settings"), Some(1))
         | (Some("complete_layout_grid"), Some(1))
+        | (Some("disable_external_leading_under_word_grid_metrics"), Some(1))
         | (Some("delete_unused_converted_named_styles"), Some(4))
         | (Some("rename_converted_named_styles"), Some(4)) => document_family == Some("text"),
         (Some("experimental_drop_unused_paragraph_styles"), Some(0)) => {
@@ -2441,6 +2448,7 @@ mod tests {
             },
             odf_core::RepairOperation::BindDocumentSettings,
             odf_core::RepairOperation::CompleteLayoutGrid,
+            odf_core::RepairOperation::DisableExternalLeadingUnderWordGridMetrics,
         ]
         .into_iter()
         .map(|operation| (operation.name().to_owned(), operation.version()))
@@ -2496,6 +2504,7 @@ mod tests {
             "delete_duplicate_automatic_style_definitions",
             "bind_document_settings",
             "complete_layout_grid",
+            "disable_external_leading_under_word_grid_metrics",
         ] {
             let version = match name {
                 "delete_unused_converted_named_styles" | "rename_converted_named_styles" => 4,
@@ -2883,10 +2892,10 @@ mod tests {
             .collect();
         assert_eq!(
             declaring.len(),
-            21,
-            "twenty-one records must declare a hash: current and superseded automatic-style \
+            22,
+            "twenty-two records must declare a hash: current and superseded automatic-style \
              operations, current and superseded definition deduplication, the two \
-             converted-style operations, the two document-scoped additions, and the \
+             converted-style operations, the three document-scoped additions, and the \
              test-build-only experimental operation"
         );
         assert!(

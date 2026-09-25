@@ -62,6 +62,10 @@ fn main() {
         &root,
         "schemas/operations/complete_layout_grid-v1.schema.json",
     );
+    let disable_external_leading = asset(
+        &root,
+        "schemas/operations/disable_external_leading_under_word_grid_metrics-v1.schema.json",
+    );
     let reanchor_paragraph_style = asset(
         &root,
         "schemas/operations/reanchor_paragraph_style-v3.schema.json",
@@ -140,6 +144,10 @@ fn main() {
     println!(
         "cargo:rustc-env=ODF_RS_COMPLETE_LAYOUT_GRID_SCHEMA_SHA256={}",
         sha256(&complete_layout_grid)
+    );
+    println!(
+        "cargo:rustc-env=ODF_RS_DISABLE_EXTERNAL_LEADING_SCHEMA_SHA256={}",
+        sha256(&disable_external_leading)
     );
     println!(
         "cargo:rustc-env=ODF_RS_SCHEMA_LOCK_SHA256={}",
