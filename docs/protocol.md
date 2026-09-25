@@ -231,6 +231,17 @@ too.
   the XML, so reading the skeleton, choosing nodes and then fetching them
   is how a caller with a small context can work with a presentation whose
   XML it could not hold.
+  For a text document, a caller whose model has a small context can go one
+  step further and render the skeleton as rows before prompting: a header
+  line of the five field names `address`, `kind`, `styleName`,
+  `outlineLevel` and `excerpt`, then one line per node in the order
+  returned with those fields in that order, every line's fields separated
+  by tabs, a `null` or absent field written as the empty string, and each
+  tab, line feed or carriage return inside the excerpt replaced by a space.
+  The rows keep the addresses unchanged, so the chosen nodes are fetched
+  with `options.addresses` as above. Tried with a small local model, the
+  rows helped it choose nodes in text documents but not in presentations,
+  which read better from the JSON skeleton.
   `options.propertyEncoding` is `inline` by default. With `table`, each
   returned node replaces `computedProperties` with ordered `propertyIds`,
   and the result carries a window-local `propertyTable` in first-reference
