@@ -340,7 +340,7 @@
        "const": 2
       },
       "project": {
-       "const": 6
+       "const": 7
       },
       "validate": {
        "const": 3
@@ -563,7 +563,7 @@
   "effectiveIndents": {
    "type": "object",
    "additionalProperties": false,
-   "description": "Present on paragraph and heading nodes only: the left margin, right margin and first-line indent LibreOffice lays the paragraph out with, including values stored in its loext namespace in font-relative units.",
+   "description": "Present on paragraph and heading nodes only, unless the request sets options.effectiveIndents to omit: the left margin, right margin and first-line indent LibreOffice lays the paragraph out with, including values stored in its loext namespace in font-relative units.",
    "required": [
     "marginLeft",
     "marginRight",
@@ -783,7 +783,7 @@
      "$ref": "#/$defs/projectionStats"
     },
     "readContractVersion": {
-     "const": 6
+     "const": 7
     },
     "propertyTable": {
      "type": "array",

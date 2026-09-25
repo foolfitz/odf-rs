@@ -1185,9 +1185,11 @@ fn inspect_success(
 /// envelope (`source`/`provenance`/`stats`/`window`/`diagnostics`).
 const PROJECTION_WINDOW_BUDGET_BYTES: usize = 3 * 1024 * 1024;
 
-/// Applies `project`'s `addresses` and `propertyKeys` filters. Nodes stay in document
-/// order. An address that names no projected node fails closed, so a caller cannot
-/// mistake a node it asked for but did not get for one the document lacks.
+/// Applies `project`'s `addresses`, `propertyKeys` and `effectiveIndents` options. Nodes
+/// stay in document order. An address that names no projected node fails closed, so a
+/// caller cannot mistake a node it asked for but did not get for one the document lacks.
+/// Omitted indents are dropped here, before the window is cut, so the byte budget pages
+/// through the smaller nodes.
 fn filter_projection(
     mut nodes: Vec<odf_core::ProjectionNode>,
     options: &super::ProjectOptions,
@@ -1208,6 +1210,11 @@ fn filter_projection(
         for node in &mut nodes {
             node.computed_properties
                 .retain(|property| wanted.contains(property.property_key.as_str()));
+        }
+    }
+    if options.effective_indents == super::EffectiveIndentsMode::Omit {
+        for node in &mut nodes {
+            node.effective_indents = None;
         }
     }
     Ok(nodes)
@@ -4296,7 +4303,51 @@ mod tests {
             offset: 0,
             addresses: addresses.map(owned),
             property_keys: property_keys.map(owned),
+            effective_indents: super::super::EffectiveIndentsMode::Include,
             property_encoding: PropertyEncoding::Inline,
+        }
+    }
+
+    #[test]
+    fn omitting_effective_indents_drops_them_and_changes_nothing_else() {
+        use odf_core::projection::{EffectiveIndent, EffectiveIndents};
+        let indent = |centipoints| EffectiveIndent {
+            centipoints: Some(centipoints),
+            source: None,
+            unresolved: None,
+        };
+        let mut nodes = all_nodes(4, 2);
+        for node in nodes.iter_mut().step_by(2) {
+            node.effective_indents = Some(EffectiveIndents {
+                margin_left: indent(0),
+                margin_right: indent(0),
+                text_indent: indent(35_400),
+            });
+        }
+        assert!(
+            filter_projection(nodes.clone(), &filter_options(None, None))
+                .unwrap()
+                .iter()
+                .any(|node| node.effective_indents.is_some())
+        );
+
+        let omit = super::super::ProjectOptions {
+            effective_indents: super::super::EffectiveIndentsMode::Omit,
+            ..filter_options(Some(&["2", "0", "1"]), None)
+        };
+        let filtered = filter_projection(nodes.clone(), &omit).unwrap();
+        let expected: Vec<odf_core::ProjectionNode> = nodes[..3]
+            .iter()
+            .cloned()
+            .map(|mut node| {
+                node.effective_indents = None;
+                node
+            })
+            .collect();
+        assert_eq!(filtered, expected);
+        for node in &filtered {
+            let json = serde_json::to_value(node).unwrap();
+            assert!(json.get("effectiveIndents").is_none(), "{json}");
         }
     }
 

@@ -618,6 +618,43 @@ class ProjectionProtocolTests(unittest.TestCase):
             [node for node in full_result["nodes"] if node["address"] in chosen],
         )
 
+    def test_omitting_effective_indents_drops_only_them_from_the_skeleton(self) -> None:
+        # `effectiveIndents: "omit"` removes the one field the skeleton still carries
+        # beyond addresses, kinds, excerpts, style names and outline levels. Explicit
+        # `include` is the default; the chosen nodes' own request still has the indents.
+        fixture = "STYLES-ODT-CONVERTED-LIKE.odt"
+        source_sha256 = self.stage(STYLE_CORPUS / fixture)
+
+        def skeleton(request_id: str, **options: str) -> dict:
+            request = self.project_request(fixture, source_sha256, request_id)
+            request["options"] = {"propertyKeys": [SKELETON_PROPERTY_KEY], **options}
+            response = self.host.invoke(request)
+            self.assertEqual(response.exit_code, 0, response.response)
+            return response.response["result"]
+
+        default = skeleton("projection-skeleton")
+        included = skeleton("projection-skeleton-include", effectiveIndents="include")
+        omitted = skeleton("projection-skeleton-omit", effectiveIndents="omit")
+        self.assertEqual(included, default)
+        indented = [node["address"] for node in default["nodes"] if "effectiveIndents" in node]
+        self.assertGreaterEqual(len(indented), 1)
+        self.assertEqual(
+            omitted["nodes"],
+            [
+                {key: value for key, value in node.items() if key != "effectiveIndents"}
+                for node in default["nodes"]
+            ],
+        )
+        self.assertEqual(omitted["stats"]["nodeCount"], default["stats"]["nodeCount"])
+        self.assertLess(omitted["stats"]["projectionBytes"], default["stats"]["projectionBytes"])
+        self.assertEqual(omitted["readContractVersion"], 7)
+
+        detail_request = self.project_request(fixture, source_sha256, "projection-detail")
+        detail_request["options"] = {"addresses": indented[:1]}
+        detail = self.host.invoke(detail_request)
+        self.assertEqual(detail.exit_code, 0, detail.response)
+        self.assertIn("effectiveIndents", detail.response["result"]["nodes"][0])
+
     def test_default_and_explicit_inline_are_identical_and_table_round_trips(self) -> None:
         fixture = "STYLES-ODT-STYLE-CHAIN.odt"
         source_sha256 = self.stage(STYLE_CORPUS / fixture)
@@ -698,7 +735,7 @@ class ProjectionProtocolTests(unittest.TestCase):
         result = self.host.invoke(self.project_request(fixture, sha256(target), "projection-indents"))
         self.assertEqual(result.exit_code, 0, result.response)
         projection = result.response["result"]
-        self.assertEqual(projection["readContractVersion"], 6)
+        self.assertEqual(projection["readContractVersion"], 7)
         (node,) = [node for node in projection["nodes"] if node["kind"] == "paragraph"]
         indents = node["effectiveIndents"]
         # Both spellings sit on one element; the later one (loext) is what

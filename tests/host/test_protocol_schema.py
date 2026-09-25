@@ -37,6 +37,17 @@ class ProtocolSchemaTests(unittest.TestCase):
         with self.assertRaises(SchemaViolation):
             self.request.validate(value)
 
+    def test_project_effective_indents_enum_is_closed(self) -> None:
+        value = self.valid_inspect()
+        value["action"] = "project"
+        for mode in ("include", "omit"):
+            value["options"] = {"effectiveIndents": mode}
+            self.request.validate(value)
+        for mode in ("exclude", False):
+            value["options"] = {"effectiveIndents": mode}
+            with self.assertRaises(SchemaViolation):
+                self.request.validate(value)
+
     def test_unknown_field_fails_closed(self) -> None:
         value = self.valid_inspect()
         value["workspace"] = "/untrusted"

@@ -43,8 +43,11 @@ pub const PROTOCOL_VERSION: u64 = 1;
 /// domain, so the `project` read contract was bumped again (4 → 5).
 /// Presentation projection and the optional table property encoding expand the
 /// observable projection contract, so the project channel advances once more.
+/// The opt-in `effectiveIndents: "omit"` option removes a field the result shape
+/// otherwise always carries on paragraph and heading nodes, so the `project` read
+/// contract was bumped again (6 → 7).
 pub const READ_CONTRACT_INSPECT: u64 = 2;
-pub const READ_CONTRACT_PROJECT: u64 = 6;
+pub const READ_CONTRACT_PROJECT: u64 = 7;
 pub const READ_CONTRACT_VALIDATE: u64 = 3;
 /// The `tables` action's result shape (every table as a logical grid).
 pub const READ_CONTRACT_TABLES: u64 = 1;
@@ -242,11 +245,20 @@ pub enum PropertyEncoding {
     Table,
 }
 
+/// Whether paragraph and heading nodes carry `effectiveIndents` in the response.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EffectiveIndentsMode {
+    #[default]
+    Include,
+    Omit,
+}
+
 /// `offset` is the starting point of the returned window; the window size is chosen by
 /// the tool according to its byte budget. `addresses` keeps only the nodes at those
-/// addresses, and `property_keys` only those computed properties; the window pages
-/// through what remains. `property_encoding` changes only how that finished window is
-/// represented.
+/// addresses, `property_keys` only those computed properties, and `effective_indents`
+/// set to `Omit` drops every node's indents; the window pages through what remains.
+/// `property_encoding` changes only how that finished window is represented.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectOptions {
@@ -256,6 +268,8 @@ pub struct ProjectOptions {
     pub addresses: Option<Vec<String>>,
     #[serde(default)]
     pub property_keys: Option<Vec<String>>,
+    #[serde(default)]
+    pub effective_indents: EffectiveIndentsMode,
     #[serde(default)]
     pub property_encoding: PropertyEncoding,
 }
@@ -888,6 +902,9 @@ fn valid_project_options_value(options: Option<&Value>) -> bool {
     options
         .get("propertyEncoding")
         .is_none_or(|encoding| matches!(encoding.as_str(), Some("inline" | "table")))
+        && options
+            .get("effectiveIndents")
+            .is_none_or(|mode| matches!(mode.as_str(), Some("include" | "omit")))
 }
 
 /// Mirrors the bounded filter portion of `projectOptions`: `offset` is at most 1000000,
@@ -1607,6 +1624,7 @@ mod tests {
             offset: 0,
             addresses: addresses.map(owned),
             property_keys: keys.map(owned),
+            effective_indents: EffectiveIndentsMode::Include,
             property_encoding: PropertyEncoding::Inline,
         };
         let key = "style:paragraph-properties/fo:margin-left";
@@ -1695,6 +1713,37 @@ mod tests {
         let invalid = serde_json::json!({"propertyEncoding": "dictionary"});
         assert!(!valid_project_options_value(Some(&invalid)));
         assert!(serde_json::from_value::<ProjectOptions>(invalid).is_err());
+    }
+
+    #[test]
+    fn project_effective_indents_is_checked_by_schema_mirror_and_typed_enum() {
+        let absent = serde_json::json!({});
+        let include = serde_json::json!({"effectiveIndents": "include"});
+        let omit = serde_json::json!({"effectiveIndents": "omit"});
+        for value in [&absent, &include, &omit] {
+            assert!(valid_project_options_value(Some(value)));
+            assert!(serde_json::from_value::<ProjectOptions>(value.clone()).is_ok());
+        }
+        assert_eq!(
+            serde_json::from_value::<ProjectOptions>(absent)
+                .unwrap()
+                .effective_indents,
+            EffectiveIndentsMode::Include
+        );
+        assert_eq!(
+            serde_json::from_value::<ProjectOptions>(omit)
+                .unwrap()
+                .effective_indents,
+            EffectiveIndentsMode::Omit
+        );
+
+        for invalid in [
+            serde_json::json!({"effectiveIndents": "exclude"}),
+            serde_json::json!({"effectiveIndents": false}),
+        ] {
+            assert!(!valid_project_options_value(Some(&invalid)), "{invalid}");
+            assert!(serde_json::from_value::<ProjectOptions>(invalid).is_err());
+        }
     }
 
     #[test]

@@ -124,6 +124,14 @@ assets are recorded here.
   retains the existing node representation. Filtering and window accounting
   are completed on the inline form, so encoding does not change node
   selection, ordering, statistics, or effective indents.
+- **`project` can leave out effective indents.**
+  `options.effectiveIndents: "omit"` drops `effectiveIndents` from every
+  node before the window is cut, so a node-choosing skeleton read
+  (`propertyKeys` naming no property) is smaller and pages in fewer
+  windows; omitted or `"include"` keeps the existing shape. Because a
+  request can now remove a field the result otherwise always carries on
+  paragraph and heading nodes, the project read contract is bumped from 6
+  to 7.
 - **New repair operation: `bind_document_settings` v1.** For an otherwise
   unowned `settings.xml`, it binds the OpenOffice namespace and writes the
   closed two-item Word compatibility setting set. Sources that already bind

@@ -76,6 +76,12 @@
       "$ref": "#/$defs/stylePropertyKey"
      }
     },
+    "effectiveIndents": {
+     "enum": [
+      "include",
+      "omit"
+     ]
+    },
     "propertyEncoding": {
      "enum": [
       "inline",

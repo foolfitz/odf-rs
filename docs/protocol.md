@@ -154,7 +154,7 @@ example, produced by running `odf-tool protocol` against the
       "odfVersions": ["1.1", "1.2", "1.3", "1.4"],
       "validationProfiles": ["strict-odf", "extended-odf"],
       "resourceProfile": "default-v1",
-      "readContracts": { "inspect": 2, "project": 6, "validate": 3, "tables": 1 }
+      "readContracts": { "inspect": 2, "project": 7, "validate": 3, "tables": 1 }
     }
   }
 }
@@ -204,9 +204,10 @@ too.
   addresses, in document order, and fails with
   `PROJECTION_ADDRESS_NOT_FOUND` if any of them names no projected node;
   `options.propertyKeys` (1–64 keys) keeps only those entries of each
-  node's `computedProperties` and leaves `effectiveIndents` alone. The
-  window pages through the filtered nodes, and `stats.nodeCount` stays the
-  document's total.
+  node's `computedProperties` and leaves `effectiveIndents` alone;
+  `options.effectiveIndents` is `include` by default, and `omit` drops
+  `effectiveIndents` from every node. The window pages through the filtered
+  nodes, and `stats.nodeCount` stays the document's total.
   Keys are checked for form only, so a key that names no projected property
   keeps no entry: `style:text-properties/none:none` (`none` is not a prefix
   the projection emits) returns every node with an empty
@@ -214,7 +215,9 @@ too.
   levels and indents only, a small fraction of the full size and so far
   fewer windows. A caller that only needs to choose nodes can read this skeleton
   first and then request the chosen nodes' properties with
-  `options.addresses`.
+  `options.addresses`. Indents are often a large share of what the skeleton
+  still carries; adding `options.effectiveIndents: "omit"` leaves them out
+  too, and the chosen nodes' own request returns them.
   For a presentation, several nodes can share one excerpt: a text box
   projects as a `frame`, the `paragraph` inside it and the `span` inside
   that, all with the same text; choose the node of the kind you are asked
