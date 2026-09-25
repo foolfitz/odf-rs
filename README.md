@@ -161,8 +161,10 @@ tools/repair_pipeline.py --binary target/release/odf-tool --assets . \
 
 The report names every operation and family, its metric and public error code,
 and the input and output digests. Exit status 0 means the pipeline ran even if
-some repair steps found nothing to improve; status 1 reports a driver failure,
-and status 2 reports a pre-run refusal. Run
+some repair steps found nothing to improve; status 1 reports a driver failure
+or a failure the tool attributes to itself (error category `tool`, for example
+a binary built against other assets), with the report still written; and
+status 2 reports a pre-run refusal. Run
 `tools/repair_pipeline.py --print-steps` to inspect the registry-derived steps.
 
 ## License

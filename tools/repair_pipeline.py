@@ -30,8 +30,12 @@ filename pairs collide because they cannot be distinguished by this rule.
 
 Exit status 0 means all requested pipelines ran, even if individual repair
 steps failed. Status 1 means the driver could not run or decode the tool
-(missing binary, timeout, or non-JSON output). Status 2 means a guard refused
-the request before any repair step ran.
+(missing binary, timeout, or non-JSON output), or the tool reported a failure
+of its own: an error in the protocol's ``tool`` category, such as
+``TOOL_SCHEMA_ASSET_FAILURE`` from a binary built against other assets. Such a
+step says nothing about the document, so it must not pass as a step that
+merely had nothing to repair. The report is still written. Status 2 means a
+guard refused the request before any repair step ran.
 
 Examples::
 
@@ -301,6 +305,7 @@ def outcome(response):
     return {
         "status": response.get("status"),
         "errorCode": error.get("code"),
+        "errorCategory": error.get("category"),
         "errorMessage": error.get("message"),
         "metric": first.get("metric"),
         "driverError": response.get("driverError"),
@@ -576,27 +581,37 @@ def main(argv=None):
     else:
         sys.stdout.write(report_text)
 
-    driver_errors = [
-        {
-            "source": record["source"],
-            "operation": row["operation"],
-            "styleFamily": row["styleFamily"],
-            "driverError": (row.get("commit") or row.get("plan") or {}).get(
-                "driverError"
-            ),
-        }
-        for record in report["documents"]
-        for row in record["stepRows"]
-        if (row.get("commit") or row.get("plan") or {}).get("driverError")
-    ]
-    if driver_errors:
-        print(
-            f"driver errors in {len(driver_errors)} step(s): "
-            f"{json.dumps(driver_errors[:3], ensure_ascii=False)}",
-            file=sys.stderr,
-        )
-        return 1
-    return 0
+    def failures(field, predicate):
+        found = []
+        for record in report["documents"]:
+            for row in record["stepRows"]:
+                last = row.get("commit") or row.get("plan") or {}
+                if predicate(last):
+                    found.append(
+                        {
+                            "source": record["source"],
+                            "operation": row["operation"],
+                            "styleFamily": row["styleFamily"],
+                            field: last[field],
+                        }
+                    )
+        return found
+
+    driver_errors = failures("driverError", lambda last: last.get("driverError"))
+    tool_failures = failures(
+        "errorCode", lambda last: last.get("errorCategory") == "tool"
+    )
+    for label, found in (
+        ("driver errors", driver_errors),
+        ("tool failures", tool_failures),
+    ):
+        if found:
+            print(
+                f"{label} in {len(found)} step(s): "
+                f"{json.dumps(found[:3], ensure_ascii=False)}",
+                file=sys.stderr,
+            )
+    return 1 if driver_errors or tool_failures else 0
 
 
 if __name__ == "__main__":

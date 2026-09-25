@@ -47,7 +47,13 @@ failure = f'{operation["name"]}|{family}'
 if failure in os.environ.get("STUB_FAIL", "").split(","):
     print(json.dumps({
         "status": "blocked",
-        "error": {"code": "REPAIR_METRIC_NOT_IMPROVED"},
+        "error": {"code": "REPAIR_METRIC_NOT_IMPROVED", "category": "operation"},
+    }))
+    raise SystemExit(0)
+if failure in os.environ.get("STUB_TOOL_FAIL", "").split(","):
+    print(json.dumps({
+        "status": "error",
+        "error": {"code": "TOOL_SCHEMA_ASSET_FAILURE", "category": "tool"},
     }))
     raise SystemExit(0)
 
@@ -320,7 +326,9 @@ class OutputPathTests(unittest.TestCase):
 
 
 class PipelineRunTests(unittest.TestCase):
-    def run_with_stub(self, failed_steps=(), document_family="text"):
+    def run_with_stub(
+        self, failed_steps=(), document_family="text", tool_failed_steps=()
+    ):
         tree = make_tree()
         self.addCleanup(shutil.rmtree, tree, ignore_errors=True)
         base = pathlib.Path(tempfile.mkdtemp(prefix="pipeline-run-"))
@@ -343,6 +351,7 @@ class PipelineRunTests(unittest.TestCase):
             {
                 "STUB_LOG": str(log),
                 "STUB_FAIL": ",".join(failed_steps),
+                "STUB_TOOL_FAIL": ",".join(tool_failed_steps),
                 "PYTHONDONTWRITEBYTECODE": "1",
             }
         )
@@ -405,6 +414,18 @@ class PipelineRunTests(unittest.TestCase):
         )
         self.assertEqual(report["documents"][0]["stepsSucceeded"], 15)
         self.assert_carry_forward_chain(rows)
+
+    def test_tool_category_failure_is_exit_one_and_keeps_the_report(self):
+        failure = f"{PIPELINE_ORDER[2]}|paragraph"
+        process, report, _ = self.run_with_stub(tool_failed_steps=(failure,))
+        self.assertEqual(process.returncode, 1, process.stderr)
+        self.assertIn("tool failures in 1 step(s)", process.stderr)
+        self.assertIn("TOOL_SCHEMA_ASSET_FAILURE", process.stderr)
+        rows = report["documents"][0]["stepRows"]
+        failed = [row for row in rows if not row["succeeded"]]
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(failed[0]["plan"]["errorCategory"], "tool")
+        self.assertEqual(report["documents"][0]["stepsSucceeded"], 15)
 
     def test_presentation_sources_use_the_widened_family_only_where_declared(self):
         process, report, sent = self.run_with_stub(document_family="presentation")
