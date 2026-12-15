@@ -32,10 +32,11 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 step "cargo clippy (protocol-test-operation feature)"
 cargo clippy --workspace --all-targets --locked --features odf-tool/protocol-test-operation -- -D warnings
 
-# The read-side crates carry no platform-specific code; keep them building for
-# Windows. odf-core and odf-tool are Linux-only (openat2 via rustix).
-step "cargo check for Windows (read-side crates)"
-cargo check --target x86_64-pc-windows-msvc --locked -p odf-package -p odf-xml -p odf-relaxng -p odf-validation -p odf-projection
+# The read-side crates and the validator crates carry no platform-specific
+# code; keep them building for Windows. odf-core and odf-tool are Linux-only
+# (openat2 via rustix).
+step "cargo check for Windows (read-side and validator crates)"
+cargo check --target x86_64-pc-windows-msvc --locked -p odf-package -p odf-xml -p odf-relaxng -p odf-validation -p odf-projection -p odfvalidator -p odfvalidator-capi
 
 step "Rust tests"
 cargo test --workspace --all-targets --locked
