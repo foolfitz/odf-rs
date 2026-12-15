@@ -14,14 +14,29 @@
 # and the script fails if the archive holds its magic suffix.
 #
 # Writes into <out-dir>, which must be absent or empty:
-#   libodfvalidator_capi.a  the archive, debug info stripped
-#   odfvalidator.h          the header from the same tree
-#   THIRD-PARTY-RUST.txt    the license texts of the third-party crates in
-#                           the archive's normal dependency graph, from the
-#                           tree's third-party/licenses/crates/
-#   PROVENANCE.json         the commit, rustc, target, the system libraries
-#                           to link (rustc's native-static-libs), and the
-#                           SHA-256 of the archive and the header
+#   libodfvalidator_capi.a     the archive, debug info stripped, member
+#                              headers without timestamps (strip -D)
+#   odfvalidator.h             the header from the same tree
+#   THIRD-PARTY-RUST.txt       the license texts of the third-party crates in
+#                              the archive's normal dependency graph, from the
+#                              tree's third-party/licenses/crates/, then those
+#                              of the Rust standard library: the toolchain's
+#                              license files and, from the tree's
+#                              third-party/licenses/rust-std/<channel>/, the
+#                              crates the toolchain's notice does not list
+#   THIRD-PARTY-RUST-STD.html  the toolchain's notice for the standard
+#                              library (share/doc/rust/COPYRIGHT-library.html)
+#   PROVENANCE.json            the commit, rustc, target, the system libraries
+#                              to link (rustc's native-static-libs), strip's
+#                              version, and the SHA-256 of the archive, the
+#                              header and the two notices
+#
+# Every standard library crate in the archive must be covered by one of: the
+# in-tree list below, the toolchain's notice, or rust-std/<channel>/; the
+# script fails and names any that is not.
+#
+# <git-ref> must hold this script as it is in the working tree, so that the
+# commit PROVENANCE.json names also pins how the archive was built.
 #
 # Needs docker, git, python3 and network access (rustup and crates.io).
 # Fails on any error, leaving <out-dir> without a partial result.
@@ -55,6 +70,10 @@ commit="$(git rev-parse --verify --quiet "$ref^{commit}")" || {
     echo "not a commit: $ref" >&2
     exit 1
 }
+if ! git diff --quiet "$commit" -- scripts/build-capi-archive.sh; then
+    echo "scripts/build-capi-archive.sh differs from the one in $commit" >&2
+    exit 1
+fi
 
 if [[ -e "$out" && -n "$(ls -A "$out")" ]]; then
     echo "output directory is not empty: $out" >&2
@@ -97,12 +116,23 @@ docker run --rm \
         export RUSTUP_TOOLCHAIN="$CHANNEL" CARGO_TARGET_DIR=/build/target
         cd /src
         rustc -V >/out/rustc-version
+        sysroot="$(rustc --print sysroot)"
+        doc="$sysroot/share/doc/rust"
+        cp "$doc/COPYRIGHT-library.html" /out/THIRD-PARTY-RUST-STD.html
+        mkdir /out/std-licenses
+        for f in Apache-2.0.txt MIT.txt BSD-2-Clause.txt Unicode-3.0.txt \
+            LLVM-exception.txt NCSA.txt; do
+            cp "$doc/licenses/$f" /out/std-licenses/
+        done
+        ls "$sysroot/lib/rustlib/$TARGET/lib" >/out/sysroot-libs
+        strip --version | sed -n 1p >/out/strip-version
         RUSTFLAGS=--print=native-static-libs \
             cargo build --release --locked -p "$CRATE" --target "$TARGET" 2>&1 |
             tee /out/cargo-build.log
         cp "$CARGO_TARGET_DIR/$TARGET/release/libodfvalidator_capi.a" /out/unstripped.a
         cp /out/unstripped.a /out/stripped.a
-        strip --strip-debug /out/stripped.a
+        strip --strip-debug -D /out/stripped.a
+        ar t /out/stripped.a >/out/members
         # Members without symbols make nm print a line each; its exit
         # status still stops the script on a real failure.
         nm -g --defined-only /out/stripped.a >/out/symbols 2>/dev/null
@@ -142,6 +172,7 @@ done
 # carry a path in `cargo tree` output and are this repository, not third
 # party; their license is the repository's own, included first.
 licenses="$stage/THIRD-PARTY-RUST.txt"
+rule() { printf -- "$1%.0s" {1..78}; }
 {
     printf 'Rust code in %s\n' "$archive"
     printf 'Built from odf-rs commit %s for %s.\n\n' "$commit" "$target"
@@ -162,13 +193,124 @@ while read -r name version; do
         exit 1
     fi
     {
-        printf '\n%s\n%s %s\n' "$(printf '=%.0s' {1..78})" "$name" "${version#v}"
+        printf '\n%s\n%s %s\n' "$(rule =)" "$name" "${version#v}"
         for file in "$dir"/*; do
-            printf '%s\n%s\n\n' "$(printf -- '-%.0s' {1..78})" "$(basename "$file")"
+            printf '%s\n%s\n\n' "$(rule -)" "$(basename "$file")"
             cat "$file"
         done
     } >>"$licenses"
 done <<<"$crates"
+
+# Which standard library crates the archive holds, and where each one's
+# notice is. A member named <crate>-<hash>.* comes from the sysroot when the
+# sysroot has lib<crate>-<hash>.rlib; the hash, not the name, decides, since
+# the standard library and the registry can each bring their own cfg-if,
+# hashbrown, libc or memchr. Members named <hash>-*.o are compiler-rt objects
+# from compiler_builtins. A source path /rust/deps/<crate>-<version>/ in the
+# archive names the version that was built; rodata packs strings without
+# separators, so only a path component that ends in '/' and holds a whole
+# version counts.
+std_licenses="$work/src/third-party/licenses/rust-std/$channel"
+{ grep -a -o '/rust/deps/[A-Za-z0-9_.+-]*/' "$stage/stripped.a" || true; } |
+    sort -u >"$stage/deps-strings"
+python3 - "$stage/members" "$stage/sysroot-libs" "$stage/THIRD-PARTY-RUST-STD.html" \
+    "$std_licenses" "$stage/deps-strings" "$stage/std-added" <<'EOF'
+import os, re, sys
+members_file, libs_file, html_file, added_root, deps_file, added_out = sys.argv[1:7]
+IN_TREE = {"alloc", "core", "std", "panic_unwind", "unwind", "std_detect",
+           "compiler_builtins", "rustc_std_workspace_alloc", "rustc_std_workspace_core"}
+norm = lambda name: name.replace("-", "_")
+split = re.compile(r"^(.+?)-(\d[^\s<]*)$")
+rust_member = re.compile(r"^(.+)-([0-9a-f]{16})\..*$")
+rt_member = re.compile(r"^[0-9a-f]{16}-.*\.o$")
+dep_path = re.compile(r"^/rust/deps/(.+?)-(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?)/$")
+
+members = open(members_file).read().split()
+odd = [m for m in members if not (rust_member.match(m) or rt_member.match(m))]
+if odd:
+    sys.exit("archive members of no known form: " + ", ".join(odd))
+compiler_rt = sum(1 for m in members if not rust_member.match(m))
+prefixes = {rust_member.match(m).group(1, 2) for m in members if rust_member.match(m)}
+rlibs = set()
+for lib in open(libs_file).read().split():
+    m = re.match(r"^lib(.+)-([0-9a-f]{16})\.rlib$", lib)
+    if m:
+        rlibs.add(m.group(1, 2))
+std_side = sorted({name for name, digest in rlibs & prefixes})
+
+def versions(pairs):
+    found = {}
+    for name, version in pairs:
+        found.setdefault(norm(name), set()).add(version)
+    return found
+
+html = versions(split.match(t.strip()).group(1, 2)
+                for t in re.findall("\U0001F4E6 ([^<\n]+)", open(html_file, encoding="utf-8").read())
+                if split.match(t.strip()))
+added = {}
+if os.path.isdir(added_root):
+    for entry in sorted(os.listdir(added_root)):
+        m = split.match(entry)
+        path = os.path.join(added_root, entry)
+        if m and os.path.isdir(path) and os.listdir(path):
+            added.setdefault(norm(m.group(1)), []).append((m.group(2), entry))
+deps = versions(dep_path.match(d).group(1, 2)
+                for d in open(deps_file).read().split() if dep_path.match(d))
+
+counts = {"in-tree": 0, "toolchain notice": 0, "rust-std": 0}
+uncovered, mismatched, used, checked = [], [], [], []
+for name in std_side:
+    key = norm(name)
+    if key in IN_TREE:
+        counts["in-tree"] += 1
+        allowed = None
+    elif key in html:
+        counts["toolchain notice"] += 1
+        allowed = html[key]
+    elif len(added.get(key, [])) == 1:
+        counts["rust-std"] += 1
+        version, entry = added[key][0]
+        allowed = {version}
+        used.append(entry)
+    else:
+        uncovered.append(name)
+        continue
+    if allowed is not None and key in deps:
+        checked.append(name)
+        if not deps[key] <= allowed:
+            mismatched.append(f"{name} (archive {sorted(deps[key])}, notice {sorted(allowed)})")
+print("standard library crates: " + ", ".join(f"{k} {v}" for k, v in counts.items())
+      + f"; compiler-rt objects {compiler_rt}")
+print("versions checked against /rust/deps/ paths: " + (", ".join(checked) or "none"))
+if uncovered:
+    sys.exit("standard library crates without a notice: " + ", ".join(uncovered))
+if mismatched:
+    sys.exit("standard library crates whose version differs from the notice: "
+             + "; ".join(mismatched))
+with open(added_out, "w") as f:
+    f.write("".join(entry + "\n" for entry in used))
+EOF
+
+# The standard library's part of THIRD-PARTY-RUST.txt.
+{
+    printf '\n%s\nRust standard library\n%s\n' "$(rule =)" "$(rule -)"
+    printf '%s\n\n' "$rustc_version"
+    printf 'The notices of the Rust standard library linked into %s are in\n' "$archive"
+    printf 'THIRD-PARTY-RUST-STD.html, the toolchain'"'"'s own COPYRIGHT-library.html.\n'
+    printf 'The license texts it refers to follow, then those of the crates it does\n'
+    printf 'not list.\n'
+    for file in "$stage"/std-licenses/*; do
+        printf '\n%s\n%s\n\n' "$(rule -)" "$(basename "$file")"
+        cat "$file"
+    done
+    while read -r entry; do
+        printf '\n%s\n%s %s\n' "$(rule =)" "${entry%-*}" "${entry##*-}"
+        for file in "$std_licenses/$entry"/*; do
+            printf '%s\n%s\n\n' "$(rule -)" "$(basename "$file")"
+            cat "$file"
+        done
+    done <"$stage/std-added"
+} >>"$licenses"
 
 before="$(stat -c %s "$stage/unstripped.a")"
 after="$(stat -c %s "$stage/stripped.a")"
@@ -176,6 +318,7 @@ mkdir -p "$out"
 cp "$stage/stripped.a" "$out/$archive"
 cp "$work/src/$header" "$out/odfvalidator.h"
 cp "$licenses" "$out/THIRD-PARTY-RUST.txt"
+cp "$stage/THIRD-PARTY-RUST-STD.html" "$out/THIRD-PARTY-RUST-STD.html"
 
 COMMIT="$commit" REF="$ref" TAGS="$(git tag --points-at "$commit")" \
 RUSTC="$rustc_version" TARGET="$target" CARGO_COMMAND="$cargo_command" \
@@ -183,6 +326,9 @@ NATIVE_LIBS="$native_libs" IMAGE="$image_digest" \
 BEFORE="$before" AFTER="$after" \
 ARCHIVE_SHA="$(sha256sum "$out/$archive" | cut -d' ' -f1)" \
 HEADER_SHA="$(sha256sum "$out/odfvalidator.h" | cut -d' ' -f1)" \
+NOTICE_SHA="$(sha256sum "$out/THIRD-PARTY-RUST.txt" | cut -d' ' -f1)" \
+STD_NOTICE_SHA="$(sha256sum "$out/THIRD-PARTY-RUST-STD.html" | cut -d' ' -f1)" \
+STRIP="$(cat "$stage/strip-version")" \
 CRATE_COUNT="$(wc -l <<<"$crates")" \
 python3 - "$out/PROVENANCE.json" <<'EOF'
 import json, os, sys
@@ -202,6 +348,11 @@ record = {
     "archive_bytes_before_strip_debug": int(e["BEFORE"]),
     "header": "odfvalidator.h",
     "header_sha256": e["HEADER_SHA"],
+    "third_party_notice": "THIRD-PARTY-RUST.txt",
+    "third_party_notice_sha256": e["NOTICE_SHA"],
+    "std_notice": "THIRD-PARTY-RUST-STD.html",
+    "std_notice_sha256": e["STD_NOTICE_SHA"],
+    "strip": e["STRIP"],
     "third_party_crates": int(e["CRATE_COUNT"]),
 }
 with open(sys.argv[1], "w", encoding="utf-8") as f:
@@ -210,5 +361,5 @@ with open(sys.argv[1], "w", encoding="utf-8") as f:
 EOF
 
 echo "==> wrote $out"
-echo "archive: $after bytes ($before before strip --strip-debug)"
+echo "archive: $after bytes ($before before strip --strip-debug -D)"
 echo "native-static-libs: $native_libs"
