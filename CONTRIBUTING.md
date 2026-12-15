@@ -6,7 +6,7 @@
   (`channel = "1.96.0"`, targets `x86_64-unknown-linux-gnu` and
   `x86_64-pc-windows-msvc`) so contributors build with a consistent
   compiler. The Windows target is used only by `scripts/check.sh`'s
-  `cargo check` of the read-side crates. The workspace's
+  `cargo check` of the read-side and validator crates. The workspace's
   **minimum supported Rust version** is declared separately, in the
   workspace `Cargo.toml`'s `rust-version = "1.88"`.
 - **Python 3.10+, standard library only.** The host-level test suite
@@ -31,8 +31,8 @@ There is no CI. `scripts/check.sh` runs the whole local gate in the right
 order — `cargo fmt --check`, `cargo clippy -D warnings` (with and without
 the `protocol-test-operation` feature), a `cargo check --target
 x86_64-pc-windows-msvc` of the read-side crates (`odf-package`, `odf-xml`,
-`odf-relaxng`, `odf-validation`, `odf-projection`), the three commands
-above — and
+`odf-relaxng`, `odf-validation`, `odf-projection`) and the validator crates
+(`odfvalidator`, `odfvalidator-capi`), the three commands above — and
 `scripts/check.sh --msrv` also runs the Rust tests on the MSRV toolchain.
 Run it before committing a change to dependencies, the protocol, or
 anything you intend to release.
@@ -50,6 +50,31 @@ that feature — so it overwrites `target/debug/odf-tool` with a binary
 that does not have those subcommands. Running the Python suite before
 the feature build, or running a plain `cargo build`/`cargo test` after
 it, silently swaps back to a binary the host tests do not fully exercise.
+
+## The C ABI smoke test
+
+`scripts/capi-smoke.sh` checks the `odfvalidator-capi` static library from
+C. It is separate from `scripts/check.sh` because it needs two more
+prerequisites: a C compiler (`cc`) and valgrind. Run it before committing a
+change to `crates/odfvalidator-capi/` (including its header) or to
+`crates/odfvalidator/`.
+
+The script runs the crate's `panic-injection` unit tests and clippy with
+that feature, builds the static library in release twice (plain, and with
+the test-only `panic-injection` feature), links
+`crates/odfvalidator-capi/tests/c/smoke.c` against each with the system
+libraries rustc reports (`--print native-static-libs`), and runs every case
+under `valgrind --error-exitcode=99 --leak-check=full`. A case passes only if
+it exits 0 and valgrind reports zero errors and no definitely lost bytes.
+
+`ODFVALIDATOR_DEV_SCHEMA_ROOT` is a **development-only** environment
+variable: until the validator embeds its schemas, `odfv_validator_new` reads
+it once to find the schemas, and it must be the absolute path of a checkout
+of this repository (the directory holding `schemas/`). Unset, empty, or
+relative means no schemas, and every validation is undetermined with
+`ODF_SCHEMA_ASSET_MISSING`; nothing falls back to the current directory. The
+smoke script sets it to the repository root. The variable is removed once
+the schemas are embedded; do not document it for end users.
 
 ## The optional real-world corpus
 
@@ -148,9 +173,17 @@ other and will fail if only some of them are updated.
 
 - Rust code is formatted with `cargo fmt --all`; `cargo fmt --all --check`
   must pass before a change is committed.
-- `unsafe_code = "forbid"` is set in every crate's `[lints.rust]`
-  (`odf-relaxng` additionally has `#![forbid(unsafe_code)]` at its crate
-  root). New code must not need to lift this.
+- `unsafe_code = "forbid"` is set in every crate's `[lints.rust]` but one
+  (next item; `odf-relaxng` additionally has `#![forbid(unsafe_code)]` at
+  its crate root). New code must not need to lift this.
+- **The one exemption is `odfvalidator-capi`**, the C ABI. It is the FFI
+  boundary, so it needs `unsafe` to read C pointers. The rule that comes with
+  the exemption: its `[dependencies]` list `odfvalidator` and nothing else,
+  and it contains no code that opens or reads a document — that stays in
+  `odfvalidator` and below, under `forbid`. Every `unsafe` block in it
+  carries a `// SAFETY:` comment (enforced by
+  `clippy::undocumented_unsafe_blocks`). No other crate gets this
+  exemption.
 - Identifiers, comments, and doc comments are in English throughout the
   Rust and Python source.
 - Rust tests live next to the code they test, in a `#[cfg(test)] mod

@@ -30,7 +30,7 @@ is now being prepared for use as an independent library.
   versioned set of schema-validated operations, without being able to
   choose arbitrary file paths or arbitrary XML mutations.
 
-The library is organized as three Rust crates plus a CLI; see the table
+The library is organized as eight Rust crates plus a CLI; see the table
 below.
 
 ## What it is not
@@ -60,6 +60,8 @@ below.
 | [`odf-tool`](crates/odf-tool) | Command-line tool and JSON protocol front end for `odf-core`. Exposes the `inspect`, `validate`, `round-trip`, and `protocol` subcommands described below. |
 | [`odf-validation`](crates/odf-validation) | Package validation for ODF documents: schema-version and conformance-profile routing, foreign-content filtering for `extended-odf`, RELAX NG validation through `odf-relaxng`, and the public validation report types. |
 | [`odf-xml`](crates/odf-xml) | Bounded XML pre-scans and namespace-aware XML mutation and serialization for ODF parts. |
+| [`odfvalidator`](crates/odfvalidator) | Validation entry point for the odfvalidator product, behind its C ABI. Depends only on `odf-package` and `odf-validation`; for now it runs `odf-validation`'s package validation on a file named by path. |
+| [`odfvalidator-capi`](crates/odfvalidator-capi) | C ABI of the odfvalidator product: a static library and the hand-written header `include/odfvalidator.h`. Depends only on `odfvalidator`, and is the one crate without `unsafe_code = "forbid"`. |
 
 None of the crates are published to crates.io yet (`publish = false` in
 `Cargo.toml`); consume them as path or git dependencies for now.

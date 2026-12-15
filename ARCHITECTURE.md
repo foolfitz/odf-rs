@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes how the workspace's seven crates and their
+This document describes how the workspace's nine crates and their
 modules fit together, what each major module is responsible for, the
 boundary `odf-relaxng` keeps around its underlying parsing engine, and
 the design properties the code enforces (and where).
@@ -14,6 +14,9 @@ odf-tool
         ├─> odf-projection ─> odf-xml, odf-package
         ├─> odf-xml ────────> odf-package
         └─> odf-package
+
+odfvalidator-capi
+  └─> odfvalidator ─> odf-validation, odf-package
 ```
 
 Path dependencies point one way only, from the front end down to the
@@ -38,16 +41,30 @@ leaves (see each crate's `Cargo.toml`):
   re-exports) and adds its own top layer: a CLI (`main.rs`) and a fixed
   JSON protocol (`protocol.rs` and `protocol/engine.rs`, described in
   [`docs/protocol.md`](docs/protocol.md)).
+- `odfvalidator` depends on `odf-package` and `odf-validation` only. It is
+  the entry point of the odfvalidator product. For now it offers one
+  transitional function, `validate_path`, which runs
+  `odf_validation::validation::validate_package` on a file named by path
+  and reads the schemas from a caller-supplied repository root.
+- `odfvalidator-capi` depends on `odfvalidator` only and holds no code that
+  opens or reads a document. It is the product's C ABI: a static library
+  plus the hand-written header `crates/odfvalidator-capi/include/odfvalidator.h`.
+- No other workspace crate depends on `odfvalidator` or
+  `odfvalidator-capi`; `odf-core` and `odf-tool` do not see them.
 
-`odf-package`, `odf-xml`, `odf-relaxng`, `odf-validation`, and
-`odf-projection` must also build for `x86_64-pc-windows-msvc`;
+`odf-package`, `odf-xml`, `odf-relaxng`, `odf-validation`,
+`odf-projection`, `odfvalidator`, and `odfvalidator-capi` must also build
+for `x86_64-pc-windows-msvc`;
 `scripts/check.sh` runs a `cargo check` of them for that target.
 `odf-core` and `odf-tool` do not build for Windows (`workspace.rs` uses
 `openat2` through `rustix`).
 
-Every crate sets `unsafe_code = "forbid"` in its `[lints.rust]` table
-(`odf-relaxng` additionally has `#![forbid(unsafe_code)]` at the crate
-root), so none of them may contain `unsafe` blocks.
+Every crate except `odfvalidator-capi` sets `unsafe_code = "forbid"` in
+its `[lints.rust]` table (`odf-relaxng` additionally has
+`#![forbid(unsafe_code)]` at the crate root), so none of them may contain
+`unsafe` blocks. `odfvalidator-capi` is the FFI boundary and the one
+exemption; the rule that comes with it is in
+[`CONTRIBUTING.md`](CONTRIBUTING.md#code-conventions).
 
 ## Module map
 
@@ -182,7 +199,7 @@ defined in this crate.
 | **Resource limits** — fixed, non-configurable byte, entry-count, XML-depth/attribute/name, request/response, and wall-clock limits | `crates/odf-package/src/limits.rs` defines `ResourceLimits` and `ExecutionControl`; `crates/odf-xml/src/xml.rs`, `crates/odf-package/src/inspect.rs` and `manifest.rs`, and `crates/odf-validation/src/validation.rs` enforce the individual boundaries and report a `LIMIT_*`/`XML_LIMIT_*` code on the ones they exceed (see [`docs/protocol.md`](docs/protocol.md) for the full table). |
 | **Workspace-relative path handling** — a caller only ever supplies a path relative to a trusted root; that root itself is never caller-controlled | `crates/odf-core/src/request_path.rs` (`RequestPath::parse` rejects absolute paths, `.`/`..` components, embedded NUL/`\`/`:`, and overlong paths/components) together with `crates/odf-core/src/workspace.rs` (`Workspace::open`/`open_source` resolve every path with `openat2` under `ResolveFlags::BENEATH \| NO_SYMLINKS \| NO_MAGICLINKS`, and additionally reject non-regular files and hard-linked sources). `odf-tool`'s CLI and protocol layer (`crates/odf-tool/src/main.rs`, `crates/odf-tool/src/protocol/engine.rs`) never open a file except through this pair. |
 | **Deterministic output** — the same input and operation produce the same output bytes | `crates/odf-core/src/package_update.rs` copies every ZIP entry it does not mutate with `raw_copy_file()` (the compressed bytes are copied as-is, not decompressed and re-encoded), and `crates/odf-core/src/roundtrip.rs` asserts byte-for-byte equality of every such entry between source and output; the mutated XML part is always serialized through the single, fixed `xot` tree serializer in `crates/odf-xml/src/xml.rs` (with a fixed `TOKEN_PARAMETERS`), never through a path that could vary run to run. The protocol's canonical plan hashing (`crates/odf-tool/src/protocol/canonical.rs`, an RFC 8785–style canonical JSON serializer with sorted object keys) depends on the same operation producing the same canonical request bytes for its plan/commit hash check to be meaningful. |
-| **`unsafe_code = "forbid"`** | The `[lints.rust]` table in each crate's `Cargo.toml` (`odf-core`, `odf-package`, `odf-projection`, `odf-relaxng`, `odf-tool`, `odf-validation`, `odf-xml`); `odf-relaxng` additionally has `#![forbid(unsafe_code)]` in `crates/odf-relaxng/src/lib.rs`. |
+| **`unsafe_code = "forbid"`** | The `[lints.rust]` table in each crate's `Cargo.toml` (`odf-core`, `odf-package`, `odf-projection`, `odf-relaxng`, `odf-tool`, `odf-validation`, `odf-xml`, `odfvalidator`); `odf-relaxng` additionally has `#![forbid(unsafe_code)]` in `crates/odf-relaxng/src/lib.rs`. The one exemption is `odfvalidator-capi`, whose `[lints]` tables instead deny `unsafe_op_in_unsafe_fn`, `clippy::missing_safety_doc`, and `clippy::undocumented_unsafe_blocks`. |
 
 ## `odf-tool`'s own layers
 
