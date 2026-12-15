@@ -31,15 +31,34 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Once, OnceLock};
 use std::time::Duration;
 
-pub const ODFV_STATUS_VALID: c_int = 0;
-pub const ODFV_STATUS_INVALID: c_int = 1;
-pub const ODFV_STATUS_UNDETERMINED: c_int = 2;
+// The values of the header's `#define`s; keep the two in step.
+
+pub const ODFV_STATUS_UNDETERMINED: c_int = 0;
+pub const ODFV_STATUS_VALID: c_int = 1;
+pub const ODFV_STATUS_INVALID: c_int = 2;
+
+pub const ODFV_UNDETERMINED_NONE: c_int = 0;
+pub const ODFV_UNDETERMINED_OTHER: c_int = 1;
+/// Never produced in this version.
+pub const ODFV_UNDETERMINED_NOT_ODF: c_int = 2;
 
 pub const ODFV_CONFORMANCE_STRICT: c_int = 0;
 pub const ODFV_CONFORMANCE_EXTENDED: c_int = 1;
 
+/// The only `force_version` supported in this version.
+pub const ODFV_FORCE_VERSION_NONE: c_int = 0;
+pub const ODFV_FORCE_VERSION_1_1: c_int = 11;
+pub const ODFV_FORCE_VERSION_1_2: c_int = 12;
+pub const ODFV_FORCE_VERSION_1_3: c_int = 13;
+pub const ODFV_FORCE_VERSION_1_4: c_int = 14;
+
 pub const ODFV_SEVERITY_ERROR: c_int = 0;
 pub const ODFV_SEVERITY_WARNING: c_int = 1;
+
+/// Every diagnostic gets this region in this version.
+pub const ODFV_REGION_OTHER: c_int = 0;
+pub const ODFV_REGION_MANIFEST: c_int = 1;
+pub const ODFV_REGION_MIMETYPE: c_int = 2;
 
 /// Development-only: the repository root whose `schemas/` the transitional
 /// validator reads. Removed once the schemas are embedded.
@@ -111,11 +130,11 @@ pub struct OdfvDiagnostic {
     pub code: *const c_char,
     pub message: *const c_char,
     pub part: *const c_char,
-    pub region: *const c_char,
     pub cause: *const c_char,
     pub line: u32,
     pub column: u32,
     pub severity: c_int,
+    pub region: c_int,
 }
 
 /// A C string from report text. An interior NUL would end the string early
@@ -145,12 +164,12 @@ impl DiagnosticText {
             code: self.code.as_ptr(),
             message: self.message.as_ptr(),
             part: optional_ptr(self.part.as_ref()),
-            // Not produced by the transitional validator.
-            region: ptr::null(),
             cause: optional_ptr(self.cause.as_ref()),
             line: self.line,
             column: self.column,
             severity: self.severity,
+            // The transitional validator does not classify diagnostics.
+            region: ODFV_REGION_OTHER,
         }
     }
 }
@@ -333,6 +352,8 @@ pub unsafe extern "C" fn odfv_validator_free(validator: *mut Validator) {
 /// must not race with [`odfv_validator_free`].
 ///
 /// A cancel while no validation runs has no effect and is not remembered.
+/// It takes effect at the next deadline check. It takes a mutex, so it is
+/// not async-signal-safe.
 ///
 /// # Safety
 ///
@@ -387,7 +408,7 @@ unsafe fn validate(
         ODFV_CONFORMANCE_EXTENDED => Conformance::Extended,
         _ => return odfvalidator::validator_failure(CAUSE_CONFORMANCE_UNSUPPORTED),
     };
-    if force_version != 0 {
+    if force_version != ODFV_FORCE_VERSION_NONE {
         return odfvalidator::validator_failure(CAUSE_FORCE_VERSION_UNSUPPORTED);
     }
     #[cfg(feature = "panic-injection")]
@@ -412,10 +433,12 @@ unsafe fn validate(
 /// [`odfv_report_free`]); every failure, including a caught panic, is an
 /// undetermined report whose diagnostics say why.
 ///
-/// `conformance` is `ODFV_CONFORMANCE_STRICT` or `_EXTENDED`. `force_version`
-/// must be 0 (use the declared version); any other value is answered with an
-/// undetermined report, cause `FORCE_VERSION_UNSUPPORTED`. `deadline_ms` 0
-/// means the fixed default.
+/// `conformance` is `ODFV_CONFORMANCE_STRICT` or `_EXTENDED`. Only
+/// `ODFV_FORCE_VERSION_NONE` is supported for `force_version`; any other
+/// value is answered with an undetermined report, cause
+/// `FORCE_VERSION_UNSUPPORTED`. `deadline_ms` is a time budget counted from
+/// entry, 0 meaning the fixed default; it is checked between steps, so the
+/// schema run on one XML part is not interrupted.
 ///
 /// # Safety
 ///
@@ -474,8 +497,34 @@ pub unsafe extern "C" fn odfv_report_status(report: *const Report) -> c_int {
     )
 }
 
-/// The ODF version validated against (for example `1.3`), or NULL when the
-/// report is undetermined. Borrowed from the report.
+/// `ODFV_UNDETERMINED_*`: `ODFV_UNDETERMINED_OTHER` whenever the status is
+/// undetermined (including NULL and a caught panic), otherwise
+/// `ODFV_UNDETERMINED_NONE`. Never `ODFV_UNDETERMINED_NOT_ODF` in this
+/// version.
+///
+/// # Safety
+///
+/// `report` is NULL or a live report from [`odfv_validate_path`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn odfv_report_undetermined_kind(report: *const Report) -> c_int {
+    guard(
+        || ODFV_UNDETERMINED_OTHER,
+        || {
+            // SAFETY: forwarded from this function's contract.
+            let status = unsafe { report_ref(report) }
+                .map_or(ODFV_STATUS_UNDETERMINED, |report| report.status);
+            if status == ODFV_STATUS_UNDETERMINED {
+                ODFV_UNDETERMINED_OTHER
+            } else {
+                ODFV_UNDETERMINED_NONE
+            }
+        },
+    )
+}
+
+/// The ODF version the root document declares, as the validator resolved
+/// it, for example `1.3`. NULL if it was not established (in this version:
+/// whenever the report is undetermined). Borrowed from the report.
 ///
 /// # Safety
 ///
@@ -490,8 +539,8 @@ pub unsafe extern "C" fn odfv_report_odf_version(report: *const Report) -> *cons
     })
 }
 
-/// The package media type, or NULL when the report is undetermined.
-/// Borrowed from the report.
+/// The package media type. NULL if it was not established (in this version:
+/// whenever the report is undetermined). Borrowed from the report.
 ///
 /// # Safety
 ///
@@ -505,8 +554,8 @@ pub unsafe extern "C" fn odfv_report_mimetype(report: *const Report) -> *const c
     })
 }
 
-/// The generator named in `meta.xml`. **Always NULL in this version**: the
-/// transitional validator does not read it.
+/// The generator text from the root document's `meta.xml`. **Always NULL in
+/// this version**: the transitional validator does not read it.
 ///
 /// # Safety
 ///
@@ -570,7 +619,8 @@ pub unsafe extern "C" fn odfv_report_diagnostic(
 }
 
 /// The whole report as JSON, for debugging. Free it with
-/// [`odfv_string_free`]. NULL gives NULL.
+/// [`odfv_string_free`]. NULL gives NULL. The format is not part of the
+/// interface.
 ///
 /// # Safety
 ///
@@ -625,7 +675,9 @@ pub unsafe extern "C" fn odfv_string_free(text: *mut c_char) {
 
 static VERSION: OnceLock<CString> = OnceLock::new();
 
-/// `odfvalidator <version>; engine <engine>`. Static; never freed.
+/// `odfvalidator <version>; engine <engine>`. Only the first field is part of
+/// the interface; it matches the header's `ODFV_VERSION`. Static; never
+/// freed.
 #[unsafe(no_mangle)]
 pub extern "C" fn odfv_version() -> *const c_char {
     guard(
@@ -676,6 +728,14 @@ mod tests {
         // SAFETY: a live report from `odfv_validate_path`.
         let status = unsafe { odfv_report_status(report) };
         // SAFETY: as above.
+        let kind = unsafe { odfv_report_undetermined_kind(report) };
+        let expected_kind = if status == ODFV_STATUS_UNDETERMINED {
+            ODFV_UNDETERMINED_OTHER
+        } else {
+            ODFV_UNDETERMINED_NONE
+        };
+        assert_eq!(kind, expected_kind, "status {status}");
+        // SAFETY: as above.
         let count = unsafe { odfv_report_diagnostic_count(report) };
         let mut diagnostics = Vec::new();
         for index in 0..count {
@@ -683,16 +743,16 @@ mod tests {
                 code: ptr::null(),
                 message: ptr::null(),
                 part: ptr::null(),
-                region: ptr::null(),
                 cause: ptr::null(),
                 line: 0,
                 column: 0,
                 severity: -1,
+                region: -1,
             };
             // SAFETY: as above; `out` is a local.
             let filled = unsafe { odfv_report_diagnostic(report, index, &mut out) };
             assert_eq!(filled, 0);
-            assert!(out.region.is_null());
+            assert_eq!(out.region, ODFV_REGION_OTHER);
             // SAFETY: borrowed C strings of the live report.
             let code = unsafe { CStr::from_ptr(out.code) }
                 .to_str()
@@ -853,7 +913,12 @@ mod tests {
         let validator = with_schemas();
         let valid = fixture(VALID);
         assert_eq!(
-            check(validator, &valid, ODFV_CONFORMANCE_STRICT, 13),
+            check(
+                validator,
+                &valid,
+                ODFV_CONFORMANCE_STRICT,
+                ODFV_FORCE_VERSION_1_3
+            ),
             undetermined_with("ODF_VALIDATOR_FAILURE", "FORCE_VERSION_UNSUPPORTED")
         );
         assert_eq!(
@@ -884,6 +949,10 @@ mod tests {
         // SAFETY: NULL is part of every getter's contract.
         unsafe {
             assert_eq!(odfv_report_status(ptr::null()), ODFV_STATUS_UNDETERMINED);
+            assert_eq!(
+                odfv_report_undetermined_kind(ptr::null()),
+                ODFV_UNDETERMINED_OTHER
+            );
             assert!(odfv_report_odf_version(ptr::null()).is_null());
             assert!(odfv_report_mimetype(ptr::null()).is_null());
             assert_eq!(odfv_report_diagnostic_count(ptr::null()), 0);
@@ -913,10 +982,11 @@ mod tests {
     fn diagnostic_layout_matches_the_header() {
         // The C smoke test asserts the same numbers with offsetof.
         if cfg!(target_pointer_width = "64") {
-            assert_eq!(std::mem::size_of::<OdfvDiagnostic>(), 56);
-            assert_eq!(std::mem::offset_of!(OdfvDiagnostic, cause), 32);
-            assert_eq!(std::mem::offset_of!(OdfvDiagnostic, line), 40);
-            assert_eq!(std::mem::offset_of!(OdfvDiagnostic, severity), 48);
+            assert_eq!(std::mem::size_of::<OdfvDiagnostic>(), 48);
+            assert_eq!(std::mem::offset_of!(OdfvDiagnostic, cause), 24);
+            assert_eq!(std::mem::offset_of!(OdfvDiagnostic, line), 32);
+            assert_eq!(std::mem::offset_of!(OdfvDiagnostic, severity), 40);
+            assert_eq!(std::mem::offset_of!(OdfvDiagnostic, region), 44);
         }
     }
 
@@ -932,6 +1002,16 @@ mod tests {
                 env!("CARGO_PKG_VERSION"),
                 odfvalidator::ENGINE
             )
+        );
+    }
+
+    #[test]
+    fn header_version_matches_the_crate() {
+        let header = include_str!("../include/odfvalidator.h");
+        let line = format!("#define ODFV_VERSION \"{}\"", env!("CARGO_PKG_VERSION"));
+        assert!(
+            header.lines().any(|candidate| candidate == line),
+            "the header does not contain `{line}`"
         );
     }
 

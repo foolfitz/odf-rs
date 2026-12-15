@@ -25,10 +25,11 @@
 
 /* The Rust side asserts the same layout (diagnostic_layout_matches_the_header). */
 #if UINTPTR_MAX == 0xFFFFFFFFFFFFFFFFu
-_Static_assert(sizeof(odfv_diagnostic) == 56, "odfv_diagnostic size");
-_Static_assert(offsetof(odfv_diagnostic, cause) == 32, "odfv_diagnostic.cause offset");
-_Static_assert(offsetof(odfv_diagnostic, line) == 40, "odfv_diagnostic.line offset");
-_Static_assert(offsetof(odfv_diagnostic, severity) == 48, "odfv_diagnostic.severity offset");
+_Static_assert(sizeof(odfv_diagnostic) == 48, "odfv_diagnostic size");
+_Static_assert(offsetof(odfv_diagnostic, cause) == 24, "odfv_diagnostic.cause offset");
+_Static_assert(offsetof(odfv_diagnostic, line) == 32, "odfv_diagnostic.line offset");
+_Static_assert(offsetof(odfv_diagnostic, severity) == 40, "odfv_diagnostic.severity offset");
+_Static_assert(offsetof(odfv_diagnostic, region) == 44, "odfv_diagnostic.region offset");
 #endif
 
 static int failures = 0;
@@ -68,6 +69,8 @@ static void describe(const char *label, const odfv_report *report)
            or_null(odfv_report_mimetype(report)), or_null(odfv_report_generator(report)),
            count);
     CHECK(odfv_report_generator(report) == NULL);
+    CHECK(odfv_report_undetermined_kind(report) ==
+          (status == ODFV_STATUS_UNDETERMINED ? ODFV_UNDETERMINED_OTHER : ODFV_UNDETERMINED_NONE));
     if (status == ODFV_STATUS_UNDETERMINED) {
         CHECK(odfv_report_odf_version(report) == NULL);
         CHECK(odfv_report_mimetype(report) == NULL);
@@ -80,7 +83,7 @@ static void describe(const char *label, const odfv_report *report)
         odfv_diagnostic diagnostic;
         CHECK(odfv_report_diagnostic(report, i, &diagnostic) == 0);
         CHECK(diagnostic.code != NULL && diagnostic.message != NULL);
-        CHECK(diagnostic.region == NULL);
+        CHECK(diagnostic.region == ODFV_REGION_OTHER);
         CHECK(diagnostic.severity == ODFV_SEVERITY_ERROR || diagnostic.severity == ODFV_SEVERITY_WARNING);
         printf("  [%zu] %s part=%s line=%u column=%u cause=%s: %s\n", i, or_null(diagnostic.code),
                or_null(diagnostic.part), (unsigned)diagnostic.line, (unsigned)diagnostic.column,
@@ -120,7 +123,7 @@ static void run_expect(const char *expected, const char *path, const char *code)
 
     CHECK(validator != NULL);
     CHECK(status >= 0);
-    report = odfv_validate_path(validator, path, ODFV_CONFORMANCE_STRICT, 0, 0);
+    report = odfv_validate_path(validator, path, ODFV_CONFORMANCE_STRICT, ODFV_FORCE_VERSION_NONE, 0);
     CHECK(report != NULL);
     describe(path, report);
     CHECK(odfv_report_status(report) == status);
@@ -133,8 +136,8 @@ static void run_expect(const char *expected, const char *path, const char *code)
 static void run_same(const char *path_a, const char *path_b)
 {
     odfv_validator *validator = odfv_validator_new();
-    odfv_report *a = odfv_validate_path(validator, path_a, ODFV_CONFORMANCE_STRICT, 0, 0);
-    odfv_report *b = odfv_validate_path(validator, path_b, ODFV_CONFORMANCE_STRICT, 0, 0);
+    odfv_report *a = odfv_validate_path(validator, path_a, ODFV_CONFORMANCE_STRICT, ODFV_FORCE_VERSION_NONE, 0);
+    odfv_report *b = odfv_validate_path(validator, path_b, ODFV_CONFORMANCE_STRICT, ODFV_FORCE_VERSION_NONE, 0);
     size_t count = odfv_report_diagnostic_count(a);
 
     describe(path_a, a);
@@ -156,7 +159,7 @@ static void run_same(const char *path_a, const char *path_b)
 static void run_panic_then_valid(const char *panic_path, const char *valid_path)
 {
     odfv_validator *validator = odfv_validator_new();
-    odfv_report *report = odfv_validate_path(validator, panic_path, ODFV_CONFORMANCE_STRICT, 0, 0);
+    odfv_report *report = odfv_validate_path(validator, panic_path, ODFV_CONFORMANCE_STRICT, ODFV_FORCE_VERSION_NONE, 0);
 
     describe(panic_path, report);
     CHECK(odfv_report_status(report) == ODFV_STATUS_UNDETERMINED);
@@ -165,7 +168,7 @@ static void run_panic_then_valid(const char *panic_path, const char *valid_path)
     odfv_report_free(report);
 
     printf("still running after the panic\n");
-    report = odfv_validate_path(validator, valid_path, ODFV_CONFORMANCE_STRICT, 0, 0);
+    report = odfv_validate_path(validator, valid_path, ODFV_CONFORMANCE_STRICT, ODFV_FORCE_VERSION_NONE, 0);
     describe(valid_path, report);
     CHECK(odfv_report_status(report) == ODFV_STATUS_VALID);
     odfv_report_free(report);
@@ -180,12 +183,13 @@ static void run_api(const char *valid_path)
     odfv_diagnostic untouched;
 
     printf("version: %s\n", or_null(version));
-    CHECK(version != NULL && strncmp(version, "odfvalidator ", 13) == 0);
+    CHECK(version != NULL &&
+          strncmp(version, "odfvalidator " ODFV_VERSION ";", strlen("odfvalidator " ODFV_VERSION ";")) == 0);
     CHECK(strstr(version, "; engine ") != NULL);
 
     /* A cancel while idle is not remembered. */
     odfv_cancel(validator);
-    report = odfv_validate_path(validator, valid_path, ODFV_CONFORMANCE_EXTENDED, 0, 0);
+    report = odfv_validate_path(validator, valid_path, ODFV_CONFORMANCE_EXTENDED, ODFV_FORCE_VERSION_NONE, 0);
     describe("extended", report);
     CHECK(odfv_report_status(report) == ODFV_STATUS_VALID);
     memset(&untouched, 0, sizeof untouched);
@@ -194,31 +198,32 @@ static void run_api(const char *valid_path)
     CHECK(untouched.code == NULL);
     odfv_report_free(report);
 
-    report = odfv_validate_path(validator, valid_path, ODFV_CONFORMANCE_STRICT, 14, 0);
+    report = odfv_validate_path(validator, valid_path, ODFV_CONFORMANCE_STRICT, ODFV_FORCE_VERSION_1_4, 0);
     describe("force_version=14", report);
     CHECK(odfv_report_status(report) == ODFV_STATUS_UNDETERMINED);
     CHECK(first_cause_is(report, "FORCE_VERSION_UNSUPPORTED"));
     odfv_report_free(report);
 
-    report = odfv_validate_path(validator, valid_path, 7, 0, 0);
+    report = odfv_validate_path(validator, valid_path, 7, ODFV_FORCE_VERSION_NONE, 0);
     describe("conformance=7", report);
     CHECK(first_cause_is(report, "CONFORMANCE_UNSUPPORTED"));
     odfv_report_free(report);
 
-    report = odfv_validate_path(validator, "\xff\xfe.odt", ODFV_CONFORMANCE_STRICT, 0, 0);
+    report = odfv_validate_path(validator, "\xff\xfe.odt", ODFV_CONFORMANCE_STRICT, ODFV_FORCE_VERSION_NONE, 0);
     describe("non-UTF-8 path", report);
     CHECK(first_cause_is(report, "PATH_NOT_UTF8"));
     odfv_report_free(report);
 
-    report = odfv_validate_path(validator, NULL, ODFV_CONFORMANCE_STRICT, 0, 0);
+    report = odfv_validate_path(validator, NULL, ODFV_CONFORMANCE_STRICT, ODFV_FORCE_VERSION_NONE, 0);
     CHECK(first_cause_is(report, "PATH_NULL"));
     odfv_report_free(report);
 
-    report = odfv_validate_path(NULL, valid_path, ODFV_CONFORMANCE_STRICT, 0, 0);
+    report = odfv_validate_path(NULL, valid_path, ODFV_CONFORMANCE_STRICT, ODFV_FORCE_VERSION_NONE, 0);
     CHECK(first_cause_is(report, "VALIDATOR_NULL"));
     odfv_report_free(report);
 
     CHECK(odfv_report_status(NULL) == ODFV_STATUS_UNDETERMINED);
+    CHECK(odfv_report_undetermined_kind(NULL) == ODFV_UNDETERMINED_OTHER);
     CHECK(odfv_report_odf_version(NULL) == NULL);
     CHECK(odfv_report_mimetype(NULL) == NULL);
     CHECK(odfv_report_generator(NULL) == NULL);
