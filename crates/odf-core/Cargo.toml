@@ -10,7 +10,6 @@ license.workspace = true
 [dependencies]
 odf-package = { path = "../odf-package" }
 odf-projection = { path = "../odf-projection" }
-odf-relaxng = { path = "../odf-relaxng" }
 odf-validation = { path = "../odf-validation" }
 odf-xml = { path = "../odf-xml" }
 quick-xml = { version = "=0.41.0", default-features = false }
@@ -18,7 +17,6 @@ rustix = { version = "=1.1.4", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
-unicode-normalization = "=0.1.25"
 xot = "=0.31.2"
 zip = { version = "=8.6.0", default-features = false, features = ["deflate"] }
 

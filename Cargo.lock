@@ -285,7 +285,6 @@ version = "0.1.0"
 dependencies = [
  "odf-package",
  "odf-projection",
- "odf-relaxng",
  "odf-validation",
  "odf-xml",
  "quick-xml",
@@ -293,7 +292,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "unicode-normalization",
  "xot",
  "zip",
 ]
