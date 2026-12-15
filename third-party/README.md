@@ -27,8 +27,9 @@ notices it, not left behind "just in case".
   crate's own license file(s) as shipped in its published source
   (`LICENSE*`, `COPYING*`, `UNLICENSE`, `NOTICE*`, or an
   `UPSTREAM-LICENSE-DECLARATION.json` note when the crate ships none).
-  Workspace member crates (`odf-core`, `odf-relaxng`, `odf-tool`) are not
-  included here — they are this repository, not third-party.
+  Workspace member crates (`odf-core`, `odf-package`, `odf-projection`,
+  `odf-relaxng`, `odf-tool`, `odf-validation`, `odf-xml`) are not included
+  here — they are this repository, not third-party.
 
 ## What is intentionally *not* here
 

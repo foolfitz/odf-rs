@@ -1,103 +1,125 @@
 # Architecture
 
-This document describes how the three crates and their internal modules
-fit together, what each major module in `odf-core` is responsible for,
-the boundary `odf-relaxng` keeps around its underlying parsing engine,
-and the design properties the code enforces (and where).
+This document describes how the workspace's seven crates and their
+modules fit together, what each major module is responsible for, the
+boundary `odf-relaxng` keeps around its underlying parsing engine, and
+the design properties the code enforces (and where).
 
 ## Crate layering
 
 ```
-odf-tool  ──depends on──>  odf-core  ──depends on──>  odf-relaxng
+odf-tool
+  └─> odf-core
+        ├─> odf-validation ─> odf-xml, odf-package, odf-relaxng
+        ├─> odf-projection ─> odf-xml, odf-package
+        ├─> odf-xml ────────> odf-package
+        └─> odf-package
 ```
 
-This is a strict, one-directional path dependency chain (see each crate's
-`Cargo.toml`):
+Path dependencies point one way only, from the front end down to the
+leaves (see each crate's `Cargo.toml`):
 
-- `odf-relaxng` has no path dependency on either of the other two crates.
-  It is the leaf of the workspace.
-- `odf-core` depends on `odf-relaxng`. Within `odf-core`, the dependency
-  on `odf-relaxng` is isolated to a single production module,
-  `validation.rs` (two other modules, `foreign_content.rs` and
-  `projection.rs`, reference `odf-relaxng` types only inside their
-  `#[cfg(test)]` test modules).
-- `odf-tool` depends on `odf-core`'s public API (re-exported from
-  `crates/odf-core/src/lib.rs`) and adds its own top layer: a CLI
-  (`main.rs`) and a fixed JSON protocol (`protocol.rs` and
-  `protocol/engine.rs`, described in [`docs/protocol.md`](docs/protocol.md)).
+- `odf-package` and `odf-relaxng` have no path dependency on any other
+  workspace crate. They are the leaves of the workspace.
+- `odf-xml` depends on `odf-package`.
+- `odf-validation` depends on `odf-package`, `odf-xml`, and
+  `odf-relaxng`. The production dependency on `odf-relaxng` is
+  `validation.rs`; `foreign_content.rs` references `odf-relaxng` types
+  only inside its `#[cfg(test)]` test module.
+- `odf-projection` depends on `odf-package` and `odf-xml`; it has
+  `odf-relaxng` only as a dev-dependency, for its tests.
+- `odf-core` depends on `odf-package`, `odf-xml`, `odf-validation`, and
+  `odf-projection`, and re-exports their modules from
+  `crates/odf-core/src/lib.rs` at their `odf_core::` paths
+  (`odf_core::diagnostic`, `odf_core::xml`, `odf_core::validation`,
+  `odf_core::projection`, ...). Its `Cargo.toml` also lists
+  `odf-relaxng`, although none of its own modules reference it.
+- `odf-tool` depends on `odf-core`'s public API (including those
+  re-exports) and adds its own top layer: a CLI (`main.rs`) and a fixed
+  JSON protocol (`protocol.rs` and `protocol/engine.rs`, described in
+  [`docs/protocol.md`](docs/protocol.md)).
 
-All three crates set `unsafe_code = "forbid"` in their `[lints.rust]`
-table (`odf-relaxng` additionally has `#![forbid(unsafe_code)]` at the
-crate root), so none of them may contain `unsafe` blocks.
+`odf-package`, `odf-xml`, `odf-relaxng`, `odf-validation`, and
+`odf-projection` must also build for `x86_64-pc-windows-msvc`;
+`scripts/check.sh` runs a `cargo check` of them for that target.
+`odf-core` and `odf-tool` do not build for Windows (`workspace.rs` uses
+`openat2` through `rustix`).
 
-## `odf-core` module map
+Every crate sets `unsafe_code = "forbid"` in its `[lints.rust]` table
+(`odf-relaxng` additionally has `#![forbid(unsafe_code)]` at the crate
+root), so none of them may contain `unsafe` blocks.
 
-Within `odf-core`, tracing each module's own `use crate::...` statements
-gives a layering from low-level primitives up to the orchestration layer
-that the protocol calls into:
+## Module map
 
-**Base types** (depend on little or nothing else in the crate):
+Tracing each module's own `use crate::...` statements gives a layering
+from low-level primitives up to the orchestration layer that the protocol
+calls into. Each module is tagged with the crate it lives in. `odf-core`
+re-exports the modules of the other crates, so every public module below
+is reachable as `odf_core::<module>`.
 
-- **`diagnostic`** — `Diagnostic` and `PackageError`, the crate-wide
-  error/diagnostic type. Every other module reports failures through
+**Base types** (depend on little or nothing else):
+
+- **`diagnostic`** (`odf-package`) — `Diagnostic` and `PackageError`, the
+  workspace-wide error/diagnostic type. Every other module reports failures through
   this type; it is designed to be parsed stably by callers without
   leaking a host path or document content.
-- **`limits`** — `ResourceLimits` (the fixed `default-v1`
+- **`limits`** (`odf-package`) — `ResourceLimits` (the fixed `default-v1`
   resource profile: byte, entry-count, XML-depth, and time limits) and
   `ExecutionControl` (deadline and cancellation checking). See
   [`docs/protocol.md`](docs/protocol.md) for the concrete values.
-- **`request_path`** — `RequestPath`, which parses and rejects a
+- **`request_path`** (`odf-core`) — `RequestPath`, which parses and rejects a
   caller-supplied path string before it is used for any file access.
-- **`validation_diagnostic`** — the public validation report/diagnostic
+- **`validation_diagnostic`** (`odf-validation`) — the public validation report/diagnostic
   types (`ValidationCode`, `ValidationDiagnostic`,
   `PackageValidationReport`, ...) and their fixed sort order.
 
 **Package, ZIP, and manifest handling:**
 
-- **`zipraw`** — an independent, from-scratch reader of a ZIP archive's
+- **`zipraw`** (`odf-package`) — an independent, from-scratch reader of a ZIP archive's
   end-of-central-directory, central directory, and local headers, used
   to cross-check the results the `zip` crate's own decoder produces.
-- **`manifest`** — parses and validates `META-INF/manifest.xml` with a
+- **`manifest`** (`odf-package`) — parses and validates `META-INF/manifest.xml` with a
   bounded, namespace-aware `quick-xml` reader (fixed depth and namespace
   declaration limits).
-- **`inspect`** — combines `zipraw` and `manifest` (plus the `zip` crate
+- **`inspect`** (`odf-package`) — combines `zipraw` and `manifest` (plus the `zip` crate
   for decompression) into `inspect_package()`, producing a structural
   `InspectReport` for a package without requiring it to be schema-valid.
-- **`workspace`** — `Workspace` and `SourceIdentity`: opens a trusted
+- **`workspace`** (`odf-core`) — `Workspace` and `SourceIdentity`: opens a trusted
   root directory once, then resolves every further path through
   descriptor-relative lookups confined to that root (see "Workspace-relative
   path handling" below).
-- **`publish`** — low-level atomic, no-replace publish of a produced
+- **`publish`** (`odf-core`) — low-level atomic, no-replace publish of a produced
   output file (stage, `fsync`, `renameat` with no-replace semantics,
   clean up on failure).
-- **`roundtrip`** — `round_trip_package()`: rewrites one XML part of a
+- **`roundtrip`** (`odf-core`) — `round_trip_package()`: rewrites one XML part of a
   package and asserts that every other ZIP entry is preserved
   byte-for-byte.
 
 **XML handling:**
 
-- **`xml`** — namespace-aware XML preflight scanning (`quick-xml`, for
-  read-only safety pre-scans) and XML mutation/serialization built on an
-  `xot` document tree. Per the crate's own top-level doc comment, any XML
+- **`xml`** (`odf-xml`) — namespace-aware XML preflight scanning
+  (`quick-xml`, for read-only safety pre-scans) and XML
+  mutation/serialization built on an `xot` document tree. Per the
+  top-level doc comments of `odf-xml` and `odf-core`, any XML
   stream that is *mutated* must be serialized by the `xot` tree
   serializer; `quick-xml` is used only for read-only pre-scans and
   independent comparison.
-- **`semantic_compare`** — an independent, `quick-xml`-based semantic
+- **`semantic_compare`** (`odf-core`) — an independent, `quick-xml`-based semantic
   diff between two XML documents (element/attribute/text equivalence,
   modulo an expected, declared delta), used to check that a mutation
   changed only what it claimed to change.
-- **`foreign_content`** — filters non-ODF-namespace elements and
+- **`foreign_content`** (`odf-validation`) — filters non-ODF-namespace elements and
   attributes for the `extended-odf` conformance profile.
 
 **Validation:**
 
-- **`validation`** — orchestrates schema-version/profile routing and
+- **`validation`** (`odf-validation`) — orchestrates schema-version/profile routing and
   calls into `odf-relaxng` to validate a package's parts, assembling the
   public `PackageValidationReport`.
 
 **Read-only projection:**
 
-- **`projection`** — `project_text_document()`: projects an ODT
+- **`projection`** (`odf-projection`) — `project_text_document()`: projects an ODT
   document's `content.xml` + `styles.xml` into an ordered node outline,
   with a flattened, resolved computed style and per-property provenance
   attached to each node. Read-only; used by the protocol's `project`
@@ -107,21 +129,21 @@ that the protocol calls into:
 
 **Mutating operations:**
 
-- **`operations`** — the XML-layer mutations for the three original
+- **`operations`** (`odf-core`) — the XML-layer mutations for the three original
   "representative" production operations (`replace_text_block`,
   `set_cell_range_values`, `replace_text_frame_text`): parse target and
   precondition, mutate, and report.
-- **`style_operations`** — the XML-layer mutations for the four style
+- **`style_operations`** (`odf-core`) — the XML-layer mutations for the four style
   operations (`set_style_properties`, `create_paragraph_style`,
   `reanchor_paragraph_style`, `set_page_layout_properties`).
-- **`repair`** — the XML-layer mechanics for `repair` operations. Per its
+- **`repair`** (`odf-core`) — the XML-layer mechanics for `repair` operations. Per its
   own doc comment, the difference from `operations`/`style_operations` is
   one of *contract*, not mechanism: a repair operation additionally
   declares a measurable metric and declares which parts it may rewrite.
 
 **Orchestration:**
 
-- **`package_update`** — the top of the module graph. Ties together
+- **`package_update`** (`odf-core`) — the top of the module graph. Ties together
   `inspect`, `operations`/`style_operations`/`repair`, `projection`,
   `roundtrip`, `semantic_compare`, `validation`, `workspace`, `xml`, and
   `publish` into the full validated pipelines the protocol calls:
@@ -144,8 +166,8 @@ uses `quick-xml` internally for its own chunked XML scans, plus `zip` and
 
 None of these types, and no public function signature in the crate,
 exposes `oxixml_relaxng::*`, `xot::*`, `quick_xml::*`, or `zip::*` types
-(`xot` is not even a dependency of `odf-relaxng` — only `odf-core` depends
-on it). Concretely, `OdfSchema` holds its compiled `oxixml_relaxng::RelaxNg`
+(`xot` is not even a dependency of `odf-relaxng` — only `odf-xml`,
+`odf-validation`, `odf-projection`, and `odf-core` depend on it). Concretely, `OdfSchema` holds its compiled `oxixml_relaxng::RelaxNg`
 engine as a **private** field, and its doc comment states the intent
 directly: "the underlying engine type stays private." `OdfSchema::validate()`
 takes a local `XmlPart` and a `&str` and returns
@@ -156,11 +178,11 @@ defined in this crate.
 
 | Property | Enforced in |
 | --- | --- |
-| **Fail-closed behaviour** — an input that is malformed, ambiguous, or outside a declared contract is rejected rather than guessed at | `crates/odf-core/src/operations.rs`, `style_operations.rs`, `repair.rs`, `projection.rs`, `xml.rs`; `crates/odf-relaxng/src/diagnostic.rs`; `crates/odf-tool/src/protocol/engine.rs`. For example, the protocol's `valid_operation_request()`/`valid_repair_operation_request()` (`crates/odf-tool/src/protocol.rs`) accept only an exact, closed list of `(name, version)` pairs and reject everything else, including every earlier version of an operation. |
-| **Resource limits** — fixed, non-configurable byte, entry-count, XML-depth/attribute/name, request/response, and wall-clock limits | `crates/odf-core/src/limits.rs` defines `ResourceLimits` and `ExecutionControl`; `xml.rs`, `inspect.rs`, `manifest.rs`, and `validation.rs` enforce the individual boundaries and report a `LIMIT_*`/`XML_LIMIT_*` code on the ones they exceed (see [`docs/protocol.md`](docs/protocol.md) for the full table). |
+| **Fail-closed behaviour** — an input that is malformed, ambiguous, or outside a declared contract is rejected rather than guessed at | `crates/odf-core/src/operations.rs`, `style_operations.rs`, `repair.rs`; `crates/odf-projection/src/projection.rs`; `crates/odf-xml/src/xml.rs`; `crates/odf-relaxng/src/diagnostic.rs`; `crates/odf-tool/src/protocol/engine.rs`. For example, the protocol's `valid_operation_request()`/`valid_repair_operation_request()` (`crates/odf-tool/src/protocol.rs`) accept only an exact, closed list of `(name, version)` pairs and reject everything else, including every earlier version of an operation. |
+| **Resource limits** — fixed, non-configurable byte, entry-count, XML-depth/attribute/name, request/response, and wall-clock limits | `crates/odf-package/src/limits.rs` defines `ResourceLimits` and `ExecutionControl`; `crates/odf-xml/src/xml.rs`, `crates/odf-package/src/inspect.rs` and `manifest.rs`, and `crates/odf-validation/src/validation.rs` enforce the individual boundaries and report a `LIMIT_*`/`XML_LIMIT_*` code on the ones they exceed (see [`docs/protocol.md`](docs/protocol.md) for the full table). |
 | **Workspace-relative path handling** — a caller only ever supplies a path relative to a trusted root; that root itself is never caller-controlled | `crates/odf-core/src/request_path.rs` (`RequestPath::parse` rejects absolute paths, `.`/`..` components, embedded NUL/`\`/`:`, and overlong paths/components) together with `crates/odf-core/src/workspace.rs` (`Workspace::open`/`open_source` resolve every path with `openat2` under `ResolveFlags::BENEATH \| NO_SYMLINKS \| NO_MAGICLINKS`, and additionally reject non-regular files and hard-linked sources). `odf-tool`'s CLI and protocol layer (`crates/odf-tool/src/main.rs`, `crates/odf-tool/src/protocol/engine.rs`) never open a file except through this pair. |
-| **Deterministic output** — the same input and operation produce the same output bytes | `crates/odf-core/src/package_update.rs` copies every ZIP entry it does not mutate with `raw_copy_file()` (the compressed bytes are copied as-is, not decompressed and re-encoded), and `crates/odf-core/src/roundtrip.rs` asserts byte-for-byte equality of every such entry between source and output; the mutated XML part is always serialized through the single, fixed `xot` tree serializer in `crates/odf-core/src/xml.rs` (with a fixed `TOKEN_PARAMETERS`), never through a path that could vary run to run. The protocol's canonical plan hashing (`crates/odf-tool/src/protocol/canonical.rs`, an RFC 8785–style canonical JSON serializer with sorted object keys) depends on the same operation producing the same canonical request bytes for its plan/commit hash check to be meaningful. |
-| **`unsafe_code = "forbid"`** | The `[lints.rust]` table in each crate's `Cargo.toml` (`odf-core`, `odf-relaxng`, `odf-tool`); `odf-relaxng` additionally has `#![forbid(unsafe_code)]` in `crates/odf-relaxng/src/lib.rs`. |
+| **Deterministic output** — the same input and operation produce the same output bytes | `crates/odf-core/src/package_update.rs` copies every ZIP entry it does not mutate with `raw_copy_file()` (the compressed bytes are copied as-is, not decompressed and re-encoded), and `crates/odf-core/src/roundtrip.rs` asserts byte-for-byte equality of every such entry between source and output; the mutated XML part is always serialized through the single, fixed `xot` tree serializer in `crates/odf-xml/src/xml.rs` (with a fixed `TOKEN_PARAMETERS`), never through a path that could vary run to run. The protocol's canonical plan hashing (`crates/odf-tool/src/protocol/canonical.rs`, an RFC 8785–style canonical JSON serializer with sorted object keys) depends on the same operation producing the same canonical request bytes for its plan/commit hash check to be meaningful. |
+| **`unsafe_code = "forbid"`** | The `[lints.rust]` table in each crate's `Cargo.toml` (`odf-core`, `odf-package`, `odf-projection`, `odf-relaxng`, `odf-tool`, `odf-validation`, `odf-xml`); `odf-relaxng` additionally has `#![forbid(unsafe_code)]` in `crates/odf-relaxng/src/lib.rs`. |
 
 ## `odf-tool`'s own layers
 

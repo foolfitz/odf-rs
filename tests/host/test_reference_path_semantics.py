@@ -6,7 +6,7 @@ provenance and decode ordering are **not** exercisable at the protocol level
 — the scan domain used to be frozen to the five `STANDARD_PARTS` parts, so a
 directory name containing `%` was never scanned. Those two keys are instead
 covered by direct-call Rust unit tests in
-`crates/odf-core/src/validation.rs`, which explicitly record that they only
+`crates/odf-validation/src/validation.rs`, which explicitly record that they only
 prove resolution is correct **if** that state occurs, not that the state
 occurs.
 

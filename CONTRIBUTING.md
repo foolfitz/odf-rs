@@ -3,8 +3,10 @@
 ## Prerequisites
 
 - **Rust.** `rust-toolchain.toml` pins a development toolchain
-  (`channel = "1.96.0"`, target `x86_64-unknown-linux-gnu`) so
-  contributors build with a consistent compiler. The workspace's
+  (`channel = "1.96.0"`, targets `x86_64-unknown-linux-gnu` and
+  `x86_64-pc-windows-msvc`) so contributors build with a consistent
+  compiler. The Windows target is used only by `scripts/check.sh`'s
+  `cargo check` of the read-side crates. The workspace's
   **minimum supported Rust version** is declared separately, in the
   workspace `Cargo.toml`'s `rust-version = "1.88"`.
 - **Python 3.10+, standard library only.** The host-level test suite
@@ -27,7 +29,10 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s tests/hos
 
 There is no CI. `scripts/check.sh` runs the whole local gate in the right
 order — `cargo fmt --check`, `cargo clippy -D warnings` (with and without
-the `protocol-test-operation` feature), the three commands above — and
+the `protocol-test-operation` feature), a `cargo check --target
+x86_64-pc-windows-msvc` of the read-side crates (`odf-package`, `odf-xml`,
+`odf-relaxng`, `odf-validation`, `odf-projection`), the three commands
+above — and
 `scripts/check.sh --msrv` also runs the Rust tests on the MSRV toolchain.
 Run it before committing a change to dependencies, the protocol, or
 anything you intend to release.

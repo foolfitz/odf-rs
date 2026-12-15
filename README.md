@@ -53,9 +53,13 @@ below.
 
 | Crate | Description |
 | --- | --- |
-| [`odf-core`](crates/odf-core) | Fail-closed checks, raw round-trip, and safe-publish core for ODF packages. Owns package/manifest/ZIP handling, namespace-aware XML mutation, validation orchestration, the computed-style projection, and the operation and repair implementations. |
-| [`odf-relaxng`](crates/odf-relaxng) | RELAX NG schema lock, routing, and diagnostics adapter for ODF profiles. Responsible only for schema locking, ODF-version/role routing, and stable schema diagnostics; package lint, manifest, and cross-part checks live in `odf-core`. |
+| [`odf-core`](crates/odf-core) | Fail-closed checks, raw round-trip, and safe-publish core for ODF packages. Owns workspace-relative path handling, atomic publish, the operation and repair implementations, and the validated package-update pipelines. Re-exports the modules of `odf-package`, `odf-xml`, `odf-validation`, and `odf-projection` at their `odf_core::` paths. |
+| [`odf-package`](crates/odf-package) | ZIP container reading, manifest, resource limits, and package inspection for ODF packages. Also owns `Diagnostic`/`PackageError`, the error type `odf-xml`, `odf-validation`, `odf-projection`, and `odf-core` report failures through. |
+| [`odf-projection`](crates/odf-projection) | Read-only computed-style projection and table grids for ODF text documents, behind the protocol's `project` and `tables` actions. |
+| [`odf-relaxng`](crates/odf-relaxng) | RELAX NG schema lock, routing, and diagnostics adapter for ODF profiles. Responsible only for schema locking, ODF-version/role routing, and stable schema diagnostics; package lint, manifest, and cross-part checks live in `odf-package` and `odf-validation`. |
 | [`odf-tool`](crates/odf-tool) | Command-line tool and JSON protocol front end for `odf-core`. Exposes the `inspect`, `validate`, `round-trip`, and `protocol` subcommands described below. |
+| [`odf-validation`](crates/odf-validation) | Package validation for ODF documents: schema-version and conformance-profile routing, foreign-content filtering for `extended-odf`, RELAX NG validation through `odf-relaxng`, and the public validation report types. |
+| [`odf-xml`](crates/odf-xml) | Bounded XML pre-scans and namespace-aware XML mutation and serialization for ODF parts. |
 
 None of the crates are published to crates.io yet (`publish = false` in
 `Cargo.toml`); consume them as path or git dependencies for now.
