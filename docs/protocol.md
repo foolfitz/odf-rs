@@ -186,7 +186,7 @@ too.
   `capabilities` object described above. Requires at least one of
   `content.xml` or `styles.xml` to be present.
 - **`project`** — read-only. Returns a windowed slice of the computed-style
-  projection (see `crates/odf-core/src/projection.rs`): an ordered outline
+  projection (see `crates/odf-projection/src/projection.rs`): an ordered outline
   of nodes with their resolved style and per-property provenance for text
   and presentation documents. Presentation paragraph styles resolve the
   node, enclosing shape, and enclosing frame segments in that order before
@@ -417,7 +417,7 @@ Each table below lists every variant of the corresponding enum, in
 source order, confirmed by counting the enum's variants directly in its
 source file.
 
-### `ValidationCode` (`crates/odf-core/src/validation_diagnostic.rs`) — 13 codes
+### `ValidationCode` (`crates/odf-validation/src/validation_diagnostic.rs`) — 13 codes
 
 These appear in a `PackageValidationReport`'s `diagnostics`, produced by
 the `validate` action and by `odf-tool validate`.
@@ -511,7 +511,7 @@ Exit code by category: `protocol` → 2, `policy` → 2, `document` → 3,
 
 ## Resource limits
 
-`crates/odf-core/src/limits.rs`'s `ResourceLimits::default()` defines the
+`crates/odf-package/src/limits.rs`'s `ResourceLimits::default()` defines the
 fixed `default-v1` resource profile. None of these are
 configurable by a request — they are compiled-in constants.
 
@@ -531,7 +531,7 @@ configurable by a request — they are compiled-in constants.
 | Wall-clock deadline | 60 seconds | `DEADLINE_EXCEEDED` (core) / `RESOURCE_DEADLINE_EXCEEDED` (protocol) |
 | `repair` best-effort validation attempt threshold | 524,288 bytes (512 KiB) of validated XML | Not a rejection: the outcome is reported as undetermined, with cause `VALIDATION_NOT_ATTEMPTED_SIZE_LIMIT`, instead of starting the validation engine (see the `repair` action above) |
 
-`crates/odf-core/src/limits.rs` also defines a single classification
+`crates/odf-package/src/limits.rs` also defines a single classification
 function, `classify_resource_code()`, that recognizes `CANCELLED`,
 `DEADLINE_EXCEEDED`, and any code starting with `LIMIT_` or
 `XML_LIMIT_` as a resource/control condition — this is the one place in
