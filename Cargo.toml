@@ -8,6 +8,7 @@ members = [
     "crates/odf-projection",
     "crates/odf-core",
     "crates/odf-tool",
+    "crates/odfvalidator",
 ]
 
 [workspace.package]
