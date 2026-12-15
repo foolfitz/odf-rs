@@ -4,6 +4,7 @@ members = [
     "crates/odf-package",
     "crates/odf-xml",
     "crates/odf-relaxng",
+    "crates/odf-validation",
     "crates/odf-core",
     "crates/odf-tool",
 ]

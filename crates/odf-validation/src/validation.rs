@@ -114,7 +114,8 @@ pub(crate) const PARTS_FOR_SCHEMA_VALIDATION: [(XmlPart, &str); 5] = STANDARD_PA
 /// Relaxing any validation domain would inflate this measurement, and its
 /// threshold was calibrated against the definition **as it stood at the
 /// time** — the two must be re-evaluated together.
-pub(crate) const PARTS_FOR_VERDICT_BUDGET: [(XmlPart, &str); 5] = STANDARD_PARTS;
+#[doc(hidden)]
+pub const PARTS_FOR_VERDICT_BUDGET: [(XmlPart, &str); 5] = STANDARD_PARTS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum XlinkActuate {

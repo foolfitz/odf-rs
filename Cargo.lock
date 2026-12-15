@@ -285,6 +285,7 @@ version = "0.1.0"
 dependencies = [
  "odf-package",
  "odf-relaxng",
+ "odf-validation",
  "odf-xml",
  "quick-xml",
  "rustix",
@@ -328,6 +329,21 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "odf-validation"
+version = "0.1.0"
+dependencies = [
+ "odf-package",
+ "odf-relaxng",
+ "odf-xml",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "sha2",
+ "xot",
+ "zip",
 ]
 
 [[package]]

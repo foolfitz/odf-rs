@@ -10,6 +10,7 @@ license.workspace = true
 [dependencies]
 odf-package = { path = "../odf-package" }
 odf-relaxng = { path = "../odf-relaxng" }
+odf-validation = { path = "../odf-validation" }
 odf-xml = { path = "../odf-xml" }
 quick-xml = { version = "=0.41.0", default-features = false }
 rustix = { version = "=1.1.4", features = ["fs"] }

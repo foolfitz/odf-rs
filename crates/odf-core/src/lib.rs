@@ -4,7 +4,6 @@
 //! serializer; quick-xml is used only for read-only safety pre-scans and
 //! independent comparison.
 
-pub mod foreign_content;
 pub mod operations;
 pub mod package_update;
 pub mod projection;
@@ -15,12 +14,11 @@ pub mod resource_probe;
 pub mod roundtrip;
 pub mod semantic_compare;
 pub mod style_operations;
-pub mod validation;
-pub mod validation_diagnostic;
 pub mod workspace;
 
 // Modules split out into their own crates, re-exported at their old paths.
 pub use odf_package::{diagnostic, inspect, limits, manifest, zipraw};
+pub use odf_validation::{foreign_content, validation, validation_diagnostic};
 pub use odf_xml::xml;
 
 pub use diagnostic::{Diagnostic, PackageError, Result};
