@@ -6,7 +6,6 @@
 
 pub mod operations;
 pub mod package_update;
-pub mod projection;
 mod publish;
 pub mod repair;
 pub mod request_path;
@@ -18,6 +17,7 @@ pub mod workspace;
 
 // Modules split out into their own crates, re-exported at their old paths.
 pub use odf_package::{diagnostic, inspect, limits, manifest, zipraw};
+pub use odf_projection::projection;
 pub use odf_validation::{foreign_content, validation, validation_diagnostic};
 pub use odf_xml::xml;
 

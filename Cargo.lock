@@ -284,6 +284,7 @@ name = "odf-core"
 version = "0.1.0"
 dependencies = [
  "odf-package",
+ "odf-projection",
  "odf-relaxng",
  "odf-validation",
  "odf-xml",
@@ -306,6 +307,19 @@ dependencies = [
  "serde_json",
  "sha2",
  "unicode-normalization",
+ "zip",
+]
+
+[[package]]
+name = "odf-projection"
+version = "0.1.0"
+dependencies = [
+ "odf-package",
+ "odf-relaxng",
+ "odf-xml",
+ "serde",
+ "serde_json",
+ "xot",
  "zip",
 ]
 

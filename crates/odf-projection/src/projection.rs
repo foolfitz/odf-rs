@@ -741,7 +741,8 @@ pub const NODE_SPECS: &[NodeSpec] = &[
 /// this function's output against a full re-derivation from the reference
 /// table, so the two cannot silently diverge as the classification table
 /// changes.
-pub(crate) fn content_reference_carriers()
+#[doc(hidden)]
+pub fn content_reference_carriers()
 -> BTreeSet<(&'static str, &'static str, &'static str, &'static str)> {
     STYLE_REFERENCE_SOURCES
         .iter()
@@ -2473,7 +2474,8 @@ pub const STYLE_REFERENCE_SOURCES: &[RefSource] = &[
 /// **Attributes with no OASIS type (including `loext:*` extension
 /// attributes) always take the whole value** — that's a deliberate ruling,
 /// not something derived from the schema.
-pub(crate) const fn list_valued(attribute: (&str, &str)) -> bool {
+#[doc(hidden)]
+pub const fn list_valued(attribute: (&str, &str)) -> bool {
     // `matches!` can't compare `&str` inside a `const fn`, so this is spelled out by hand.
     let (namespace, local) = attribute;
     matches_ns_local(namespace, local, TEXT_NAMESPACE, "class-names")
@@ -2569,7 +2571,8 @@ type GatePosition = (
 ///
 /// Returns `((element ns, element local), (attribute ns, attribute local), is list-valued)`.
 /// Callers use this as a lookup table for a **single** tree walk.
-pub(crate) fn gate_positions(family: &str) -> BTreeSet<GatePosition> {
+#[doc(hidden)]
+pub fn gate_positions(family: &str) -> BTreeSet<GatePosition> {
     STYLE_REFERENCE_SOURCES
         .iter()
         .filter(|source| {
@@ -2623,7 +2626,8 @@ fn collect_declared_names(xot: &Xot, document: Node, names: &mut BTreeSet<String
     }
 }
 
-pub(crate) fn classify_reference(
+#[doc(hidden)]
+pub fn classify_reference(
     part: &str,
     element: (&str, &str),
     attribute: (&str, &str),

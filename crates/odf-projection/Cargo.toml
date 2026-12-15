@@ -1,0 +1,27 @@
+[package]
+name = "odf-projection"
+version = "0.1.0"
+description = "Read-only computed-style projection and table grids for ODF text documents"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+odf-package = { path = "../odf-package" }
+odf-xml = { path = "../odf-xml" }
+serde = { version = "1", features = ["derive"] }
+xot = "=0.31.2"
+
+[dev-dependencies]
+odf-relaxng = { path = "../odf-relaxng" }
+serde_json = "1"
+zip = { version = "=8.6.0", default-features = false, features = ["deflate"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+# Error types carry structured diagnostics and are public API; boxing them
+# to shrink `Result` is a deliberate non-goal.
+result_large_err = "allow"

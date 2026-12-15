@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 odf-package = { path = "../odf-package" }
+odf-projection = { path = "../odf-projection" }
 odf-relaxng = { path = "../odf-relaxng" }
 odf-validation = { path = "../odf-validation" }
 odf-xml = { path = "../odf-xml" }
