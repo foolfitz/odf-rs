@@ -32,6 +32,17 @@ notices it, not left behind "just in case".
   `odfvalidator-capi`) are not included here — they are this repository,
   not third-party.
 
+- `licenses/rust-std/<channel>/<name>-<version>/` — license texts of the
+  crates the Rust standard library links into the static library that
+  `scripts/build-capi-archive.sh` builds, for those crates the toolchain's
+  own notice (`share/doc/rust/COPYRIGHT-library.html`, shipped with the
+  archive) does not list. `<channel>` is the `rust-toolchain.toml` channel;
+  the versions are that toolchain's (its `library/Cargo.lock`, which the
+  `rust-src` component carries). Each directory holds the crate's own
+  license file(s) as shipped in its published source, by the same rule as
+  `licenses/crates/`. The build script fails when a standard library crate
+  in the archive is covered neither by that notice nor here.
+
 ## What is intentionally *not* here
 
 This repository no longer runs external Java/Python validators (jing, the
