@@ -1,0 +1,31 @@
+[package]
+name = "odfvalidator-capi"
+version = "0.1.0"
+description = "C ABI of the odfvalidator product: a static library and a hand-written header"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+# `staticlib` is what C and C++ hosts link; `lib` lets the unit tests and the
+# Windows `cargo check` build the crate as ordinary Rust. No `cdylib`.
+crate-type = ["staticlib", "lib"]
+
+[features]
+# Test-only. A path ending in `.odfv-inject-panic` makes `odfv_validate_path`
+# panic inside its guard. Never enable it in a build that ships.
+panic-injection = []
+
+# Only `odfvalidator`: this crate holds no code that opens or reads a document.
+[dependencies]
+odfvalidator = { path = "../odfvalidator" }
+
+# The one workspace crate without `unsafe_code = "forbid"`: it is the FFI
+# boundary. Every unsafe operation sits in an explicit, commented block.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+missing_safety_doc = "deny"
+undocumented_unsafe_blocks = "deny"

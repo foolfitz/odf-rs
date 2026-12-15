@@ -9,6 +9,7 @@ members = [
     "crates/odf-core",
     "crates/odf-tool",
     "crates/odfvalidator",
+    "crates/odfvalidator-capi",
 ]
 
 [workspace.package]
