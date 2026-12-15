@@ -4,7 +4,7 @@
 # Local quality gate. There is no CI; run this before committing a change to
 # dependencies, the protocol, or anything you intend to release.
 #
-#   scripts/check.sh           formatting, clippy, Rust tests, host tests
+#   scripts/check.sh           formatting, clippy, Windows check, Rust tests, host tests
 #   scripts/check.sh --msrv    additionally run the Rust tests on the MSRV toolchain
 #
 # Steps run in a fixed order: the host suite needs the feature-built odf-tool,
@@ -31,6 +31,11 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 
 step "cargo clippy (protocol-test-operation feature)"
 cargo clippy --workspace --all-targets --locked --features odf-tool/protocol-test-operation -- -D warnings
+
+# The read-side crates carry no platform-specific code; keep them building for
+# Windows. odf-core and odf-tool are Linux-only (openat2 via rustix).
+step "cargo check for Windows (read-side crates)"
+cargo check --target x86_64-pc-windows-msvc --locked -p odf-package -p odf-xml -p odf-relaxng -p odf-validation -p odf-projection
 
 step "Rust tests"
 cargo test --workspace --all-targets --locked
