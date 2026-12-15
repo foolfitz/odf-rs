@@ -18,10 +18,10 @@ pub mod style_operations;
 pub mod validation;
 pub mod validation_diagnostic;
 pub mod workspace;
-pub mod xml;
 
 // Modules split out into their own crates, re-exported at their old paths.
 pub use odf_package::{diagnostic, inspect, limits, manifest, zipraw};
+pub use odf_xml::xml;
 
 pub use diagnostic::{Diagnostic, PackageError, Result};
 pub use inspect::{EntryObservation, InspectReport, inspect_package, source_fingerprint};

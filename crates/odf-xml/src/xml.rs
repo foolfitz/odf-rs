@@ -479,7 +479,8 @@ pub fn replace_bookmark_text(
 /// `xot` version does not expand character references inside `xmlns` values during
 /// parsing — that value passes through byte-for-byte. This is likewise
 /// version-sensitive internal behavior, pinned down by a test.
-pub(crate) fn serialize_tree_to_string(
+#[doc(hidden)]
+pub fn serialize_tree_to_string(
     xot: &Xot,
     document: Node,
 ) -> std::result::Result<String, xot::Error> {
@@ -954,8 +955,9 @@ mod tests {
         );
     }
 
-    /// Structural check: outside this file's central helper, production source must
-    /// not have a second direct call site for `Xot::to_string()`.
+    /// Structural check: outside this file's central helper, production source in
+    /// any workspace crate must not have a second direct call site for
+    /// `Xot::to_string()`.
     ///
     /// A single unguarded call site tends to get copy-pasted; without pinning this
     /// down, the next new serialization point would repeat the same mistake.
@@ -963,9 +965,15 @@ mod tests {
     /// outside this assertion.
     #[test]
     fn production_code_has_a_single_call_site_for_to_string() {
-        let source_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+        // Every crate's `src` under the workspace `crates/` directory, not just this
+        // crate's: a call site moved into another crate must still be caught.
+        let crates_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut offenders = Vec::new();
-        let mut stack = vec![source_root.clone()];
+        let mut stack: Vec<PathBuf> = fs::read_dir(&crates_root)
+            .expect("read_dir")
+            .map(|entry| entry.expect("entry").path().join("src"))
+            .filter(|source_root| source_root.is_dir())
+            .collect();
         while let Some(path) = stack.pop() {
             for entry in fs::read_dir(&path).expect("read_dir") {
                 let entry = entry.expect("entry").path();
@@ -994,7 +1002,7 @@ mod tests {
                     if rest.starts_with(')') {
                         continue;
                     }
-                    let relative = entry.strip_prefix(&source_root).unwrap_or(&entry);
+                    let relative = entry.strip_prefix(&crates_root).unwrap_or(&entry);
                     offenders.push(format!("{}:{}", relative.display(), index + 1));
                 }
             }
@@ -1006,7 +1014,7 @@ mod tests {
              helper, got {offenders:?}"
         );
         assert!(
-            offenders[0].starts_with("xml.rs:"),
+            offenders[0].starts_with("odf-xml/src/xml.rs:"),
             "the sole call site must be inside the xml.rs helper, got {offenders:?}"
         );
     }
