@@ -283,6 +283,7 @@ dependencies = [
 name = "odf-core"
 version = "0.1.0"
 dependencies = [
+ "odf-package",
  "odf-relaxng",
  "quick-xml",
  "rustix",
@@ -291,6 +292,18 @@ dependencies = [
  "sha2",
  "unicode-normalization",
  "xot",
+ "zip",
+]
+
+[[package]]
+name = "odf-package"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "sha2",
+ "unicode-normalization",
  "zip",
 ]
 

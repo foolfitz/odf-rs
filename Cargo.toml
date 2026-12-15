@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/odf-package",
     "crates/odf-relaxng",
     "crates/odf-core",
     "crates/odf-tool",
