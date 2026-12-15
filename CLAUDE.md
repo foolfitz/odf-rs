@@ -20,7 +20,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s tests/hos
 
 - Everything at once (there is no CI): `scripts/check.sh` runs fmt, clippy
   (with and without the test feature), a Windows `cargo check` of the read-side
-  crates, the Rust tests, the feature build and
+  and validator crates, the Rust tests, the feature build and
   the host suite in the right order; `scripts/check.sh --msrv` adds the MSRV
   run. It takes over ten minutes.
 - Single Rust test: `cargo test -p <crate> <test_name>` (for example `-p odf-validation`;
