@@ -691,6 +691,7 @@ fn child_a_relative_path_names_the_file_it_named_at_entry() {
         std::fs::create_dir_all(directory).unwrap();
         std::fs::copy(fixture(source), directory.join("same.odt")).unwrap();
     }
+    let started = std::env::current_dir().unwrap();
     std::env::set_current_dir(&a).unwrap();
     let validator = Validator::new().unwrap();
     let release = hold(&validator);
@@ -705,7 +706,7 @@ fn child_a_relative_path_names_the_file_it_named_at_entry() {
     let meant = conformance_report(&a.join("same.odt"), &strict(), &Canceller::new());
     assert_eq!(meant.status, Status::Valid, "{}", to_json(&meant));
     assert_eq!(to_json(&report), to_json(&meant));
-    std::fs::remove_dir_all(&base).unwrap();
+    leave_and_remove(&base, &started);
     println!("relative path: the file named at entry");
 }
 
@@ -759,6 +760,19 @@ fn same_as_free(validator: &Validator, path: &Path, expected: Option<Status>) ->
         .map(|expected| format!("{label}: both {:?}, expected {expected:?}", free.status))
 }
 
+/// Leaves `base` for the directory the child started in (or the temporary
+/// directory), since some systems will not remove a process's working
+/// directory, then removes `base`. A failed removal does not decide the
+/// test: it is reported, and the directory is left behind.
+fn leave_and_remove(base: &Path, started: &Path) {
+    if std::env::set_current_dir(started).is_err() {
+        let _ = std::env::set_current_dir(std::env::temp_dir());
+    }
+    if let Err(error) = std::fs::remove_dir_all(base) {
+        println!("left behind: {} ({error})", base.display());
+    }
+}
+
 #[test]
 fn child_a_path_means_for_the_handle_what_it_means_for_the_free_function() {
     if !in_child() {
@@ -767,6 +781,7 @@ fn child_a_path_means_for_the_handle_what_it_means_for_the_free_function() {
     let base = std::env::temp_dir().join(format!("odfvalidator-paths-{}", std::process::id()));
     std::fs::create_dir_all(&base).unwrap();
     std::fs::copy(fixture("corpus/CORPUS-ODT-MIN.odt"), base.join("same.odt")).unwrap();
+    let started = std::env::current_dir().unwrap();
     std::env::set_current_dir(&base).unwrap();
     let validator = Validator::new().unwrap();
     let mut differences = Vec::new();
@@ -804,7 +819,7 @@ fn child_a_path_means_for_the_handle_what_it_means_for_the_free_function() {
         ));
         std::env::set_current_dir(&base).unwrap();
     }
-    std::fs::remove_dir_all(&base).unwrap();
+    leave_and_remove(&base, &started);
     assert!(differences.is_empty(), "{differences:#?}");
     println!("paths: the handle and the free function agree");
 }
