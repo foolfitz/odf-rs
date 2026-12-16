@@ -1031,6 +1031,7 @@ fn row_8_an_encrypted_entry_stops_validation() {
                 "UNSUPPORTED_ENCRYPTED_ENTRY",
             );
             assert_eq!(diagnostic.part.as_deref(), Some(name), "{flags:#06x}");
+            assert_eq!(diagnostic.cause, None, "{flags:#06x}");
         }
     }
     // The other flags the raw reader accepts do not stop validation.
@@ -1064,6 +1065,8 @@ fn row_8_a_manifest_encryption_marker_stops_validation() {
         "UNSUPPORTED_ENCRYPTED_PACKAGE",
     );
     assert_eq!(diagnostic.part.as_deref(), Some(MANIFEST));
+    // The reason is the code; there is no further cause.
+    assert_eq!(diagnostic.cause, None);
     assert_eq!(report.mimetype.as_deref(), Some(TEXT));
 }
 
@@ -1648,6 +1651,35 @@ fn row_23_a_manifest_that_lists_the_mimetype_file_or_itself_is_an_error() {
 }
 
 #[test]
+fn row_23_counts_one_error_per_declaration_and_row_26_adds_none() {
+    let listed = [
+        file_entry(MIMETYPE, "text/plain"),
+        file_entry(MIMETYPE, "text/plain"),
+        file_entry(MANIFEST, "text/xml"),
+    ]
+    .concat();
+    for version in ["1.1", "1.3"] {
+        let entries = with(
+            document(version),
+            Entry::stored(MANIFEST, manifest(version, &listed)),
+        );
+        let report = package_report(&entries, strict());
+        assert_status(&report, Status::Invalid);
+        assert_eq!(
+            findings(&report),
+            [(
+                "ODF_MANIFEST_LISTS_PACKAGE_FILE",
+                Severity::Error,
+                Region::Manifest,
+                Some(MANIFEST)
+            ); 3],
+            "{}",
+            json(&report)
+        );
+    }
+}
+
+#[test]
 fn row_24_an_unlisted_file_is_an_error_from_odf_1_2_and_a_warning_before() {
     let report = file_report("invalid/INVALID-PATH-SYMLINK.odt", strict());
     assert_status(&report, Status::Invalid);
@@ -2095,6 +2127,99 @@ fn rows_27_and_28_a_directory_declared_as_formula_and_as_another_type_gets_both(
             let once = package_report(&declared_object(&[media_type], content_xml), options);
             assert_eq!(twice, once, "{}\n{}", json(&twice), json(&once));
         }
+    }
+}
+
+#[test]
+fn row_27_the_part_rules_apply_to_sub_document_parts_too() {
+    let object = |entry: Entry| {
+        let listed = [
+            file_entry("Object 1/", SPREADSHEET),
+            file_entry("Object 1/content.xml", "text/xml"),
+        ]
+        .concat();
+        let mut entries = with(
+            document("1.3"),
+            Entry::stored(MANIFEST, manifest("1.3", &listed)),
+        );
+        entries.push(entry);
+        entries
+    };
+    let name = "Object 1/content.xml";
+    let body = spreadsheet_content("1.3", "<text:p>1</text:p>");
+    // Row 1: a deflate stream without its final block, and one followed by
+    // other bytes.
+    let finished = deflate_raw(body.as_bytes(), flate2::FlushCompress::Finish);
+    let mut trailing = finished.clone();
+    trailing.extend_from_slice(b"not part of the stream");
+    for payload in [
+        deflate_raw(body.as_bytes(), flate2::FlushCompress::Sync),
+        trailing,
+    ] {
+        let report = package_report(
+            &object(Entry::deflate_stream(name, &body, payload)),
+            strict(),
+        );
+        let diagnostic = assert_stopped(
+            &report,
+            UndeterminedKind::Other,
+            "ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR",
+        );
+        assert_eq!(diagnostic.part.as_deref(), Some(name));
+    }
+    // The control: the complete stream.
+    let report = package_report(
+        &object(Entry::deflate_stream(name, &body, finished)),
+        strict(),
+    );
+    assert_status(&report, Status::Valid);
+    // Row 11: an empty part, and a part with a second root element.
+    let declaration = r#"<?xml version="1.0" encoding="UTF-8"?>"#;
+    let element = body.strip_prefix(declaration).unwrap();
+    for xml in [String::new(), format!("{body}{element}")] {
+        let report = package_report(&object(Entry::stored(name, xml)), strict());
+        assert_status(&report, Status::Invalid);
+        assert_eq!(
+            findings(&report),
+            [("XML_MALFORMED", Severity::Error, Region::Other, Some(name))],
+            "{}",
+            json(&report)
+        );
+        assert_eq!(validated(&report), [MANIFEST, "content.xml", "styles.xml"]);
+    }
+    // Row 6: a reference in a namespace declaration.
+    let reference = body.replacen("xmlns:office:1.0", "xmlns:office:1.&#48;", 1);
+    let report = package_report(&object(Entry::stored(name, reference)), strict());
+    let diagnostic = assert_stopped(
+        &report,
+        UndeterminedKind::Other,
+        "XML_NAMESPACE_REFERENCE_UNSUPPORTED",
+    );
+    assert_eq!(diagnostic.part.as_deref(), Some(name));
+}
+
+#[test]
+fn row_27_only_a_directory_declaration_is_a_sub_document() {
+    // The ODF Toolkit validator has no such condition: it would read
+    // `Objectcontent.xml` here. A sub-document is a document in a
+    // directory, so only a full path ending in `/` is one.
+    let bad = spreadsheet_content("1.3", "<text:p>1</text:p><text:no-such-element/>");
+    let listed = [
+        file_entry("Object", SPREADSHEET),
+        file_entry("Objectcontent.xml", "text/xml"),
+    ]
+    .concat();
+    let mut entries = with(
+        document("1.3"),
+        Entry::stored(MANIFEST, manifest("1.3", &listed)),
+    );
+    entries.push(Entry::stored("Object", "not a directory"));
+    entries.push(Entry::stored("Objectcontent.xml", bad));
+    for options in [strict(), extended()] {
+        let report = package_report(&entries, options);
+        assert_status(&report, Status::Valid);
+        assert!(report.diagnostics.is_empty(), "{}", json(&report));
+        assert!(!validated(&report).contains(&"Objectcontent.xml"));
     }
 }
 
