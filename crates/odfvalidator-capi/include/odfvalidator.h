@@ -116,7 +116,10 @@ void odfv_validator_free(odfv_validator *validator);
 
 /*
  * Validates the file at utf8_path on the validator's own thread; the calling
- * thread waits for it. Always returns a report, which the caller frees with
+ * thread waits for it. The file is opened, and checked to be a regular
+ * file, on the calling thread first, so a relative path is taken from the
+ * calling thread's working directory at the call, and a FIFO without a
+ * writer blocks the calling thread in the open. Always returns a report, which the caller frees with
  * odfv_report_free. An undetermined report carries one diagnostic that says
  * why: for example ODF_MIMETYPE_NOT_ODF when the package is not an ODF
  * package, a ZIP or XML code when it cannot be read, or

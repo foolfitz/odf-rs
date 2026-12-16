@@ -283,8 +283,9 @@ impl ConformanceReport {
 /// A path that cannot be opened, or is not a regular file, gives an
 /// undetermined report with `ODF_VALIDATOR_FAILURE` and cause
 /// `SOURCE_OPEN_FAILED`, `SOURCE_STAT_FAILED` or `SOURCE_NOT_REGULAR_FILE`.
-/// The file type is checked after opening, so a FIFO without a writer blocks
-/// in the open; checking the path before opening it is still to do.
+/// The file type is checked after opening, on the calling thread, so a FIFO
+/// without a writer blocks the caller in the open; checking the path before
+/// opening it is still to do.
 /// Resource limits are the fixed `default-v1` profile. `canceller` can stop
 /// the call from another thread.
 ///
@@ -307,15 +308,35 @@ pub fn conformance_report(
 ) -> ConformanceReport {
     let control = ExecutionControl::new(options.deadline);
     let _registration = canceller.register(&control);
-    report_for_path(path, options, &control, &mut SchemaCache::default())
+    match open_source(path) {
+        Ok(file) => report_from_file(&file, options, &control, &mut SchemaCache::default()),
+        Err(report) => report,
+    }
 }
 
-/// A job on a validator's worker: as [`conformance_report`], with the
-/// worker's cache and a `control` that started when the call entered. A
-/// cancel or a deadline that came while the job waited in the queue stops
-/// it before its source is opened.
+/// Opens the source and checks that it is a regular file, or gives the
+/// report for a source that cannot be read. Both routes do this first, on
+/// the calling thread: [`conformance_report`], and [`crate::Validator`]
+/// before it queues the job, so the worker reads the file the caller's
+/// path named when the call entered.
+pub(crate) fn open_source(path: &Path) -> Result<File, ConformanceReport> {
+    let file =
+        File::open(path).map_err(|_| ConformanceReport::validator_failure("SOURCE_OPEN_FAILED"))?;
+    match file.metadata() {
+        Ok(metadata) if metadata.is_file() => Ok(file),
+        Ok(_) => Err(ConformanceReport::validator_failure(
+            "SOURCE_NOT_REGULAR_FILE",
+        )),
+        Err(_) => Err(ConformanceReport::validator_failure("SOURCE_STAT_FAILED")),
+    }
+}
+
+/// A job on a validator's worker: as [`conformance_report`] after its open,
+/// with the worker's cache and a `control` that started when the call
+/// entered. A cancel or a deadline that came while the job waited in the
+/// queue stops it before its source is read.
 pub(crate) fn report_for_job(
-    path: &Path,
+    file: &File,
     options: &ConformanceOptions,
     control: &ExecutionControl,
     canceller: &Canceller,
@@ -326,28 +347,19 @@ pub(crate) fn report_for_job(
         let abort = stop_for(error, None);
         return ConformanceReport::undetermined(abort.kind, abort.diagnostic, Metadata::default());
     }
-    report_for_path(path, options, control, schemas)
+    report_from_file(file, options, control, schemas)
 }
 
-/// The one report path, from opening the source: [`conformance_report`]
-/// with a new cache, and [`report_for_job`] with a worker's. `control`
-/// already runs, and is registered with the caller's canceller for as long
-/// as this call runs.
-fn report_for_path(
-    path: &Path,
+/// The one report path, from the open source: [`conformance_report`] with a
+/// new cache, and [`report_for_job`] with a worker's. `control` already
+/// runs, and is registered with the caller's canceller for as long as this
+/// call runs.
+fn report_from_file(
+    file: &File,
     options: &ConformanceOptions,
     control: &ExecutionControl,
     schemas: &mut SchemaCache,
 ) -> ConformanceReport {
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(_) => return ConformanceReport::validator_failure("SOURCE_OPEN_FAILED"),
-    };
-    match file.metadata() {
-        Ok(metadata) if metadata.is_file() => {}
-        Ok(_) => return ConformanceReport::validator_failure("SOURCE_NOT_REGULAR_FILE"),
-        Err(_) => return ConformanceReport::validator_failure("SOURCE_STAT_FAILED"),
-    }
     report_from_reader(&mut BufReader::new(file), options, control, schemas)
 }
 

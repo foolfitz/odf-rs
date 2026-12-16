@@ -1,8 +1,10 @@
 //! A validator: one worker thread that runs every validation of the handle.
 //!
 //! [`Validator::new`] starts the worker, with a stack of
-//! [`WORKER_STACK_BYTES`]. Every [`Validator::validate`] call hands its job
-//! to the worker and waits for the report, so validation never runs on the
+//! [`WORKER_STACK_BYTES`]. Every [`Validator::validate`] call opens the
+//! source on the calling thread and checks that it is a regular file, as
+//! [`crate::conformance_report`] does first, then hands the open file to the
+//! worker and waits for the report: reading and validating never run on the
 //! calling thread. The worker keeps the embedded catalog and the schemas it
 //! compiled, keyed by (version, role), for as long as the validator lives:
 //! those hold `Rc`s, and never leave the worker.
@@ -11,12 +13,15 @@
 //! threads at the same time run one after another on its worker, in the
 //! order they arrive.
 
-use crate::conformance::{SchemaCache, report_for_job};
+use crate::conformance::{SchemaCache, open_source, report_for_job};
 use crate::quiet::{catch_in_quiet_scope, install_quiet_hook};
 use crate::{Canceller, ConformanceOptions, ConformanceReport};
 use odf_package::limits::ExecutionControl;
+use std::fs::File;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 #[cfg(test)]
 use std::sync::mpsc::SyncSender;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -33,9 +38,6 @@ const WORKER_NAME: &str = "odfvalidator";
 /// The cause of the undetermined report (`ODF_VALIDATOR_FAILURE`) a call
 /// gets when the validator's worker thread is gone.
 pub const CAUSE_WORKER_UNAVAILABLE: &str = "WORKER_UNAVAILABLE";
-
-/// The cause [`crate::conformance_report`] gives a path it cannot open.
-const CAUSE_SOURCE_OPEN_FAILED: &str = "SOURCE_OPEN_FAILED";
 
 /// The cause of the undetermined report (`ODF_VALIDATOR_FAILURE`) for a
 /// panic the worker caught; the same cause the report gives a panic in the
@@ -79,13 +81,26 @@ enum Request {
 
 #[derive(Debug)]
 struct Job {
-    path: PathBuf,
+    source: Source,
     options: ConformanceOptions,
     /// Started on the calling thread when the call entered.
     control: ExecutionControl,
     reply: ReplySender,
+    /// The path the caller gave, to tell jobs apart in the probe.
+    #[cfg(test)]
+    path: PathBuf,
     #[cfg(test)]
     probe: Arc<Probe>,
+}
+
+/// What a job reads.
+#[derive(Debug)]
+enum Source {
+    /// Opened on the calling thread, and checked to be a regular file.
+    File(File),
+    /// A path that ends in [`PANIC_INJECTION_SUFFIX`]: the worker panics.
+    #[cfg(any(test, feature = "panic-injection"))]
+    InjectedPanic,
 }
 
 /// Test only: the order in which a validator's jobs were queued and
@@ -236,28 +251,35 @@ impl Validator {
         })
     }
 
-    /// [`crate::conformance_report`] on the worker, with the schemas it
-    /// keeps; the same report. The deadline counts from entry into this
-    /// call, so time spent waiting behind another call on this validator
-    /// counts. If the worker is gone, the report is undetermined with cause
-    /// [`CAUSE_WORKER_UNAVAILABLE`].
+    /// [`crate::conformance_report`], with the schemas the worker keeps; the
+    /// same report. The source is opened and checked to be a regular file
+    /// here, on the calling thread, so a relative path means what it means
+    /// to the caller at entry, and a FIFO without a writer blocks the caller
+    /// in the open. The worker reads the open file. The deadline counts from
+    /// entry into this call, so time spent waiting behind another call on
+    /// this validator counts. If the worker is gone, the report is
+    /// undetermined with cause [`CAUSE_WORKER_UNAVAILABLE`].
     #[must_use]
     pub fn validate(&self, path: &Path, options: &ConformanceOptions) -> ConformanceReport {
         let control = ExecutionControl::new(options.deadline);
-        // A relative path names a file in the calling thread's working
-        // directory as it is now, so it is made absolute here and not on
-        // the worker later. Only the working directory is read. A path
-        // that cannot be made absolute gets what a path that cannot be
-        // opened gets.
-        let Ok(path) = std::path::absolute(path) else {
-            return ConformanceReport::validator_failure(CAUSE_SOURCE_OPEN_FAILED);
+        let source = match injected_panic(path) {
+            Some(source) => source,
+            // Here, as the free function does first: the path means what it
+            // means to the caller now, and a FIFO without a writer blocks the
+            // caller, not the worker's queue.
+            None => match open_source(path) {
+                Ok(file) => Source::File(file),
+                Err(report) => return report,
+            },
         };
         let reply = Arc::new(Reply::default());
         let job = Job {
-            path,
+            source,
             options: *options,
             control,
             reply: ReplySender(Arc::clone(&reply)),
+            #[cfg(test)]
+            path: path.to_path_buf(),
             #[cfg(test)]
             probe: Arc::clone(&self.probe),
         };
@@ -346,19 +368,32 @@ fn serve(requests: &Receiver<Request>, canceller: &Canceller) {
     }
 }
 
+/// With the `panic-injection` feature (and in this crate's tests), a path
+/// ending in [`PANIC_INJECTION_SUFFIX`] is not opened: its job panics on the
+/// worker.
+#[cfg(any(test, feature = "panic-injection"))]
+fn injected_panic(path: &Path) -> Option<Source> {
+    path.to_str()
+        .is_some_and(|path| path.ends_with(PANIC_INJECTION_SUFFIX))
+        .then_some(Source::InjectedPanic)
+}
+
+#[cfg(not(any(test, feature = "panic-injection")))]
+fn injected_panic(_path: &Path) -> Option<Source> {
+    None
+}
+
 impl Job {
     fn run(&self, canceller: &Canceller, schemas: &mut SchemaCache) -> ConformanceReport {
         #[cfg(test)]
         self.probe.record(Stage::Started, &self.path);
-        #[cfg(any(test, feature = "panic-injection"))]
-        if self
-            .path
-            .to_str()
-            .is_some_and(|path| path.ends_with(PANIC_INJECTION_SUFFIX))
-        {
-            panic!("injected panic");
+        match &self.source {
+            Source::File(file) => {
+                report_for_job(file, &self.options, &self.control, canceller, schemas)
+            }
+            #[cfg(any(test, feature = "panic-injection"))]
+            Source::InjectedPanic => panic!("injected panic"),
         }
-        report_for_job(&self.path, &self.options, &self.control, canceller, schemas)
     }
 }
 

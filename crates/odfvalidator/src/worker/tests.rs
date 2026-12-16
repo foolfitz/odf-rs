@@ -65,6 +65,16 @@ impl Drop for Package {
     }
 }
 
+/// A copy of a fixture in a temporary file, removed on drop.
+fn copy_of(relative: &str, name: &str) -> Package {
+    let path = std::env::temp_dir().join(format!(
+        "odfvalidator-worker-{}-{name}.odt",
+        std::process::id()
+    ));
+    std::fs::copy(fixture(relative), &path).unwrap();
+    Package(path)
+}
+
 const NAMESPACES: &str = concat!(
     r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" "#,
     r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0""#
@@ -312,15 +322,11 @@ fn hold(validator: &Validator) -> mpsc::Sender<()> {
 #[test]
 fn calls_from_several_threads_run_one_after_another_in_arrival_order() {
     let validator = Validator::new().unwrap();
-    // Paths that do not exist: each job ends at the open.
-    let paths: Vec<PathBuf> = (0..8)
-        .map(|index| {
-            std::env::temp_dir().join(format!(
-                "odfvalidator-worker-{}-absent-{index}.odt",
-                std::process::id()
-            ))
-        })
+    // Eight files, to tell the jobs apart.
+    let copies: Vec<Package> = (0..8)
+        .map(|index| copy_of("corpus/CORPUS-ODT-MIN.odt", &format!("arrival-{index}")))
         .collect();
+    let paths: Vec<PathBuf> = copies.iter().map(|copy| copy.0.clone()).collect();
     let release = hold(&validator);
     let reports = thread::scope(|scope| {
         let calls: Vec<_> = paths
@@ -341,10 +347,7 @@ fn calls_from_several_threads_run_one_after_another_in_arrival_order() {
             .collect::<Vec<_>>()
     });
     for report in &reports {
-        assert_eq!(
-            to_json(report),
-            to_json(&ConformanceReport::validator_failure("SOURCE_OPEN_FAILED"))
-        );
+        assert_eq!(report.status, Status::Valid, "{}", to_json(report));
     }
     // The worker started them in the order they arrived.
     assert_eq!(validator.probe.started(), paths);
@@ -378,8 +381,9 @@ fn the_deadline_counts_the_wait_behind_another_call() {
 }
 
 #[test]
-fn a_job_whose_deadline_passed_in_the_queue_stops_before_its_source_is_opened() {
+fn a_job_whose_deadline_passed_in_the_queue_stops_before_its_source_is_read() {
     let validator = Validator::new().unwrap();
+    let valid = fixture("corpus/CORPUS-ODT-MIN.odt");
     let missing = std::env::temp_dir().join(format!(
         "odfvalidator-worker-{}-absent-expired.odt",
         std::process::id()
@@ -390,7 +394,7 @@ fn a_job_whose_deadline_passed_in_the_queue_stops_before_its_source_is_opened() 
     };
     let release = hold(&validator);
     let report = thread::scope(|scope| {
-        let call = scope.spawn(|| validator.validate(&missing, &budget));
+        let call = scope.spawn(|| validator.validate(&valid, &budget));
         validator.probe.wait_queued(1);
         // The budget runs out while the job waits.
         thread::sleep(Duration::from_millis(20));
@@ -400,23 +404,23 @@ fn a_job_whose_deadline_passed_in_the_queue_stops_before_its_source_is_opened() 
     assert_eq!(report.status, Status::Undetermined, "{}", to_json(&report));
     assert_eq!(report.diagnostics.len(), 1, "{}", to_json(&report));
     assert_eq!(report.diagnostics[0].code, "DEADLINE_EXCEEDED");
-    // The same report as a readable document that is over its budget
-    // before the first step.
+    // The free function's report for the same document over its budget.
     let expired = ConformanceOptions {
         deadline: Duration::ZERO,
         ..strict()
     };
-    let readable = conformance_report(
-        &fixture("corpus/CORPUS-ODT-MIN.odt"),
-        &expired,
-        &Canceller::new(),
-    );
+    let readable = conformance_report(&valid, &expired, &Canceller::new());
     assert_eq!(to_json(&report), to_json(&readable));
-    // Control: the free function is unchanged and opens the source first.
+    // A source that cannot be opened is answered on the calling thread, as
+    // the free function answers it, before any budget is looked at.
     let free = conformance_report(&missing, &expired, &Canceller::new());
     assert_eq!(
         to_json(&free),
         to_json(&ConformanceReport::validator_failure("SOURCE_OPEN_FAILED"))
+    );
+    assert_eq!(
+        to_json(&validator.validate(&missing, &expired)),
+        to_json(&free)
     );
 }
 
@@ -630,8 +634,7 @@ fn a_relative_path_names_the_file_it_named_at_entry() {
         stdout.contains("relative path: the file named at entry"),
         "{stdout}"
     );
-    // A path that cannot be made absolute gets the report of a path that
-    // cannot be opened, as the free function gives it.
+    // An empty path cannot be opened, on either route.
     let validator = Validator::new().unwrap();
     let empty = validator.validate(Path::new(""), &strict());
     let free = conformance_report(Path::new(""), &strict(), &Canceller::new());
@@ -639,5 +642,80 @@ fn a_relative_path_names_the_file_it_named_at_entry() {
     assert_eq!(
         empty.diagnostics[0].cause.as_deref(),
         Some("SOURCE_OPEN_FAILED")
+    );
+}
+
+/// The handle's report and the free function's, for one path from one
+/// caller: equal, or a line saying how they differ.
+fn same_as_free(validator: &Validator, path: &Path, expected: Status) -> Option<String> {
+    let handle = validator.validate(path, &strict());
+    let free = conformance_report(path, &strict(), &Canceller::new());
+    let label = format!(
+        "{} ({} bytes)",
+        path.display()
+            .to_string()
+            .chars()
+            .take(60)
+            .collect::<String>(),
+        path.as_os_str().len()
+    );
+    if to_json(&handle) != to_json(&free) {
+        return Some(format!(
+            "{label}: handle {}, free function {}",
+            to_json(&handle),
+            to_json(&free)
+        ));
+    }
+    (free.status != expected)
+        .then(|| format!("{label}: both {:?}, expected {expected:?}", free.status))
+}
+
+#[test]
+fn child_a_path_means_for_the_handle_what_it_means_for_the_free_function() {
+    if !in_child() {
+        return;
+    }
+    let base = std::env::temp_dir().join(format!("odfvalidator-paths-{}", std::process::id()));
+    std::fs::create_dir_all(base.join("d")).unwrap();
+    std::fs::create_dir_all(base.join("gone")).unwrap();
+    std::fs::copy(fixture("corpus/CORPUS-ODT-MIN.odt"), base.join("same.odt")).unwrap();
+    std::env::set_current_dir(&base).unwrap();
+    let validator = Validator::new().unwrap();
+    let mut differences = Vec::new();
+    // A final `/.` needs `same.odt` to be a directory: it cannot be opened,
+    // written relative or absolute. Control: the file itself.
+    for (path, expected) in [
+        (PathBuf::from("same.odt/."), Status::Undetermined),
+        (base.join("same.odt/."), Status::Undetermined),
+        (PathBuf::from("same.odt"), Status::Valid),
+    ] {
+        differences.extend(same_as_free(&validator, &path, expected));
+    }
+    // A relative path longer with the working directory in front of it than
+    // the system takes, but not on its own.
+    let long = format!("{}same.odt", "d/../".repeat(814));
+    differences.extend(same_as_free(&validator, Path::new(&long), Status::Valid));
+    // A working directory that has been removed: `..` still leads out of it.
+    std::env::set_current_dir(base.join("gone")).unwrap();
+    std::fs::remove_dir(base.join("gone")).unwrap();
+    differences.extend(same_as_free(
+        &validator,
+        Path::new("../same.odt"),
+        Status::Valid,
+    ));
+    std::env::set_current_dir(&base).unwrap();
+    std::fs::remove_dir_all(&base).unwrap();
+    assert!(differences.is_empty(), "{differences:#?}");
+    println!("paths: the handle and the free function agree");
+}
+
+#[test]
+fn a_path_means_for_the_handle_what_it_means_for_the_free_function() {
+    let child =
+        "worker::tests::child_a_path_means_for_the_handle_what_it_means_for_the_free_function";
+    let stdout = run_child(child, Duration::from_secs(60));
+    assert!(
+        stdout.contains("paths: the handle and the free function agree"),
+        "{stdout}"
     );
 }
