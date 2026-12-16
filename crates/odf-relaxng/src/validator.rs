@@ -16,6 +16,38 @@ pub struct OdfSchema {
     engine: RelaxNg,
 }
 
+/// The most bytes of engine text an [`EngineTextFinding`] carries.
+pub const ENGINE_TEXT_MAX_BYTES: usize = 512;
+
+/// A diagnostic and, if the engine reported it, the engine's own text for
+/// it: single-line (each control character is a space) and at most
+/// [`ENGINE_TEXT_MAX_BYTES`] bytes, ending in `...` if it was cut. The text
+/// may quote the document: element and attribute names, attribute values
+/// and text. Deliberately not serializable: copying it into any output is
+/// a separate decision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EngineTextFinding {
+    /// The same diagnostic [`OdfSchema::validate`] gives.
+    pub diagnostic: ValidationDiagnostic,
+    /// `None` when the engine did not report it: malformed XML, or a
+    /// manifest the adapter refuses before the engine runs.
+    pub engine_text: Option<String>,
+}
+
+/// [`ValidationReport`] with the engine's text kept for each diagnostic.
+/// Not serializable, like [`EngineTextFinding`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EngineTextReport {
+    /// The ODF part that was validated.
+    pub part: String,
+    /// The schema asset ID.
+    pub schema_asset_id: String,
+    /// Whether the document passed the selected schema; also false when the XML is malformed.
+    pub schema_valid: bool,
+    /// The findings, in the order [`ValidationReport::diagnostics`] has.
+    pub findings: Vec<EngineTextFinding>,
+}
+
 /// The stable validation result for a single XML part.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -62,6 +94,42 @@ impl OdfSchema {
     /// schema's role; an invalid document instead returns a normal report
     /// with `schema_valid = false`.
     pub fn validate(&self, part: XmlPart, xml: &str) -> Result<ValidationReport, AdapterError> {
+        let report = self.validate_part(part, xml, false)?;
+        Ok(ValidationReport {
+            part: report.part,
+            schema_asset_id: report.schema_asset_id,
+            schema_valid: report.schema_valid,
+            diagnostics: report
+                .findings
+                .into_iter()
+                .map(|finding| finding.diagnostic)
+                .collect(),
+        })
+    }
+
+    /// [`Self::validate`], keeping the engine's text for each diagnostic.
+    /// The diagnostics, their order and the verdict are those of
+    /// [`Self::validate`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::validate`].
+    pub fn validate_with_engine_text(
+        &self,
+        part: XmlPart,
+        xml: &str,
+    ) -> Result<EngineTextReport, AdapterError> {
+        self.validate_part(part, xml, true)
+    }
+
+    /// The one path both methods take. Without `keep_text`, no engine text
+    /// is copied.
+    fn validate_part(
+        &self,
+        part: XmlPart,
+        xml: &str,
+        keep_text: bool,
+    ) -> Result<EngineTextReport, AdapterError> {
         if part.schema_role() != self.identity.role {
             return Err(AdapterError::tool_failure(
                 DiagnosticCode::OdfValidatorFailure,
@@ -72,14 +140,14 @@ impl OdfSchema {
         let source_index = match SourceIndex::parse(xml) {
             Ok(index) => index,
             Err(error) => {
-                return Ok(ValidationReport {
+                return Ok(EngineTextReport {
                     part: part_name.to_owned(),
                     schema_asset_id: self.identity.asset_id.clone(),
                     schema_valid: false,
-                    diagnostics: vec![ValidationDiagnostic::xml_malformed(
-                        part_name,
-                        error.position,
-                    )],
+                    findings: vec![EngineTextFinding {
+                        diagnostic: ValidationDiagnostic::xml_malformed(part_name, error.position),
+                        engine_text: None,
+                    }],
                 });
             }
         };
@@ -101,26 +169,27 @@ impl OdfSchema {
                     }
                     for chunk in plan.chunks {
                         if let Err(errors) = self.engine.validate(&chunk) {
-                            let mut diagnostics = normalize_errors(
+                            let mut findings = normalize_errors(
                                 &errors,
                                 &source_index,
                                 part_name,
                                 &self.identity.asset_id,
+                                keep_text,
                             );
-                            sort_diagnostics(&mut diagnostics);
-                            return Ok(ValidationReport {
+                            sort_findings(&mut findings);
+                            return Ok(EngineTextReport {
                                 part: part_name.to_owned(),
                                 schema_asset_id: self.identity.asset_id.clone(),
                                 schema_valid: false,
-                                diagnostics,
+                                findings,
                             });
                         }
                     }
-                    return Ok(ValidationReport {
+                    return Ok(EngineTextReport {
                         part: part_name.to_owned(),
                         schema_asset_id: self.identity.asset_id.clone(),
                         schema_valid: true,
-                        diagnostics: Vec::new(),
+                        findings: Vec::new(),
                     });
                 }
             }
@@ -129,16 +198,19 @@ impl OdfSchema {
             match plan_manifest(&self.identity, xml) {
                 ManifestPlan::FullEngine(_) => {}
                 ManifestPlan::InvalidDirect(position) => {
-                    return Ok(ValidationReport {
+                    return Ok(EngineTextReport {
                         part: part_name.to_owned(),
                         schema_asset_id: self.identity.asset_id.clone(),
                         schema_valid: false,
-                        diagnostics: vec![ValidationDiagnostic::schema_invalid(
-                            part_name,
-                            &self.identity.asset_id,
-                            position,
-                            None,
-                        )],
+                        findings: vec![EngineTextFinding {
+                            diagnostic: ValidationDiagnostic::schema_invalid(
+                                part_name,
+                                &self.identity.asset_id,
+                                position,
+                                None,
+                            ),
+                            engine_text: None,
+                        }],
                     });
                 }
                 ManifestPlan::ToolFailure => {
@@ -150,55 +222,64 @@ impl OdfSchema {
                 ManifestPlan::Chunked(plan) => {
                     for chunk in plan.chunks {
                         if let Err(errors) = self.engine.validate(&chunk) {
-                            let mut diagnostics = normalize_errors(
+                            let mut findings = normalize_errors(
                                 &errors,
                                 &source_index,
                                 part_name,
                                 &self.identity.asset_id,
+                                keep_text,
                             );
-                            sort_diagnostics(&mut diagnostics);
-                            return Ok(ValidationReport {
+                            sort_findings(&mut findings);
+                            return Ok(EngineTextReport {
                                 part: part_name.to_owned(),
                                 schema_asset_id: self.identity.asset_id.clone(),
                                 schema_valid: false,
-                                diagnostics,
+                                findings,
                             });
                         }
                     }
-                    return Ok(ValidationReport {
+                    return Ok(EngineTextReport {
                         part: part_name.to_owned(),
                         schema_asset_id: self.identity.asset_id.clone(),
                         schema_valid: true,
-                        diagnostics: Vec::new(),
+                        findings: Vec::new(),
                     });
                 }
             }
         }
         let errors = match self.engine.validate(xml) {
             Ok(()) => {
-                return Ok(ValidationReport {
+                return Ok(EngineTextReport {
                     part: part_name.to_owned(),
                     schema_asset_id: self.identity.asset_id.clone(),
                     schema_valid: true,
-                    diagnostics: Vec::new(),
+                    findings: Vec::new(),
                 });
             }
             Err(errors) => errors,
         };
-        let mut diagnostics =
-            normalize_errors(&errors, &source_index, part_name, &self.identity.asset_id);
-        sort_diagnostics(&mut diagnostics);
-        Ok(ValidationReport {
+        let mut findings = normalize_errors(
+            &errors,
+            &source_index,
+            part_name,
+            &self.identity.asset_id,
+            keep_text,
+        );
+        sort_findings(&mut findings);
+        Ok(EngineTextReport {
             part: part_name.to_owned(),
             schema_asset_id: self.identity.asset_id.clone(),
             schema_valid: false,
-            diagnostics,
+            findings,
         })
     }
 }
 
-fn sort_diagnostics(diagnostics: &mut [ValidationDiagnostic]) {
-    diagnostics.sort_by(|left, right| {
+/// A stable sort on the diagnostic alone; the engine text is never part of
+/// the key.
+fn sort_findings(findings: &mut [EngineTextFinding]) {
+    findings.sort_by(|left, right| {
+        let (left, right) = (&left.diagnostic, &right.diagnostic);
         (
             left.category,
             left.part.as_str(),
@@ -221,7 +302,8 @@ fn normalize_errors(
     source_index: &SourceIndex<'_>,
     part_name: &str,
     asset_id: &str,
-) -> Vec<ValidationDiagnostic> {
+    keep_text: bool,
+) -> Vec<EngineTextFinding> {
     errors
         .iter()
         .map(|error| {
@@ -230,9 +312,39 @@ fn normalize_errors(
             let engine_position = error.position();
             let position = SourcePosition::new(engine_position.line, engine_position.column)
                 .or_else(|| kind.and_then(|kind| source_index.locate(kind, error.message())));
-            ValidationDiagnostic::schema_invalid(part_name, asset_id, position, subject)
+            EngineTextFinding {
+                diagnostic: ValidationDiagnostic::schema_invalid(
+                    part_name, asset_id, position, subject,
+                ),
+                engine_text: keep_text.then(|| engine_text(error.message())),
+            }
         })
         .collect()
+}
+
+/// The engine's message on one line and within [`ENGINE_TEXT_MAX_BYTES`]:
+/// each control character becomes a space, then a longer text is cut at a
+/// character boundary and ends in `...`, counted in the limit.
+fn engine_text(message: &str) -> String {
+    const MARK: &str = "...";
+    let text = message
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect::<String>();
+    if text.len() <= ENGINE_TEXT_MAX_BYTES {
+        return text;
+    }
+    let mut end = ENGINE_TEXT_MAX_BYTES - MARK.len();
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{MARK}", &text[..end])
 }
 
 fn compile_schema(identity: SchemaAssetIdentity, text: &str) -> Result<OdfSchema, AdapterError> {
@@ -427,6 +539,214 @@ mod tests {
                 assert_ne!(diagnostic.column, Some(0));
             }
         }
+    }
+
+    const FIXED_SENTENCE: &str = "Element or value is not allowed by the selected ODF schema";
+
+    fn document_schema() -> OdfSchema {
+        SchemaCatalog::load_from_repository_root(repository_root())
+            .unwrap()
+            .compile(OdfVersion::V1_3, SchemaRole::Document)
+            .unwrap()
+    }
+
+    /// An ODF 1.3 `content.xml` whose text holds `body`.
+    fn text_content(body: &str) -> String {
+        format!(
+            concat!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+                r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" "#,
+                r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3">"#,
+                r#"<office:body><office:text>{}</office:text></office:body></office:document-content>"#
+            ),
+            body
+        )
+    }
+
+    fn engine_texts(report: &EngineTextReport) -> Vec<&str> {
+        report
+            .findings
+            .iter()
+            .filter_map(|finding| finding.engine_text.as_deref())
+            .collect()
+    }
+
+    /// T1: the engine's text, which quotes the document, comes out of the
+    /// new method only.
+    #[test]
+    fn engine_text_reaches_the_new_method_and_never_validate() {
+        const SENTINEL: &str = "SENTINEL-7f3a9c";
+        let schema = document_schema();
+        let xml = text_content(&format!(
+            r#"<text:h text:outline-level="{SENTINEL}">x</text:h>"#
+        ));
+        let with_text = schema
+            .validate_with_engine_text(XmlPart::Content, &xml)
+            .unwrap();
+        assert!(!with_text.schema_valid);
+        assert!(
+            engine_texts(&with_text)
+                .iter()
+                .any(|text| text.contains(SENTINEL)),
+            "{with_text:?}"
+        );
+        let report = schema.validate(XmlPart::Content, &xml).unwrap();
+        assert!(!report.diagnostics.is_empty());
+        let json = serde_json::to_string(&report).unwrap();
+        assert!(!json.contains(SENTINEL), "{json}");
+        for diagnostic in &report.diagnostics {
+            assert_eq!(diagnostic.message, FIXED_SENTENCE);
+        }
+    }
+
+    /// T2: at most 512 bytes, cut at a character boundary, ending in `...`.
+    #[test]
+    fn engine_text_is_at_most_512_bytes() {
+        let schema = document_schema();
+        let value = "中".repeat(1_667);
+        assert!(value.len() >= 5_000);
+        let xml = text_content(&format!(
+            r#"<text:h text:outline-level="{value}">x</text:h><text:no-such-element/>"#
+        ));
+        let report = schema
+            .validate_with_engine_text(XmlPart::Content, &xml)
+            .unwrap();
+        let texts = engine_texts(&report);
+        assert!(texts.len() >= 2, "{report:?}");
+        for text in &texts {
+            assert!(text.len() <= ENGINE_TEXT_MAX_BYTES, "{} {text}", text.len());
+            assert!(std::str::from_utf8(text.as_bytes()).is_ok());
+        }
+        let attribute = texts.iter().find(|text| text.contains('中')).unwrap();
+        assert!(attribute.ends_with("..."), "{attribute}");
+        let element = texts
+            .iter()
+            .find(|text| text.contains("no-such-element"))
+            .unwrap();
+        assert!(element.ends_with("..."), "{element}");
+    }
+
+    /// T3: no control characters, even those a character reference puts
+    /// into an attribute value.
+    #[test]
+    fn engine_text_has_no_control_characters() {
+        let schema = document_schema();
+        let xml = text_content(r#"<text:h text:outline-level="a&#10;b&#9;c">x</text:h>"#);
+        let report = schema
+            .validate_with_engine_text(XmlPart::Content, &xml)
+            .unwrap();
+        let texts = engine_texts(&report);
+        assert!(texts.iter().any(|text| text.contains("a b c")), "{texts:?}");
+        for text in texts {
+            assert!(!text.chars().any(char::is_control), "{text:?}");
+        }
+    }
+
+    /// T4: `validate` is the new method's result without the engine text,
+    /// in the same order.
+    #[test]
+    fn validate_is_the_engine_text_report_without_the_text() {
+        let same = |schema: &OdfSchema, part: XmlPart, xml: &str, label: &str| {
+            let report = schema.validate(part, xml).unwrap();
+            let with_text = schema.validate_with_engine_text(part, xml).unwrap();
+            let projected = ValidationReport {
+                part: with_text.part,
+                schema_asset_id: with_text.schema_asset_id,
+                schema_valid: with_text.schema_valid,
+                diagnostics: with_text
+                    .findings
+                    .into_iter()
+                    .map(|finding| finding.diagnostic)
+                    .collect(),
+            };
+            assert_eq!(report, projected, "{label}");
+        };
+        // Errors the locator cannot place (each name occurs twice), whose
+        // texts are not in sorted order.
+        let schema = document_schema();
+        let ambiguous = text_content(concat!(
+            r#"<text:h text:outline-level="z1">x</text:h>"#,
+            r#"<text:h text:outline-level="a1">x</text:h>"#
+        ));
+        let with_text = schema
+            .validate_with_engine_text(XmlPart::Content, &ambiguous)
+            .unwrap();
+        let texts = engine_texts(&with_text);
+        let mut sorted = texts.clone();
+        sorted.sort_unstable();
+        assert_ne!(sorted, texts);
+        assert!(
+            with_text
+                .findings
+                .iter()
+                .all(|finding| finding.diagnostic.line.is_none())
+        );
+        same(&schema, XmlPart::Content, &ambiguous, "ambiguous");
+        same(
+            &schema,
+            XmlPart::Content,
+            &text_content(r#"<text:h text:outline-level="x">x</text:h><text:no-such-element/>"#),
+            "two kinds",
+        );
+        same(&schema, XmlPart::Content, "<unclosed>", "malformed");
+        // The position matrix.
+        for (schema_file, instance_file) in [
+            ("element-root-allowed.rng", "unexpected-element-unique.xml"),
+            ("attribute-root.rng", "unexpected-attribute-unique.xml"),
+            ("empty-root.rng", "unexpected-text-unique.xml"),
+            ("required-child.rng", "incomplete-content-unique.xml"),
+            ("empty-root.rng", "unexpected-element-ambiguous.xml"),
+        ] {
+            let schema = test_schema(FIXTURE_ROOT, schema_file);
+            let xml = fixture(Path::new(FIXTURE_ROOT).join(instance_file));
+            same(&schema, XmlPart::Content, &xml, instance_file);
+        }
+        // The schema matrix: every case's parts and every mutation.
+        let root = Path::new(VALIDATION_CORPUS_ROOT);
+        let lock: serde_json::Value =
+            serde_json::from_str(&fixture(root.join("corpus-lock.json"))).unwrap();
+        let catalog = SchemaCatalog::load_from_repository_root(repository_root()).unwrap();
+        let mut checked = 0;
+        for (cases, parts) in [("cases", None), ("mutations", Some("changedPart"))] {
+            for case in lock[cases].as_array().unwrap() {
+                let version = corpus_version(case["odfVersion"].as_str().unwrap());
+                let path = root.join(
+                    case["path"]
+                        .as_str()
+                        .unwrap()
+                        .strip_prefix("fixtures/validation/")
+                        .unwrap(),
+                );
+                let names = match parts {
+                    Some(field) => vec![case[field].as_str().unwrap().to_owned()],
+                    None => lock["expected"]["standardParts"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|name| name.as_str().unwrap().to_owned())
+                        .collect(),
+                };
+                for name in names {
+                    let part = corpus_part(&name);
+                    let schema = catalog.compile(version, part.schema_role()).unwrap();
+                    same(&schema, part, &package_part(&path, part.as_str()), &name);
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(checked, 72);
+    }
+
+    #[test]
+    fn engine_text_is_cut_at_a_character_boundary() {
+        let short = "a\u{1}b";
+        assert_eq!(engine_text(short), "a b");
+        let long = "é".repeat(300);
+        let text = engine_text(&long);
+        assert_eq!(text.len(), 511);
+        assert!(text.ends_with("..."));
+        let exact = "x".repeat(ENGINE_TEXT_MAX_BYTES);
+        assert_eq!(engine_text(&exact), exact);
     }
 
     #[test]
