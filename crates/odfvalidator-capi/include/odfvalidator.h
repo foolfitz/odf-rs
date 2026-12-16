@@ -97,9 +97,18 @@ void odfv_validator_free(odfv_validator *validator);
 
 /*
  * Validates the file at utf8_path. Always returns a report, which the caller
- * frees with odfv_report_free; every failure is an undetermined report whose
- * diagnostics say why (code ODF_VALIDATOR_FAILURE with a cause such as
- * WRONG_THREAD, PATH_NOT_UTF8, SOURCE_OPEN_FAILED or VALIDATOR_PANIC).
+ * frees with odfv_report_free. An undetermined report carries one diagnostic
+ * that says why: for example ODF_MIMETYPE_NOT_ODF when the package is not an
+ * ODF package, a ZIP or XML code when it cannot be read, or
+ * ODF_VALIDATOR_FAILURE with a cause such as WRONG_THREAD, PATH_NOT_UTF8,
+ * SOURCE_OPEN_FAILED or VALIDATOR_PANIC when the validator itself could not
+ * run. Branch on the status and the undetermined kind, not on the code.
+ *
+ * Sizes, CRC-32 and deflate completeness are checked only for the entries
+ * the report reads: mimetype, the manifest, the root document's content,
+ * styles, meta and settings, and those of the sub-documents it validates.
+ * Of every other entry only the headers are read, so a valid report does not
+ * mean that every entry can be decoded.
  *
  * conformance:   ODFV_CONFORMANCE_STRICT or ODFV_CONFORMANCE_EXTENDED.
  * force_version: ODFV_FORCE_VERSION_*. ODFV_FORCE_VERSION_1_1 to _1_4

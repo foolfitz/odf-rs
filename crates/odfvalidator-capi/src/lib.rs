@@ -1022,6 +1022,41 @@ mod tests {
     }
 
     #[test]
+    fn force_version_routes_each_value_to_its_schemas() {
+        let validator = validator();
+        let path = fixture(VALID);
+        for (force, version) in [
+            (ODFV_FORCE_VERSION_NONE, "1.4"),
+            (ODFV_FORCE_VERSION_1_1, "1.1"),
+            (ODFV_FORCE_VERSION_1_2, "1.2"),
+            (ODFV_FORCE_VERSION_1_3, "1.3"),
+            (ODFV_FORCE_VERSION_1_4, "1.4"),
+        ] {
+            // SAFETY: live validator, valid C string.
+            let report = unsafe {
+                odfv_validate_path(validator, path.as_ptr(), ODFV_CONFORMANCE_STRICT, force, 0)
+            };
+            // SAFETY: live report; the string is freed once read.
+            unsafe {
+                let text = odfv_report_to_json(report);
+                let json = borrowed(text).unwrap();
+                odfv_string_free(text);
+                // Every document part is validated with that version.
+                let asset = format!("odf-{version}-document-rng");
+                assert!(json.contains(&asset), "{force}: {json}");
+                assert_eq!(
+                    json.matches("-document-rng").count(),
+                    json.matches(&asset).count(),
+                    "{force}: {json}"
+                );
+                odfv_report_free(report);
+            }
+        }
+        // SAFETY: created above on this thread.
+        unsafe { odfv_validator_free(validator) };
+    }
+
+    #[test]
     fn force_version_selects_the_schemas_and_keeps_the_declared_version() {
         let validator = validator();
         let path = fixture(VALID);

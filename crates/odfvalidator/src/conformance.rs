@@ -15,10 +15,10 @@
 //!    ratio;
 //! 4. unsafe and duplicate entry names (row 5); encrypted entries (row 8);
 //! 5. the package media type (row 10);
-//! 6. the manifest: presence (row 18), preflight and [`check_structure`],
+//! 6. the manifest: presence (row 18), preflight and `check_structure`,
 //!    the manifest reader, its encryption marker (row 8);
 //! 7. the root `content.xml`, `styles.xml`, `meta.xml` and `settings.xml`:
-//!    read, preflight and [`check_structure`] (rows 6 and 11), root element
+//!    read, preflight and `check_structure` (rows 6 and 11), root element
 //!    (row 15); then row 16. A formula's
 //!    `content.xml` is not read (row 28);
 //! 8. the version; then the sub-documents the manifest declares (rows 27 to
@@ -279,8 +279,16 @@ impl ConformanceReport {
 /// A path that cannot be opened, or is not a regular file, gives an
 /// undetermined report with `ODF_VALIDATOR_FAILURE` and cause
 /// `SOURCE_OPEN_FAILED`, `SOURCE_STAT_FAILED` or `SOURCE_NOT_REGULAR_FILE`.
+/// The file type is checked after opening, so a FIFO without a writer blocks
+/// in the open; checking the path before opening it is still to do.
 /// Resource limits are the fixed `default-v1` profile. `canceller` can stop
 /// the call from another thread.
+///
+/// Sizes, CRC-32 and deflate completeness are checked only for the entries
+/// the report reads: `mimetype`, the manifest, the root document's four
+/// parts and those of the sub-documents it validates. Of every other entry
+/// only the headers are read. A valid report does not mean that every entry
+/// can be decoded.
 #[must_use]
 pub fn conformance_report(
     path: &Path,
@@ -987,7 +995,7 @@ impl<R: Read + Seek> Run<'_, R> {
     }
 
     /// The checks a part passes before any other reader looks at it: the
-    /// shared preflight, then [`check_structure`].
+    /// shared preflight, then `check_structure`.
     fn preflight(&self, bytes: &[u8], part: &str) -> Result<(), PackageError> {
         preflight_xml_for_part(bytes, part, self.control)?;
         check_structure(bytes, part)
@@ -1403,6 +1411,15 @@ fn root_media_type(bytes: &[u8]) -> Option<Vec<u8>> {
 /// character; no `\`; not starting with `/`; no path segment that is exactly
 /// `.` or `..`; no character below U+0020. Positions count UTF-16 code
 /// units, as Java does.
+///
+/// One clause of the Java test is left out: `0xD800 <= c && c <= 0xDFFFF` on
+/// a UTF-16 code unit `c`, whose upper bound is always true, so it rejects
+/// every code unit from U+D800 up: all characters outside the BMP (emoji,
+/// CJK Extension B onwards) and U+E000 to U+FFFF (full-width punctuation and
+/// letters, compatibility ideographs). That is an upstream slip, not a rule,
+/// and none of those characters makes extraction unsafe. A lone surrogate
+/// cannot get here: a name that is not UTF-8 stops in the raw reader
+/// (row 1).
 fn is_safe_entry_name(name: &str) -> bool {
     if name.is_empty() || name.starts_with('/') {
         return false;

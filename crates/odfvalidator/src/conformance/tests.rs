@@ -120,6 +120,7 @@ struct Entry {
     crc32: u32,
     size: u32,
     local_extra: Vec<u8>,
+    central_extra: Vec<u8>,
 }
 
 impl Entry {
@@ -133,6 +134,7 @@ impl Entry {
             crc32: crc32(data),
             size: u32::try_from(data.len()).unwrap(),
             local_extra: Vec::new(),
+            central_extra: Vec::new(),
         }
     }
 
@@ -201,6 +203,11 @@ impl Entry {
         self.local_extra = extra.to_vec();
         self
     }
+
+    fn central_extra(mut self, extra: &[u8]) -> Self {
+        self.central_extra = extra.to_vec();
+        self
+    }
 }
 
 /// A raw deflate stream of `data`, ended as `flush` says.
@@ -263,13 +270,14 @@ fn zip(entries: &[Entry]) -> Vec<u8> {
         central.extend_from_slice(&u32::try_from(entry.payload.len()).unwrap().to_le_bytes());
         central.extend_from_slice(&entry.size.to_le_bytes());
         central.extend_from_slice(&u16le(entry.name.len()));
-        central.extend_from_slice(&0_u16.to_le_bytes()); // central extra
+        central.extend_from_slice(&u16le(entry.central_extra.len()));
         central.extend_from_slice(&0_u16.to_le_bytes()); // comment
         central.extend_from_slice(&0_u16.to_le_bytes()); // disk
         central.extend_from_slice(&0_u16.to_le_bytes()); // internal attributes
         central.extend_from_slice(&0_u32.to_le_bytes()); // external attributes
         central.extend_from_slice(&offset.to_le_bytes());
         central.extend_from_slice(entry.name.as_bytes());
+        central.extend_from_slice(&entry.central_extra);
     }
     let central_offset = u32::try_from(out.len()).unwrap();
     out.extend_from_slice(&central);
@@ -654,6 +662,60 @@ fn row_1_a_source_whose_length_changes_while_it_is_read_is_undetermined() {
         UndeterminedKind::Other,
         "SOURCE_CHANGED_DURING_INSPECTION",
     );
+}
+
+#[test]
+fn row_1_an_entry_that_is_not_read_is_checked_by_its_headers_only() {
+    // Both headers agree on a wrong CRC-32; the picture is never decoded.
+    let entries = with(
+        with(
+            document("1.3"),
+            Entry::stored(
+                MANIFEST,
+                manifest("1.3", &file_entry("Pictures/a.png", "image/png")),
+            ),
+        ),
+        Entry::stored("Pictures/a.png", PNG).crc(crc32(PNG) ^ 1),
+    );
+    let report = package_report(&entries, strict());
+    assert_status(&report, Status::Valid);
+    assert!(report.diagnostics.is_empty(), "{}", json(&report));
+}
+
+#[test]
+fn row_2_each_limit_on_what_the_central_directory_declares_stops_validation() {
+    // More entries than the limit.
+    let mut many = document("1.3");
+    for index in 0..10_000 {
+        many.push(Entry::stored(&format!("f{index}"), ""));
+    }
+    // One entry declaring more than the per-entry limit.
+    let large = with(
+        document("1.3"),
+        Entry::deflate_stream("big.bin", "", b"x".to_vec()).size(256 * 1024 * 1024 + 1),
+    );
+    // Five entries within the per-entry and ratio limits, over the total.
+    let mut total = document("1.3");
+    for index in 0..5 {
+        total.push(
+            Entry::deflate_stream(&format!("t{index}.bin"), "", vec![0; 240_000]).size(230_000_000),
+        );
+    }
+    // Over the compression ratio.
+    let ratio = with(
+        document("1.3"),
+        Entry::deflate_stream("r.bin", "", vec![0; 100]).size(2_000_000),
+    );
+    for (entries, code) in [
+        (many, "LIMIT_ENTRY_COUNT_EXCEEDED"),
+        (large, "LIMIT_ENTRY_SIZE_EXCEEDED"),
+        (total, "LIMIT_TOTAL_SIZE_EXCEEDED"),
+        (ratio, "LIMIT_COMPRESSION_RATIO_EXCEEDED"),
+    ] {
+        let report = package_report(&entries, strict());
+        assert_stopped(&report, UndeterminedKind::Other, code);
+        assert_eq!(disposition(code).row, 2);
+    }
 }
 
 /// A source that cancels the run on the read of exactly the bytes `0..at`:
@@ -1096,6 +1158,81 @@ fn row_10_without_a_mimetype_entry_the_manifest_gives_the_media_type() {
 }
 
 #[test]
+fn row_10_comes_after_the_rows_1_2_and_5_of_steps_1_to_5_only() {
+    let epub = || {
+        with(
+            document("1.3"),
+            Entry::stored(MIMETYPE, "application/epub+zip"),
+        )
+    };
+    // A part that must be read is broken, but a package that is not ODF has
+    // none: row 10.
+    let body = content("1.3");
+    let broken_part = with(
+        epub(),
+        Entry::stored("content.xml", &body).crc(crc32(body.as_bytes()) ^ 1),
+    );
+    let report = package_report(&broken_part, strict());
+    assert_stopped(&report, UndeterminedKind::NotOdf, "ODF_MIMETYPE_NOT_ODF");
+    // The mimetype entry itself cannot be read: row 1.
+    let broken_mimetype = with(
+        epub(),
+        Entry::stored(MIMETYPE, "application/epub+zip").crc(0),
+    );
+    let report = package_report(&broken_mimetype, strict());
+    assert_stopped(
+        &report,
+        UndeterminedKind::Other,
+        "ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR",
+    );
+    // An unsafe name: row 5.
+    let mut unsafe_name = epub();
+    unsafe_name.push(Entry::stored("a/../b.txt", "x"));
+    let report = package_report(&unsafe_name, strict());
+    assert_stopped(&report, UndeterminedKind::Other, "ZIP_ENTRY_PATH_INVALID");
+}
+
+#[test]
+fn row_10_every_one_of_the_18_media_types_is_odf() {
+    // meta.xml carries the version, as a formula's content.xml is not read.
+    let listed = file_entry("meta.xml", "text/xml");
+    for media_type in ODF_MEDIA_TYPES {
+        let mut entries = with(
+            with(document("1.3"), Entry::stored(MIMETYPE, media_type)),
+            Entry::stored(MANIFEST, typed_manifest("1.3", media_type, &listed)),
+        );
+        entries.push(Entry::stored("meta.xml", meta("1.3", "test")));
+        let report = package_report(&entries, strict());
+        assert_status(&report, Status::Valid);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.severity == Severity::Warning),
+            "{}",
+            json(&report)
+        );
+        assert_eq!(report.mimetype.as_deref(), Some(media_type));
+    }
+}
+
+#[test]
+fn row_5_names_with_characters_from_u_d800_up_are_loaded() {
+    for name in ["Pictures/\u{1f600}.png", "Pictures/\u{ff08}1\u{ff09}.png"] {
+        let entries = with(
+            with(
+                document("1.3"),
+                Entry::stored(MANIFEST, manifest("1.3", &file_entry(name, "image/png"))),
+            ),
+            Entry::stored(name, PNG).flags(0x0800),
+        );
+        let report = package_report(&entries, strict());
+        assert_status(&report, Status::Valid);
+        assert!(report.diagnostics.is_empty(), "{}", json(&report));
+    }
+}
+
+#[test]
 fn row_10_the_other_odf_media_types_are_odf() {
     for media_type in [
         "application/vnd.oasis.opendocument.graphics",
@@ -1377,9 +1514,14 @@ fn row_19_a_compressed_mimetype_and_one_with_an_extra_field_are_errors() {
         document("1.3"),
         Entry::stored(MIMETYPE, TEXT).local_extra(&[0xfe, 0xca, 0, 0]),
     );
+    let central_extra = with(
+        document("1.3"),
+        Entry::stored(MIMETYPE, TEXT).central_extra(&[0xfe, 0xca, 0, 0]),
+    );
     for (entries, code) in [
         (deflated, "ODF_MIMETYPE_NOT_STORED"),
         (extra, "ODF_MIMETYPE_EXTRA_FIELD"),
+        (central_extra, "ODF_MIMETYPE_EXTRA_FIELD"),
     ] {
         let report = package_report(&entries, strict());
         assert_status(&report, Status::Invalid);
@@ -2037,6 +2179,70 @@ fn odf_version_is_the_declaration_and_none_without_one() {
 }
 
 #[test]
+fn row_35_the_manifest_is_never_filtered() {
+    let entry = r#"manifest:full-path="content.xml" manifest:media-type="text/xml""#;
+    let foreign = format!(r#"{entry} xmlns:foo="urn:example:foreign" foo:bar="1""#);
+    for (version, options) in [("1.3", extended()), ("1.1", strict())] {
+        let entries = with(
+            document(version),
+            Entry::stored(MANIFEST, manifest(version, "").replacen(entry, &foreign, 1)),
+        );
+        let report = package_report(&entries, options);
+        assert_status(&report, Status::Invalid);
+        assert_errors_in(&report, Region::Manifest);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.code == "ODF_SCHEMA_INVALID"),
+            "{}",
+            json(&report)
+        );
+    }
+}
+
+#[test]
+fn row_35_applies_to_every_document_part_with_its_own_version() {
+    let foreign = r#" xmlns:foo="urn:example:foreign" foo:bar="1""#;
+    let mark =
+        |xml: String| xml.replacen(" office:version=", &format!("{foreign} office:version="), 1);
+    for (version, options, status) in [
+        ("1.1", strict(), Status::Valid),
+        ("1.3", strict(), Status::Invalid),
+        ("1.3", extended(), Status::Valid),
+    ] {
+        let styles_entries = with(
+            document(version),
+            Entry::stored("styles.xml", mark(styles(version))),
+        );
+        let mut meta_entries = with(
+            document(version),
+            Entry::stored(
+                MANIFEST,
+                manifest(version, &file_entry("meta.xml", "text/xml")),
+            ),
+        );
+        meta_entries.push(Entry::stored("meta.xml", mark(meta(version, "test"))));
+        for entries in [styles_entries, meta_entries] {
+            let report = package_report(&entries, options);
+            assert_status(&report, status);
+        }
+    }
+    // A sub-document is filtered by its own version, not the root's.
+    for (root, object, status) in [
+        ("1.3", "1.1", Status::Valid),
+        ("1.1", "1.3", Status::Invalid),
+    ] {
+        let object_content = mark(content(object));
+        let report = package_report(
+            &with_object(root, TEXT, &[("content.xml", object_content.as_str())]),
+            strict(),
+        );
+        assert_status(&report, status);
+    }
+}
+
+#[test]
 fn generator_is_the_trimmed_text_of_the_first_meta_generator() {
     let report = file_report("corpus/CORPUS-ODT-MIN.odt", strict());
     assert_eq!(
@@ -2063,4 +2269,28 @@ fn generator_is_the_trimmed_text_of_the_first_meta_generator() {
 
     let report = package_report(&document("1.3"), strict());
     assert_eq!(report.generator, None);
+
+    // The first of two.
+    let two = meta("1.3", "first").replacen(
+        "</meta:generator>",
+        "</meta:generator><meta:generator>second</meta:generator>",
+        1,
+    );
+    let entries = with(
+        with(
+            document("1.3"),
+            Entry::stored(
+                MANIFEST,
+                manifest("1.3", &file_entry("meta.xml", "text/xml")),
+            ),
+        ),
+        Entry::stored("meta.xml", two),
+    );
+    let report = package_report(&entries, strict());
+    assert_eq!(
+        report.generator.as_deref(),
+        Some("first"),
+        "{}",
+        json(&report)
+    );
 }

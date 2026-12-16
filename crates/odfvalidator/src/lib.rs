@@ -73,6 +73,9 @@ pub fn to_json(report: &ConformanceReport) -> String {
 /// call, if there is one. A cancel while nothing runs is **not** remembered:
 /// a late cancel of a call that has just finished must not cancel the next,
 /// unrelated call.
+///
+/// A canceller serves one call at a time. Two calls running at once under the
+/// same canceller can miss a cancel.
 #[derive(Debug, Default)]
 pub struct Canceller {
     current: Mutex<Option<Arc<AtomicBool>>>,
