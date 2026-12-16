@@ -2621,6 +2621,36 @@ fn odf_version_is_the_declaration_and_none_without_one() {
 }
 
 #[test]
+fn row_35_a_part_the_filter_rewrote_has_no_positions() {
+    let positions = |relative: &str, options: ConformanceOptions| {
+        let report = file_report(relative, options);
+        assert_status(&report, Status::Invalid);
+        report
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.code == "ODF_SCHEMA_INVALID")
+            .map(|diagnostic| (diagnostic.line, diagnostic.column))
+            .collect::<Vec<_>>()
+    };
+    // (a) Extended filters the foreign content out, so no positions.
+    let filtered = positions("projection/SYN-LOEXT-ROW.odt", extended());
+    assert!(!filtered.is_empty());
+    assert!(
+        filtered.iter().all(|&position| position == (None, None)),
+        "{filtered:?}"
+    );
+    // (b) Strict does not filter 1.2 and later: positions stay.
+    let unfiltered = positions("projection/SYN-LOEXT-ROW.odt", strict());
+    assert!(
+        unfiltered.iter().any(|&(line, _)| line == Some(2)),
+        "{unfiltered:?}"
+    );
+    // (c) Extended, nothing to filter: the position stays.
+    let untouched = positions("invalid/INVALID-SCHEMA-ODT.odt", extended());
+    assert!(untouched.contains(&(Some(2), Some(2521))), "{untouched:?}");
+}
+
+#[test]
 fn row_35_the_manifest_is_never_filtered() {
     let entry = r#"manifest:full-path="content.xml" manifest:media-type="text/xml""#;
     let foreign = format!(r#"{entry} xmlns:foo="urn:example:foreign" foo:bar="1""#);

@@ -1096,18 +1096,29 @@ impl<R: Read + Seek> Run<'_, R> {
         let xml =
             std::str::from_utf8(bytes).map_err(|_| stop("XML_ENCODING_UNSUPPORTED", Some(name)))?;
         let filtered;
+        let mut rewritten = false;
         let xml = if filter {
             let outcome = filter_foreign_content(xml, self.control)
                 .map_err(|error| stop_for(error, Some(name)))?;
             match outcome.xml {
                 None => xml,
                 Some(text) => {
+                    rewritten = true;
                     filtered = text;
                     filtered.as_str()
                 }
             }
         } else {
             xml
+        };
+        // A position in text the filter rewrote is not one in the part the
+        // caller has, so none is given.
+        let position = |line: Option<u32>, column: Option<u32>| {
+            if rewritten {
+                (None, None)
+            } else {
+                (line, column)
+            }
         };
         // The adapter knows the part by its file name only.
         let report =
@@ -1130,18 +1141,19 @@ impl<R: Read + Seek> Run<'_, R> {
                 Action::Error => {}
                 _ => {
                     let mut abort = stop(code, Some(name));
-                    abort.diagnostic.line = source.line;
-                    abort.diagnostic.column = source.column;
+                    (abort.diagnostic.line, abort.diagnostic.column) =
+                        position(source.line, source.column);
                     return Err(abort);
                 }
             }
+            let (line, column) = position(source.line, source.column);
             self.diagnostics.push(ConformanceDiagnostic {
                 code: code.to_owned(),
                 severity: Severity::Error,
                 region,
                 part: Some(name.to_owned()),
-                line: source.line,
-                column: source.column,
+                line,
+                column,
                 message: schema_message(code, finding.engine_text),
                 cause: None,
             });
