@@ -597,7 +597,7 @@ impl<R: Read + Seek> Run<'_, R> {
                 None => None,
                 Some(entry) => {
                     let read = self.read_manifest_entry(entry)?;
-                    let value = media_type_from_manifest(&read)?;
+                    let value = media_type_from_manifest(&read, self.limits.max_entries)?;
                     manifest_read = Some(read);
                     value
                 }
@@ -1389,11 +1389,15 @@ fn adapter<T>(action: impl FnOnce() -> Result<T, AdapterError>) -> Result<T, Abo
 ///   refuses (row 12) gives no value: no reader can get one.
 /// - A file entry without an attribute (row 13) leaves no manifest model,
 ///   but the value is still there: the first `file-entry` for `/` that has
-///   a media type gives it.
+///   a media type gives it, if nothing else in the manifest would make the
+///   reader refuse it.
 /// - Anything else stops, under its own row. That includes row 6: the
 ///   manifest may well declare an ODF media type that this validator does
 ///   not read, so the package is undetermined, not "not ODF".
-fn media_type_from_manifest(read: &ManifestRead) -> Result<Option<Vec<u8>>, Abort> {
+fn media_type_from_manifest(
+    read: &ManifestRead,
+    max_entries: u64,
+) -> Result<Option<Vec<u8>>, Abort> {
     let error = match (&read.preflight, &read.model) {
         (Some(error), _) | (None, Some(Err(error))) => error,
         (None, Some(Ok(model))) => {
@@ -1407,52 +1411,119 @@ fn media_type_from_manifest(read: &ManifestRead) -> Result<Option<Vec<u8>>, Abor
     };
     match disposition(&error.diagnostic().code).row {
         11 | 12 => Ok(None),
-        13 => Ok(root_media_type(&read.bytes)),
+        13 => Ok(root_media_type(&read.bytes, max_entries)),
         _ => Err(stop_for(error.clone(), Some(MANIFEST))),
     }
 }
 
+/// The manifest reader's limits (`odf_package::manifest`), repeated for
+/// [`root_media_type`].
+const MANIFEST_MAX_DEPTH: u64 = 64;
+const MANIFEST_MAX_NAMESPACE_DECLARATIONS: usize = 64;
+
 /// The media type of the first `manifest:file-entry` whose
-/// `manifest:full-path` is `/` and that has a `manifest:media-type`, read
-/// the way the manifest reader reads attributes. For a manifest the reader
-/// refused under row 13 only, so it is well-formed.
-fn root_media_type(bytes: &[u8]) -> Option<Vec<u8>> {
+/// `manifest:full-path` is `/` and that has a `manifest:media-type`, for a
+/// manifest the reader refused under row 13. The reader stops at the first
+/// file entry without an attribute, so this reads the whole manifest again
+/// with the reader's configuration and checks, passing over such entries.
+/// Anything else the reader would refuse gives no value, as under rows 11
+/// and 12: a comment with `--`, a second root, an unknown prefix, too deep,
+/// too many entries (every `file-entry` counts here), and so on.
+fn root_media_type(bytes: &[u8], max_entries: u64) -> Option<Vec<u8>> {
     let mut reader = NsReader::from_reader(bytes);
-    let mut buffer = Vec::new();
+    reader.config_mut().check_comments = true;
+    reader.config_mut().check_end_names = true;
+    reader
+        .resolver_mut()
+        .set_max_declarations_per_element(MANIFEST_MAX_NAMESPACE_DECLARATIONS);
+    let mut found = None;
+    let mut entries = 0_u64;
+    let mut root_seen = false;
+    let mut root_closed = false;
+    let mut depth = 0_u64;
     loop {
-        let (namespace, event) = reader.read_resolved_event_into(&mut buffer).ok()?;
-        let in_manifest = in_namespace(&namespace, MANIFEST_NS);
-        match event {
-            Event::Start(start) | Event::Empty(start)
-                if in_manifest && start.local_name().as_ref() == b"file-entry" =>
-            {
-                let mut full_path = None;
-                let mut media_type = None;
-                for attribute in start.attributes() {
-                    let attribute = attribute.ok()?;
-                    let (namespace, local) = reader.resolver().resolve_attribute(attribute.key);
-                    if !in_namespace(&namespace, MANIFEST_NS) {
-                        continue;
-                    }
-                    let value = attribute
-                        .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                        .ok()?
-                        .into_owned();
-                    match local.as_ref() {
-                        b"full-path" => full_path = Some(value),
-                        b"media-type" => media_type = Some(value),
-                        _ => {}
-                    }
-                }
-                if let (Some("/"), Some(media_type)) = (full_path.as_deref(), media_type) {
-                    return Some(media_type.into_bytes());
-                }
-            }
-            Event::Eof => return None,
-            _ => {}
+        let (namespace, event) = reader.read_resolved_event().ok()?;
+        if matches!(namespace, ResolveResult::Unknown(_)) {
+            return None;
         }
-        buffer.clear();
+        let element = match &event {
+            Event::Start(start) => {
+                if root_closed {
+                    return None;
+                }
+                if !root_seen {
+                    if !in_namespace(&namespace, MANIFEST_NS)
+                        || start.local_name().as_ref() != b"manifest"
+                    {
+                        return None;
+                    }
+                    root_seen = true;
+                }
+                depth += 1;
+                if depth > MANIFEST_MAX_DEPTH {
+                    return None;
+                }
+                Some(start)
+            }
+            Event::Empty(start) => {
+                if !root_seen || root_closed {
+                    return None;
+                }
+                Some(start)
+            }
+            Event::End(_) => {
+                if depth == 0 {
+                    return None;
+                }
+                depth -= 1;
+                if depth == 0 {
+                    root_closed = true;
+                }
+                None
+            }
+            Event::DocType(_) | Event::GeneralRef(_) => return None,
+            Event::Eof => break,
+            _ => None,
+        };
+        let Some(start) = element else {
+            continue;
+        };
+        if !in_namespace(&namespace, MANIFEST_NS) || start.local_name().as_ref() != b"file-entry" {
+            continue;
+        }
+        entries += 1;
+        if entries > max_entries {
+            return None;
+        }
+        let mut full_path = None;
+        let mut media_type = None;
+        for attribute in start.attributes() {
+            let attribute = attribute.ok()?;
+            let (namespace, local) = reader.resolver().resolve_attribute(attribute.key);
+            if matches!(namespace, ResolveResult::Unknown(_)) {
+                return None;
+            }
+            if !in_namespace(&namespace, MANIFEST_NS) {
+                continue;
+            }
+            let value = attribute
+                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                .ok()?
+                .into_owned();
+            match local.as_ref() {
+                b"full-path" => full_path = Some(value),
+                b"media-type" => media_type = Some(value),
+                _ => {}
+            }
+        }
+        if found.is_none() && full_path.as_deref() == Some("/") {
+            found = media_type;
+        }
     }
+    if !root_seen || !root_closed || depth != 0 {
+        return None;
+    }
+    found.map(String::into_bytes)
 }
 
 /// The ODF Toolkit validator's test for an entry name it will load

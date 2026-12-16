@@ -1196,6 +1196,46 @@ fn row_10_without_a_mimetype_entry_the_manifest_gives_the_media_type() {
 }
 
 #[test]
+fn row_10_the_manifest_gives_no_media_type_through_xml_its_reader_refuses() {
+    let no_mimetype = |manifest: String| {
+        with(
+            without(document("1.3"), MIMETYPE),
+            Entry::stored(MANIFEST, manifest),
+        )
+    };
+    let root =
+        format!(r#"<manifest:file-entry manifest:full-path="/" manifest:media-type="{TEXT}"/>"#);
+    let before_root =
+        |inserted: &str| manifest("1.3", "").replacen(&root, &format!("{inserted}{root}"), 1);
+    let after_root =
+        |inserted: &str| manifest("1.3", "").replacen(&root, &format!("{root}{inserted}"), 1);
+    // Row 13 stops the reader before the comment; the comment would stop
+    // it under row 12.
+    let missing = r#"<manifest:file-entry manifest:full-path="Pictures/a.png"/>"#;
+    let refused = "<!-- a -- b -->";
+    for broken in [
+        // The review's case: row 13, the comment, then `/`.
+        before_root(&format!("{missing}{refused}")),
+        // `/` first: the rest of the manifest is read all the same.
+        after_root(&format!("{missing}{refused}")),
+        // Control: the comment alone gives no value (row 12).
+        before_root(refused),
+    ] {
+        let report = package_report(&no_mimetype(broken.clone()), strict());
+        let diagnostic = assert_stopped(&report, UndeterminedKind::NotOdf, "ODF_MIMETYPE_NOT_ODF");
+        assert_eq!(diagnostic.region, Region::Mimetype, "{broken}");
+    }
+    // Control: with a comment the reader takes, row 13 still gives the
+    // value.
+    let report = package_report(
+        &no_mimetype(before_root(&format!("{missing}<!-- a - b -->"))),
+        strict(),
+    );
+    assert_status(&report, Status::Invalid);
+    assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+}
+
+#[test]
 fn row_10_comes_after_the_rows_1_2_and_5_of_steps_1_to_5_only() {
     let epub = || {
         with(
