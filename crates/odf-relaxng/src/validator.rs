@@ -636,10 +636,11 @@ mod tests {
             .validate_with_engine_text(XmlPart::Content, &xml)
             .unwrap();
         let texts = engine_texts(&report);
-        assert!(texts.iter().any(|text| text.contains("a b c")), "{texts:?}");
-        for text in texts {
+        for text in &texts {
             assert!(!text.chars().any(char::is_control), "{text:?}");
         }
+        // The control: the value is in the text.
+        assert!(texts.iter().any(|text| text.contains("a b c")), "{texts:?}");
     }
 
     /// T4: `validate` is the new method's result without the engine text,
@@ -668,6 +669,9 @@ mod tests {
             r#"<text:h text:outline-level="z1">x</text:h>"#,
             r#"<text:h text:outline-level="a1">x</text:h>"#
         ));
+        same(&schema, XmlPart::Content, &ambiguous, "ambiguous");
+        // The control: that case has ties whose texts an order by text
+        // would change.
         let with_text = schema
             .validate_with_engine_text(XmlPart::Content, &ambiguous)
             .unwrap();
@@ -681,7 +685,6 @@ mod tests {
                 .iter()
                 .all(|finding| finding.diagnostic.line.is_none())
         );
-        same(&schema, XmlPart::Content, &ambiguous, "ambiguous");
         same(
             &schema,
             XmlPart::Content,
