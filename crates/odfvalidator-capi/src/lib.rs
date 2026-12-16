@@ -308,9 +308,10 @@ unsafe fn validate(
 /// Validates the file at `utf8_path` on the validator's worker thread and
 /// waits for the report. Always returns a report (free it with
 /// [`odfv_report_free`]); every failure, including a caught panic and a
-/// worker that is gone (cause `WORKER_UNAVAILABLE`), is an undetermined
-/// report whose diagnostics say why. Calls on one validator from several
-/// threads at the same time run one after another.
+/// worker that is gone after the file opened (cause `WORKER_UNAVAILABLE`),
+/// is an undetermined report whose diagnostics say why. The file is opened
+/// on the calling thread first; calls on one validator whose file is open
+/// run one after another.
 ///
 /// `conformance` is `ODFV_CONFORMANCE_STRICT` or `_EXTENDED`.
 /// `force_version` is `ODFV_FORCE_VERSION_NONE` or one of the

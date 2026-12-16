@@ -7,8 +7,10 @@
  * Threads: any thread may create, use and free a validator. Validation does
  * not run on the calling thread: each validator owns one thread of its own,
  * with a fixed stack of 8 MiB, and odfv_validate_path hands the work to it
- * and waits for the report. Calls on one validator from several threads at
- * the same time run one after another, in the order they arrive. A
+ * and waits for the report. odfv_validate_path opens the file on the
+ * calling thread first; calls on one validator whose file is open run one
+ * after another, in the order they arrive. A caller blocked in the open
+ * (for example on a FIFO without a writer) does not hold up later calls. A
  * validator starts its thread when it is created, so a validator per call
  * costs a thread start. Reports hold only plain data and are not bound to a
  * thread, but one report must not be freed while another thread still reads
@@ -21,8 +23,9 @@
  * answers with an undetermined report (cause VALIDATOR_PANIC), NULL, or 0.
  * A panic on a validator's own thread is caught there and answered the
  * same way. This library installs its own Rust panic hook on the first
- * call into this library; caught panics print nothing while it stays
- * installed.
+ * call into this library made outside a Rust panic hook (a call from a
+ * thread that is already panicking skips the install); caught panics print
+ * nothing while it stays installed.
  * Stack overflow and out-of-memory are not caught; they end the process.
  *
  * Decide on the integers only: status, undetermined kind, severity, region.
@@ -119,13 +122,14 @@ void odfv_validator_free(odfv_validator *validator);
  * thread waits for it. The file is opened, and checked to be a regular
  * file, on the calling thread first, so a relative path is taken from the
  * calling thread's working directory at the call, and a FIFO without a
- * writer blocks the calling thread in the open. Always returns a report, which the caller frees with
- * odfv_report_free. An undetermined report carries one diagnostic that says
- * why: for example ODF_MIMETYPE_NOT_ODF when the package is not an ODF
- * package, a ZIP or XML code when it cannot be read, or
- * ODF_VALIDATOR_FAILURE with a cause such as PATH_NOT_UTF8,
- * SOURCE_OPEN_FAILED, VALIDATOR_PANIC or WORKER_UNAVAILABLE (the validator's
- * thread is gone) when the validator itself could not run. Branch on the
+ * writer blocks the calling thread in the open. Always returns a report,
+ * which the caller frees with odfv_report_free. An undetermined report
+ * carries one diagnostic that says why: for example ODF_MIMETYPE_NOT_ODF
+ * when the package is not an ODF package, a ZIP or XML code when it cannot
+ * be read, or ODF_VALIDATOR_FAILURE with a cause such as PATH_NOT_UTF8,
+ * SOURCE_OPEN_FAILED, VALIDATOR_PANIC or WORKER_UNAVAILABLE (the file
+ * opened, but the validator's thread is gone) when the validator itself
+ * could not run. Branch on the
  * status and the undetermined kind, not on the code.
  *
  * Sizes, CRC-32 and deflate completeness are checked only for the entries

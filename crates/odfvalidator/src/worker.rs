@@ -10,8 +10,9 @@
 //! those hold `Rc`s, and never leave the worker.
 //!
 //! The handle is `Send` and `Sync`. Calls on one validator from several
-//! threads at the same time run one after another on its worker, in the
-//! order they arrive.
+//! threads at the same time open their sources on their own threads, then
+//! run one after another on its worker, in the order they arrive there. A
+//! caller blocked in its open does not hold up later calls.
 
 use crate::conformance::{SchemaCache, open_source, report_for_job};
 use crate::quiet::catch_quietly;
@@ -316,8 +317,10 @@ impl Validator {
     /// to the caller at entry, and a FIFO without a writer blocks the caller
     /// in the open. The worker reads the open file. The deadline counts from
     /// entry into this call, so time spent waiting behind another call on
-    /// this validator counts. If the worker is gone, the report is
-    /// undetermined with cause [`CAUSE_WORKER_UNAVAILABLE`].
+    /// this validator counts. A source that cannot be opened gets the
+    /// open-failure report first, worker or no worker; only a source that
+    /// opened and then finds the worker gone gets an undetermined report
+    /// with cause [`CAUSE_WORKER_UNAVAILABLE`].
     #[must_use]
     pub fn validate(&self, path: &Path, options: &ConformanceOptions) -> ConformanceReport {
         let control = ExecutionControl::new(options.deadline);
