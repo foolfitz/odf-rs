@@ -1332,15 +1332,12 @@ fn row_10_the_manifest_gives_no_media_type_through_xml_its_reader_refuses() {
     // it under row 12.
     let missing = r#"<manifest:file-entry manifest:full-path="Pictures/a.png"/>"#;
     let refused = "<!-- a -- b -->";
-    // Other things the reader refuses and the preflight takes: an element
-    // deeper than 64, more than 64 namespace declarations on one element,
-    // more file entries than the limit, a reference in text.
-    let deep = format!("{}{}", "<d>".repeat(64), "</d>".repeat(64));
+    // Another row 12 refusal the preflight takes: more than 64 namespace
+    // declarations on one element, which the reader's parser refuses.
     let declarations = (0..65)
         .map(|index| format!(r#" xmlns:p{index}="urn:p{index}""#))
         .collect::<String>();
     let declared = format!("<d{declarations}/>");
-    let many = file_entry("Pictures/b.png", "image/png").repeat(10_000);
     for broken in [
         // The review's case: row 13, the comment, then `/`.
         before_root(&format!("{missing}{refused}")),
@@ -1348,10 +1345,7 @@ fn row_10_the_manifest_gives_no_media_type_through_xml_its_reader_refuses() {
         after_root(&format!("{missing}{refused}")),
         // Control: the comment alone gives no value (row 12).
         before_root(refused),
-        after_root(&format!("{missing}{deep}")),
         after_root(&format!("{missing}{declared}")),
-        after_root(&format!("{missing}{many}")),
-        after_root(&format!("{missing}&amp;")),
     ] {
         let report = package_report(&no_mimetype(broken.clone()), strict());
         let diagnostic = assert_stopped(&report, UndeterminedKind::NotOdf, "ODF_MIMETYPE_NOT_ODF");
@@ -1365,6 +1359,111 @@ fn row_10_the_manifest_gives_no_media_type_through_xml_its_reader_refuses() {
     );
     assert_status(&report, Status::Invalid);
     assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+}
+
+#[test]
+fn row_13_recovery_stops_where_the_reader_would_stop_under_rows_6_and_2() {
+    let no_mimetype = |manifest: String| {
+        with(
+            without(document("1.3"), MIMETYPE),
+            Entry::stored(MANIFEST, manifest),
+        )
+    };
+    let root =
+        format!(r#"<manifest:file-entry manifest:full-path="/" manifest:media-type="{TEXT}"/>"#);
+    let after_root =
+        |inserted: &str| manifest("1.3", "").replacen(&root, &format!("{root}{inserted}"), 1);
+    let missing = r#"<manifest:file-entry manifest:full-path="Pictures/a.png"/>"#;
+    // The manifest root holds `/`, content.xml and styles.xml: with these,
+    // 10,001 complete entries.
+    let many = file_entry("Pictures/b.png", "image/png").repeat(9_998);
+    // 64 nested elements with text, inside the root: depth 65.
+    let deep = format!("{}{}", "<d>x".repeat(64), "</d>".repeat(64));
+    for (inserted, code) in [
+        (
+            "&amp;".to_owned(),
+            "ODF_MANIFEST_ENTITY_REFERENCE_FORBIDDEN",
+        ),
+        (deep, "ODF_MANIFEST_DEPTH_EXCEEDED"),
+        (many, "LIMIT_MANIFEST_ENTRY_COUNT_EXCEEDED"),
+    ] {
+        // After a usable `/` and an entry without its media type.
+        let recovered = package_report(
+            &no_mimetype(after_root(&format!("{missing}{inserted}"))),
+            strict(),
+        );
+        let diagnostic = assert_stopped(&recovered, UndeterminedKind::Other, code);
+        assert_eq!(diagnostic.region, Region::Other, "{}", json(&recovered));
+        assert_eq!(
+            diagnostic.part.as_deref(),
+            Some(MANIFEST),
+            "{}",
+            json(&recovered)
+        );
+        // Control: without the missing attribute, the reader itself stops,
+        // and the report is the same.
+        let read = package_report(&no_mimetype(after_root(&inserted)), strict());
+        assert_eq!(json(&recovered), json(&read));
+    }
+    // The first refusal in document order decides: a reference before a
+    // row 12 refusal (more than 64 namespace declarations on one element,
+    // which the preflight takes) stops; the row 12 refusal before the
+    // reference gives no value.
+    let declarations = (0..65)
+        .map(|index| format!(r#" xmlns:p{index}="urn:p{index}""#))
+        .collect::<String>();
+    let refused = format!("<d{declarations}/>");
+    let report = package_report(
+        &no_mimetype(after_root(&format!("{missing}&amp;{refused}"))),
+        strict(),
+    );
+    assert_stopped(
+        &report,
+        UndeterminedKind::Other,
+        "ODF_MANIFEST_ENTITY_REFERENCE_FORBIDDEN",
+    );
+    let report = package_report(
+        &no_mimetype(after_root(&format!("{missing}{refused}&amp;"))),
+        strict(),
+    );
+    assert_stopped(&report, UndeterminedKind::NotOdf, "ODF_MIMETYPE_NOT_ODF");
+}
+
+#[test]
+fn row_13_recovery_counts_only_complete_entries_toward_the_limit() {
+    let no_mimetype = |manifest: String| {
+        with(
+            without(document("1.3"), MIMETYPE),
+            Entry::stored(MANIFEST, manifest),
+        )
+    };
+    let missing = r#"<manifest:file-entry manifest:full-path="Pictures/a.png"/>"#;
+    // `/`, content.xml, styles.xml and 9,997 more: 10,000 complete entries,
+    // the limit, and one without its media type.
+    let at_limit = manifest(
+        "1.3",
+        &format!(
+            "{missing}{}",
+            file_entry("Pictures/b.png", "image/png").repeat(9_997)
+        ),
+    );
+    let report = package_report(&no_mimetype(at_limit), strict());
+    assert_status(&report, Status::Invalid);
+    assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+    // Control: one more complete entry is over the limit.
+    let over = manifest(
+        "1.3",
+        &format!(
+            "{missing}{}",
+            file_entry("Pictures/b.png", "image/png").repeat(9_998)
+        ),
+    );
+    let report = package_report(&no_mimetype(over), strict());
+    assert_stopped(
+        &report,
+        UndeterminedKind::Other,
+        "LIMIT_MANIFEST_ENTRY_COUNT_EXCEEDED",
+    );
 }
 
 #[test]

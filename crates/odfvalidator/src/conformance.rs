@@ -1478,8 +1478,10 @@ fn adapter<T>(action: impl FnOnce() -> Result<T, AdapterError>) -> Result<T, Abo
 ///   refuses (row 12) gives no value: no reader can get one.
 /// - A file entry without an attribute (row 13) leaves no manifest model,
 ///   but the value is still there: the first `file-entry` for `/` that has
-///   a media type gives it, if nothing else in the manifest would make the
-///   reader refuse it.
+///   a media type gives it ([`root_media_type`]), unless something else in
+///   the manifest would stop the reader. What would stop it under row 11 or
+///   12 gives no value; what would stop it under another row stops under
+///   that row.
 /// - Anything else stops, under its own row. That includes row 6: the
 ///   manifest may well declare an ODF media type that this validator does
 ///   not read, so the package is undetermined, not "not ODF".
@@ -1499,12 +1501,14 @@ fn media_type_from_manifest(
         }
         (None, None) => return Ok(None),
     };
-    match disposition(&error.diagnostic().code).row {
+    let recovered = match disposition(&error.diagnostic().code).row {
+        13 => root_media_type(&read.bytes, max_entries, control),
+        _ => Err(error.clone()),
+    };
+    recovered.or_else(|error| match disposition(&error.diagnostic().code).row {
         11 | 12 => Ok(None),
-        13 => root_media_type(&read.bytes, max_entries, control)
-            .map_err(|error| stop_for(error, Some(MANIFEST))),
-        _ => Err(stop_for(error.clone(), Some(MANIFEST))),
-    }
+        _ => Err(stop_for(error, Some(MANIFEST))),
+    })
 }
 
 /// The manifest reader's limits (`odf_package::manifest`), repeated for
@@ -1517,15 +1521,21 @@ const MANIFEST_MAX_NAMESPACE_DECLARATIONS: usize = 64;
 /// manifest the reader refused under row 13. The reader stops at the first
 /// file entry without an attribute, so this reads the whole manifest again
 /// with the reader's configuration and checks, passing over such entries.
-/// Anything else the reader would refuse gives no value, as under rows 11
-/// and 12: a comment with `--`, a second root, an unknown prefix, too deep,
-/// too many entries (every `file-entry` counts here), and so on. Only a
-/// cancel or the deadline, looked for before each event, is an error.
+/// Like the reader, it counts toward the entry limit only the entries that
+/// have both attributes.
+///
+/// Anything else the reader would refuse ends the scan with the error the
+/// reader gives it, in document order, even after a value was found: a
+/// reference in text (row 6), too deep or too many entries (row 2), a
+/// comment with `--`, a second root or an unknown prefix (row 12), and so
+/// on. [`media_type_from_manifest`] sorts the error by its row. A cancel or
+/// the deadline is looked for before each event.
 fn root_media_type(
     bytes: &[u8],
     max_entries: u64,
     control: &ExecutionControl,
 ) -> Result<Option<Vec<u8>>, PackageError> {
+    let refused = PackageError::code;
     let mut reader = NsReader::from_reader(bytes);
     reader.config_mut().check_comments = true;
     reader.config_mut().check_end_names = true;
@@ -1539,40 +1549,46 @@ fn root_media_type(
     let mut depth = 0_u64;
     loop {
         control.check()?;
-        let Ok((namespace, event)) = reader.read_resolved_event() else {
-            return Ok(None);
-        };
+        let (namespace, event) = reader
+            .read_resolved_event()
+            .map_err(|_| refused("ODF_MANIFEST_XML_INVALID"))?;
         if matches!(namespace, ResolveResult::Unknown(_)) {
-            return Ok(None);
+            return Err(refused("ODF_MANIFEST_NAMESPACE_PREFIX_UNKNOWN"));
         }
         let element = match &event {
             Event::Start(start) => {
                 if root_closed {
-                    return Ok(None);
+                    return Err(refused("ODF_MANIFEST_MULTIPLE_ROOTS"));
                 }
                 if !root_seen {
                     if !in_namespace(&namespace, MANIFEST_NS)
                         || start.local_name().as_ref() != b"manifest"
                     {
-                        return Ok(None);
+                        return Err(refused("ODF_MANIFEST_ROOT_INVALID"));
                     }
                     root_seen = true;
                 }
                 depth += 1;
                 if depth > MANIFEST_MAX_DEPTH {
-                    return Ok(None);
+                    return Err(PackageError::new(
+                        Diagnostic::error("ODF_MANIFEST_DEPTH_EXCEEDED").boundary(
+                            "xmlDepth",
+                            depth,
+                            MANIFEST_MAX_DEPTH,
+                        ),
+                    ));
                 }
                 Some(start)
             }
             Event::Empty(start) => {
                 if !root_seen || root_closed {
-                    return Ok(None);
+                    return Err(refused("ODF_MANIFEST_ROOT_INVALID"));
                 }
                 Some(start)
             }
             Event::End(_) => {
                 if depth == 0 {
-                    return Ok(None);
+                    return Err(refused("ODF_MANIFEST_XML_INVALID"));
                 }
                 depth -= 1;
                 if depth == 0 {
@@ -1580,7 +1596,8 @@ fn root_media_type(
                 }
                 None
             }
-            Event::DocType(_) | Event::GeneralRef(_) => return Ok(None),
+            Event::DocType(_) => return Err(refused("ODF_MANIFEST_DOCTYPE_FORBIDDEN")),
+            Event::GeneralRef(_) => return Err(refused("ODF_MANIFEST_ENTITY_REFERENCE_FORBIDDEN")),
             Event::Eof => break,
             _ => None,
         };
@@ -1590,39 +1607,48 @@ fn root_media_type(
         if !in_namespace(&namespace, MANIFEST_NS) || start.local_name().as_ref() != b"file-entry" {
             continue;
         }
-        entries += 1;
-        if entries > max_entries {
-            return Ok(None);
-        }
         let mut full_path = None;
         let mut media_type = None;
         for attribute in start.attributes() {
-            let Ok(attribute) = attribute else {
-                return Ok(None);
-            };
+            let attribute = attribute.map_err(|_| refused("ODF_MANIFEST_ATTRIBUTE_INVALID"))?;
             let (namespace, local) = reader.resolver().resolve_attribute(attribute.key);
             if matches!(namespace, ResolveResult::Unknown(_)) {
-                return Ok(None);
+                return Err(refused("ODF_MANIFEST_NAMESPACE_PREFIX_UNKNOWN"));
             }
             if !in_namespace(&namespace, MANIFEST_NS) {
                 continue;
             }
-            let Ok(value) = attribute.normalized_value(quick_xml::XmlVersion::Implicit1_0) else {
-                return Ok(None);
-            };
-            let value = value.into_owned();
+            let value = attribute
+                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                .map_err(|_| refused("ODF_MANIFEST_ATTRIBUTE_INVALID"))?
+                .into_owned();
             match local.as_ref() {
                 b"full-path" => full_path = Some(value),
                 b"media-type" => media_type = Some(value),
                 _ => {}
             }
         }
-        if found.is_none() && full_path.as_deref() == Some("/") {
-            found = media_type;
+        // Without either attribute it is row 13: passed over, and not an
+        // entry the reader would have counted.
+        let (Some(full_path), Some(media_type)) = (full_path, media_type) else {
+            continue;
+        };
+        entries += 1;
+        if entries > max_entries {
+            return Err(PackageError::new(
+                Diagnostic::error("LIMIT_MANIFEST_ENTRY_COUNT_EXCEEDED").boundary(
+                    "manifestFileEntries",
+                    entries,
+                    max_entries,
+                ),
+            ));
+        }
+        if found.is_none() && full_path == "/" {
+            found = Some(media_type);
         }
     }
     if !root_seen || !root_closed || depth != 0 {
-        return Ok(None);
+        return Err(refused("ODF_MANIFEST_ROOT_INVALID"));
     }
     Ok(found.map(String::into_bytes))
 }
