@@ -94,7 +94,8 @@ pub fn read_raw_zip<R: Read + Seek>(reader: &mut R) -> Result<RawZipReport> {
     read_raw_zip_with_control(reader, &ExecutionControl::default())
 }
 
-pub(crate) fn read_raw_zip_with_control<R: Read + Seek>(
+#[doc(hidden)]
+pub fn read_raw_zip_with_control<R: Read + Seek>(
     reader: &mut R,
     control: &ExecutionControl,
 ) -> Result<RawZipReport> {

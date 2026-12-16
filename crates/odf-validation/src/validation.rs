@@ -301,7 +301,8 @@ fn route_version<'a>(part_bytes: impl Fn(XmlPart) -> Option<&'a [u8]>) -> Routed
 /// value normalization, not trimmed) — this has not yet been checked against
 /// the accepted set. Malformed content **after** the first matching element
 /// does **not** change a declaration already found.
-fn first_office_document_version(bytes: &[u8]) -> Option<String> {
+#[doc(hidden)]
+pub fn first_office_document_version(bytes: &[u8]) -> Option<String> {
     let mut reader = NsReader::from_reader(bytes);
     reader.config_mut().check_end_names = true;
     let mut buffer = Vec::new();
