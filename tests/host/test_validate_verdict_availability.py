@@ -97,13 +97,33 @@ class ValidateVerdictAvailabilityTests(unittest.TestCase):
         self.assertGreaterEqual(len(fixtures), 100, "the population shrank unexpectedly; the equivalence assertion would be meaningless")
         missing_result: list[str] = []
         mismatched: list[str] = []
+        engine_limited: list[tuple[str, str]] = []
         for index, source in enumerate(fixtures):
             name, digest = self._stage(source)
             cli = self._cli(name)
             report = cli.get("report") or {}
-            result = self._protocol(name, digest, f"t2-{index}").response.get("result")
+            response = self._protocol(name, digest, f"t2-{index}").response
+            result = response.get("result")
             relative = str(source.relative_to(ROOT))
             if result is None:
+                # An engine limit is a tool failure, not a document-invalid
+                # condition: no verdict, and both surfaces name the same limit.
+                causes = {
+                    (diagnostic["code"], diagnostic.get("cause"))
+                    for diagnostic in response.get("diagnostics") or []
+                }
+                cli_causes = {
+                    (diagnostic["code"], diagnostic.get("cause"))
+                    for diagnostic in cli.get("diagnostics") or []
+                }
+                if (
+                    len(causes) == 1
+                    and next(iter(causes))[0] == "ODF_VALIDATOR_FAILURE"
+                    and cli.get("toolFailure") is True
+                    and cli_causes == causes
+                ):
+                    engine_limited.append((relative, next(iter(causes))[1]))
+                    continue
                 # `validate` must deliver a verdict under every document-invalid condition.
                 missing_result.append(relative)
                 continue
@@ -115,6 +135,20 @@ class ValidateVerdictAvailabilityTests(unittest.TestCase):
                 mismatched.append(relative)
         self.assertEqual(missing_result, [], "the protocol surface is missing a verdict")
         self.assertEqual(mismatched, [], "the two delivery surfaces disagree on the verdict")
+        # Only the fixtures built to hit an engine limit may go without a
+        # verdict, each with the limit its name gives: WITNESS-LIMIT-TEXT.odt
+        # with ENGINE_LIMIT_TEXT.
+        self.assertEqual(
+            engine_limited,
+            [
+                (
+                    str(path.relative_to(ROOT)),
+                    "ENGINE_LIMIT_" + path.stem.removeprefix("WITNESS-LIMIT-").replace("-", "_"),
+                )
+                for path in sorted((ROOT / "fixtures/engine-witnesses").glob("WITNESS-LIMIT-*"))
+            ],
+            "the documents without a verdict are not exactly the engine-limit witnesses",
+        )
 
     def test_package_invalid_documents_get_a_result_and_nonempty_diagnostics(self) -> None:
         """The package-layer cases under `fixtures/invalid/`: exit 3 plus `result` plus non-empty diagnostics.

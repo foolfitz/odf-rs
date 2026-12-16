@@ -2,37 +2,7 @@ use crate::SourcePosition;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::ResolveResult;
 use quick_xml::reader::NsReader;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LocatorKind {
-    UnexpectedElement,
-    UnexpectedAttribute,
-    UnexpectedText,
-    IncompleteContent,
-    NotWellFormed,
-}
-
-/// Extracts a diagnostic subject from an engine message; does not depend on
-/// whether the source event is unique.
-pub(crate) fn subject_of(kind: LocatorKind, engine_message: &str) -> Option<String> {
-    if kind == LocatorKind::NotWellFormed {
-        return None;
-    }
-    let names = backtick_values(engine_message);
-    match kind {
-        LocatorKind::UnexpectedAttribute
-            if engine_message.starts_with("attribute `") && names.len() >= 2 =>
-        {
-            Some(names[0].to_owned())
-        }
-        LocatorKind::UnexpectedElement
-        | LocatorKind::UnexpectedAttribute
-        | LocatorKind::UnexpectedText
-        | LocatorKind::IncompleteContent => names.first().map(|name| (*name).to_owned()),
-        LocatorKind::NotWellFormed => None,
-    }
-}
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct IndexError {
@@ -42,7 +12,10 @@ pub(crate) struct IndexError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct AttributeOccurrence {
     expanded_name: String,
+    /// Offset of the attribute's key.
     offset: usize,
+    /// Offset just past the closing quote of its value.
+    end: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,12 +25,17 @@ struct ElementOccurrence {
     attributes: Vec<AttributeOccurrence>,
 }
 
-#[derive(Debug, Default)]
-struct ElementOffsets {
-    starts: Vec<usize>,
-    ends: Vec<usize>,
-    attributes: HashMap<String, Vec<usize>>,
-    texts: Vec<usize>,
+impl ElementOccurrence {
+    fn into_span(self, tag_end: usize, end: usize) -> ElementSpan {
+        ElementSpan {
+            start: self.start_offset,
+            tag_end,
+            end_tag_start: self.start_offset,
+            end,
+            expanded_name: self.expanded_name,
+            attributes: self.attributes,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,8 +53,24 @@ struct LineIndex {
 #[derive(Debug)]
 pub(crate) struct SourceIndex<'a> {
     xml: &'a str,
-    offsets: HashMap<String, ElementOffsets>,
+    spans: Vec<ElementSpan>,
     lines: LineIndex,
+}
+
+/// One element occurrence, in document order of its start tag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ElementSpan {
+    /// Offset of the start tag's `<`.
+    start: usize,
+    /// Offset just past the start tag's `>`.
+    tag_end: usize,
+    /// Offset of the end tag's `<`, or `start` for an empty-element tag.
+    end_tag_start: usize,
+    /// Offset just past the end tag, or `tag_end` for an empty-element tag.
+    end: usize,
+    expanded_name: String,
+    /// Attribute key offsets and expanded names, in source order.
+    attributes: Vec<AttributeOccurrence>,
 }
 
 impl<'a> SourceIndex<'a> {
@@ -85,8 +79,8 @@ impl<'a> SourceIndex<'a> {
         let mut reader = NsReader::from_str(xml);
         reader.config_mut().check_end_names = true;
         reader.config_mut().allow_unmatched_ends = false;
-        let mut offsets = HashMap::<String, ElementOffsets>::new();
-        let mut stack = Vec::<String>::new();
+        let mut spans = Vec::<ElementSpan>::new();
+        let mut open = Vec::<usize>::new();
 
         loop {
             let event_offset = usize::try_from(reader.buffer_position())
@@ -100,35 +94,20 @@ impl<'a> SourceIndex<'a> {
                 Event::Start(start) => {
                     let occurrence =
                         index_start(&reader, &start, xml, &lines, event_offset, event_end)?;
-                    stack.push(occurrence.expanded_name.clone());
-                    insert_start(&mut offsets, occurrence);
+                    open.push(spans.len());
+                    spans.push(occurrence.into_span(event_end, usize::MAX));
                 }
                 Event::Empty(start) => {
                     let occurrence =
                         index_start(&reader, &start, xml, &lines, event_offset, event_end)?;
-                    let name = occurrence.expanded_name.clone();
-                    insert_start(&mut offsets, occurrence);
-                    offsets.entry(name).or_default().ends.push(event_offset);
+                    spans.push(occurrence.into_span(event_end, event_end));
                 }
                 Event::End(_) => {
-                    let name = stack.pop().ok_or_else(|| IndexError {
+                    let index = open.pop().ok_or_else(|| IndexError {
                         position: position_at(xml, &lines, event_offset),
                     })?;
-                    offsets.entry(name).or_default().ends.push(event_offset);
-                }
-                Event::Text(_) => {
-                    if let Some(name) = stack.last()
-                        && let Some(offset) = first_plain_text_offset(xml, event_offset, event_end)
-                    {
-                        offsets.entry(name.clone()).or_default().texts.push(offset);
-                    }
-                }
-                Event::CData(_) => {
-                    if let Some(name) = stack.last()
-                        && let Some(offset) = first_cdata_text_offset(xml, event_offset, event_end)
-                    {
-                        offsets.entry(name.clone()).or_default().texts.push(offset);
-                    }
+                    spans[index].end_tag_start = event_offset;
+                    spans[index].end = event_end;
                 }
                 Event::DocType(_) => {
                     return Err(IndexError {
@@ -151,67 +130,63 @@ impl<'a> SourceIndex<'a> {
                 _ => {}
             }
         }
-        if !stack.is_empty() {
+        if !open.is_empty() {
             return Err(IndexError { position: None });
         }
-        Ok(Self {
-            xml,
-            offsets,
-            lines,
-        })
+        Ok(Self { xml, spans, lines })
     }
 
-    /// Returns a position only when exactly one candidate source event matches.
-    pub(crate) fn locate(&self, kind: LocatorKind, engine_message: &str) -> Option<SourcePosition> {
-        if kind == LocatorKind::NotWellFormed {
-            return None;
-        }
-        let names = backtick_values(engine_message);
-        let offsets = match kind {
-            LocatorKind::UnexpectedElement => names.first().map_or(&[][..], |name| {
-                self.element_offsets(name, ElementPoint::Start)
-            }),
-            LocatorKind::UnexpectedAttribute => {
-                if engine_message.starts_with("attribute `") && names.len() >= 2 {
-                    self.attribute_offsets(names[1], names[0])
-                } else {
-                    names.first().map_or(&[][..], |name| {
-                        self.element_offsets(name, ElementPoint::Start)
-                    })
-                }
-            }
-            LocatorKind::UnexpectedText => names
-                .first()
-                .map_or(&[][..], |name| self.text_offsets(name)),
-            LocatorKind::IncompleteContent => names.first().map_or(&[][..], |name| {
-                self.element_offsets(name, ElementPoint::End)
-            }),
-            LocatorKind::NotWellFormed => &[],
+    /// Resolves a byte offset the engine reported to the diagnostic subject
+    /// and the position this crate reports for it: an attribute at its key,
+    /// an element at the `<` of its start tag (or of its end tag, when the
+    /// offset falls there), and character data at its first non-space
+    /// character. The subject is the attribute whose key or value covers the
+    /// offset inside a start tag, otherwise the innermost element containing it.
+    pub(crate) fn locate_offset(&self, offset: usize) -> (Option<String>, Option<SourcePosition>) {
+        let candidates = self.spans.partition_point(|span| span.start <= offset);
+        let Some(span) = self.spans[..candidates]
+            .iter()
+            .rev()
+            .find(|span| offset < span.end)
+        else {
+            return (None, self.position_of(offset));
         };
-        if offsets.len() != 1 {
-            return None;
+        if offset < span.tag_end {
+            if let Some(attribute) = span
+                .attributes
+                .iter()
+                .find(|attribute| attribute.offset <= offset && offset < attribute.end)
+            {
+                return (
+                    Some(attribute.expanded_name.clone()),
+                    self.position_of(attribute.offset),
+                );
+            }
+            return (
+                Some(span.expanded_name.clone()),
+                self.position_of(span.start),
+            );
         }
-        position_at(self.xml, &self.lines, offsets[0])
+        if offset >= span.end_tag_start && span.end_tag_start > span.start {
+            return (
+                Some(span.expanded_name.clone()),
+                self.position_of(span.end_tag_start),
+            );
+        }
+        let text = self.xml.as_bytes();
+        let mut anchor = offset;
+        while anchor < text.len() && is_xml_space(text[anchor]) {
+            anchor += 1;
+        }
+        if text.get(anchor) == Some(&b'<') {
+            anchor = offset;
+        }
+        (Some(span.expanded_name.clone()), self.position_of(anchor))
     }
 
-    fn element_offsets(&self, name: &str, point: ElementPoint) -> &[usize] {
-        self.offsets.get(name).map_or(&[], |offsets| match point {
-            ElementPoint::Start => &offsets.starts,
-            ElementPoint::End => &offsets.ends,
-        })
-    }
-
-    fn attribute_offsets(&self, element_name: &str, attribute_name: &str) -> &[usize] {
-        self.offsets
-            .get(element_name)
-            .and_then(|offsets| offsets.attributes.get(attribute_name))
-            .map_or(&[], Vec::as_slice)
-    }
-
-    fn text_offsets(&self, element_name: &str) -> &[usize] {
-        self.offsets
-            .get(element_name)
-            .map_or(&[], |offsets| offsets.texts.as_slice())
+    /// The line and column of a byte offset in the indexed source.
+    pub(crate) fn position_of(&self, offset: usize) -> Option<SourcePosition> {
+        position_at(self.xml, &self.lines, offset)
     }
 }
 
@@ -246,24 +221,6 @@ impl LineIndex {
     }
 }
 
-fn insert_start(offsets: &mut HashMap<String, ElementOffsets>, occurrence: ElementOccurrence) {
-    let element = offsets.entry(occurrence.expanded_name).or_default();
-    element.starts.push(occurrence.start_offset);
-    for attribute in occurrence.attributes {
-        element
-            .attributes
-            .entry(attribute.expanded_name)
-            .or_default()
-            .push(attribute.offset);
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-enum ElementPoint {
-    Start,
-    End,
-}
-
 fn index_start(
     reader: &NsReader<&[u8]>,
     start: &BytesStart<'_>,
@@ -277,10 +234,8 @@ fn index_start(
         position: position_at(xml, lines, event_offset),
     })?;
     let raw_offsets =
-        attribute_key_offsets(xml.as_bytes(), event_offset, event_end).ok_or_else(|| {
-            IndexError {
-                position: position_at(xml, lines, event_offset),
-            }
+        attribute_spans(xml.as_bytes(), event_offset, event_end).ok_or_else(|| IndexError {
+            position: position_at(xml, lines, event_offset),
         })?;
     let mut attributes = Vec::new();
     let mut expanded_attributes = BTreeSet::new();
@@ -300,15 +255,16 @@ fn index_start(
             return Err(IndexError {
                 position: raw_offsets
                     .get(raw_name)
-                    .and_then(|offset| position_at(xml, lines, *offset)),
+                    .and_then(|&(offset, _)| position_at(xml, lines, offset)),
             });
         }
-        let offset = *raw_offsets.get(raw_name).ok_or_else(|| IndexError {
+        let (offset, end) = *raw_offsets.get(raw_name).ok_or_else(|| IndexError {
             position: position_at(xml, lines, event_offset),
         })?;
         attributes.push(AttributeOccurrence {
             expanded_name: expanded,
             offset,
+            end,
         });
     }
     Ok(ElementOccurrence {
@@ -330,11 +286,13 @@ fn expanded_name(namespace: ResolveResult<'_>, local: &[u8]) -> Option<String> {
     }
 }
 
-fn attribute_key_offsets(
+/// Each attribute's raw name in a start tag, with the offsets of its key and
+/// of the byte just past its value's closing quote.
+fn attribute_spans(
     xml: &[u8],
     event_offset: usize,
     event_end: usize,
-) -> Option<BTreeMap<Vec<u8>, usize>> {
+) -> Option<BTreeMap<Vec<u8>, (usize, usize)>> {
     let tag = xml.get(event_offset..event_end)?;
     if tag.first().copied()? != b'<' {
         return None;
@@ -381,49 +339,18 @@ fn attribute_key_offsets(
             return None;
         }
         cursor += 1;
-        if offsets.insert(key, event_offset + key_start).is_some() {
+        if offsets
+            .insert(key, (event_offset + key_start, event_offset + cursor))
+            .is_some()
+        {
             return None;
         }
     }
     Some(offsets)
 }
 
-fn first_plain_text_offset(xml: &str, start: usize, end: usize) -> Option<usize> {
-    let bytes = xml.as_bytes().get(start..end)?;
-    if bytes.contains(&b'&') {
-        return None;
-    }
-    bytes
-        .iter()
-        .position(|byte| !is_xml_space(*byte))
-        .map(|offset| start + offset)
-}
-
-fn first_cdata_text_offset(xml: &str, start: usize, end: usize) -> Option<usize> {
-    let bytes = xml.as_bytes().get(start..end)?;
-    let content = bytes.strip_prefix(b"<![CDATA[")?.strip_suffix(b"]]>")?;
-    content
-        .iter()
-        .position(|byte| !is_xml_space(*byte))
-        .map(|offset| start + 9 + offset)
-}
-
 fn is_xml_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\r' | b'\n')
-}
-
-fn backtick_values(message: &str) -> Vec<&str> {
-    let mut values = Vec::new();
-    let mut rest = message;
-    while let Some(open) = rest.find('`') {
-        let after_open = &rest[open + 1..];
-        let Some(close) = after_open.find('`') else {
-            break;
-        };
-        values.push(&after_open[..close]);
-        rest = &after_open[close + 1..];
-    }
-    values
 }
 
 #[cfg(test)]
@@ -466,117 +393,67 @@ fn position_at(xml: &str, lines: &LineIndex, offset: usize) -> Option<SourcePosi
 mod tests {
     use super::*;
 
-    const UNIQUE_ELEMENT: &str =
-        include_str!("../../../fixtures/relaxng-readiness/unexpected-element-unique.xml");
-    const UNIQUE_ATTRIBUTE: &str =
-        include_str!("../../../fixtures/relaxng-readiness/unexpected-attribute-unique.xml");
-    const UNIQUE_TEXT: &str =
-        include_str!("../../../fixtures/relaxng-readiness/unexpected-text-unique.xml");
-    const UNIQUE_INCOMPLETE: &str =
-        include_str!("../../../fixtures/relaxng-readiness/incomplete-content-unique.xml");
-    const AMBIGUOUS_ELEMENT: &str =
-        include_str!("../../../fixtures/relaxng-readiness/unexpected-element-ambiguous.xml");
-
     #[test]
-    fn unexpected_element_message_extracts_the_element_subject() {
+    fn subject_at_names_the_element_attribute_or_enclosing_element() {
+        let xml = r#"<root xmlns="urn:t" xmlns:a="urn:a"><child a:k="v" b="w">text<leaf/></child></root>"#;
+        let index = SourceIndex::parse(xml).unwrap();
+        let at = |needle: &str| xml.find(needle).unwrap();
         assert_eq!(
-            subject_of(
-                LocatorKind::UnexpectedElement,
-                "element `{urn:test}unexpected` is not allowed here"
-            ),
-            Some("{urn:test}unexpected".to_owned())
+            index.locate_offset(at("child")).0,
+            Some("{urn:t}child".to_owned())
+        );
+        assert_eq!(
+            index.locate_offset(at("a:k")).0,
+            Some("{urn:a}k".to_owned())
+        );
+        assert_eq!(
+            index.locate_offset(at("\"v\"")).0,
+            Some("{urn:a}k".to_owned())
+        );
+        assert_eq!(index.locate_offset(at("b=")).0, Some("b".to_owned()));
+        assert_eq!(
+            index.locate_offset(at("text")).0,
+            Some("{urn:t}child".to_owned())
+        );
+        assert_eq!(
+            index.locate_offset(at("leaf")).0,
+            Some("{urn:t}leaf".to_owned())
+        );
+        assert_eq!(
+            index.locate_offset(at("</child>")).0,
+            Some("{urn:t}child".to_owned())
+        );
+        assert_eq!(
+            index.locate_offset(at("</root>")).0,
+            Some("{urn:t}root".to_owned())
+        );
+        assert_eq!(index.locate_offset(xml.len()).0, None);
+        let column = |needle: &str| SourcePosition::new(1, u32::try_from(at(needle) + 1).unwrap());
+        assert_eq!(index.locate_offset(at("child")).1, column("<child"));
+        assert_eq!(index.locate_offset(at("\"v\"")).1, column("a:k"));
+        assert_eq!(
+            index.locate_offset(at("</child>") + 2).1,
+            column("</child>")
         );
     }
 
     #[test]
-    fn unexpected_attribute_two_name_message_extracts_the_attribute_subject() {
+    fn a_later_sibling_does_not_capture_text_after_an_earlier_one() {
+        let xml = "<root><a/><b></b>tail</root>";
+        let index = SourceIndex::parse(xml).unwrap();
         assert_eq!(
-            subject_of(
-                LocatorKind::UnexpectedAttribute,
-                "attribute `{urn:test}forbidden` is not allowed on element `{urn:test}root`"
-            ),
-            Some("{urn:test}forbidden".to_owned())
+            index.locate_offset(xml.find("tail").unwrap()).0,
+            Some("root".to_owned())
         );
     }
 
     #[test]
-    fn unexpected_text_message_extracts_the_element_subject() {
+    fn position_of_reports_the_line_and_column_of_an_offset() {
+        let xml = "<root>\n  <bad/>\n</root>";
+        let index = SourceIndex::parse(xml).unwrap();
         assert_eq!(
-            subject_of(
-                LocatorKind::UnexpectedText,
-                "character data is not allowed in element `{urn:test}root`"
-            ),
-            Some("{urn:test}root".to_owned())
-        );
-    }
-
-    #[test]
-    fn incomplete_content_message_extracts_the_element_subject() {
-        assert_eq!(
-            subject_of(
-                LocatorKind::IncompleteContent,
-                "the content of element `{urn:test}root` is incomplete"
-            ),
-            Some("{urn:test}root".to_owned())
-        );
-    }
-
-    #[test]
-    fn not_well_formed_message_has_no_reliable_subject() {
-        assert_eq!(
-            subject_of(LocatorKind::NotWellFormed, "unexpected token at byte 4"),
-            None
-        );
-    }
-
-    #[test]
-    fn all_four_kinds_resolve_to_a_fixed_position_when_unique() {
-        let element = SourceIndex::parse(UNIQUE_ELEMENT).unwrap();
-        assert_eq!(
-            element.locate(
-                LocatorKind::UnexpectedElement,
-                "element `unexpected` is not allowed here (in /root)"
-            ),
-            SourcePosition::new(3, 3)
-        );
-
-        let attribute = SourceIndex::parse(UNIQUE_ATTRIBUTE).unwrap();
-        assert_eq!(
-            attribute.locate(
-                LocatorKind::UnexpectedAttribute,
-                "attribute `forbidden` is not allowed on element `root`, or its value does not match"
-            ),
-            SourcePosition::new(2, 3)
-        );
-
-        let text = SourceIndex::parse(UNIQUE_TEXT).unwrap();
-        assert_eq!(
-            text.locate(
-                LocatorKind::UnexpectedText,
-                "character data is not allowed in element `root`"
-            ),
-            SourcePosition::new(2, 3)
-        );
-
-        let incomplete = SourceIndex::parse(UNIQUE_INCOMPLETE).unwrap();
-        assert_eq!(
-            incomplete.locate(
-                LocatorKind::IncompleteContent,
-                "the content of element `root` is incomplete"
-            ),
-            SourcePosition::new(2, 1)
-        );
-    }
-
-    #[test]
-    fn ambiguous_same_name_candidates_yield_no_position() {
-        let index = SourceIndex::parse(AMBIGUOUS_ELEMENT).unwrap();
-        let message = "element `bad` is not allowed here (in /root)";
-        assert_eq!(index.locate(LocatorKind::UnexpectedElement, message), None);
-        assert_eq!(
-            subject_of(LocatorKind::UnexpectedElement, message),
-            Some("bad".to_owned()),
-            "the message subject must still be kept even when the position is dropped because the element name is not unique"
+            index.position_of(xml.find("bad").unwrap()),
+            SourcePosition::new(2, 4)
         );
     }
 
@@ -601,17 +478,10 @@ mod tests {
 
         POSITION_AT_CALLS.with(|calls| calls.set(0));
         let index = SourceIndex::parse(&xml).unwrap();
-        assert_eq!(
-            index
-                .offsets
-                .values()
-                .map(|offsets| offsets.starts.len())
-                .sum::<usize>(),
-            65
-        );
+        assert_eq!(index.spans.len(), 65);
 
-        // A successful index needs no line/column data; only the error or
-        // locate reporting paths should compute it.
+        // A successful index needs no line/column data; only the error
+        // reporting paths should compute it.
         assert_eq!(POSITION_AT_CALLS.with(std::cell::Cell::get), 0);
     }
 

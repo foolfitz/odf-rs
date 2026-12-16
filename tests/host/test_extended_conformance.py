@@ -26,8 +26,8 @@ STYLE_CORPUS = ROOT / "fixtures/styles/corpus"
 LOEXT = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
 FO = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
 
-# The negative-padding fixture's twelve offending attributes: three
-# `style:graphic-properties` carriers x four sides.
+# The negative-padding fixture's twelve offending attributes, one per
+# `style:graphic-properties` carrier, each side on three of them.
 PADDING_SUBJECTS = {
     f"{{{FO}}}padding-{side}" for side in ("top", "bottom", "left", "right")
 }

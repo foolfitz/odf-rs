@@ -9,9 +9,11 @@
 # static library in release twice (plain, and with the test-only
 # `panic-injection` feature), links crates/odfvalidator-capi/tests/c/smoke.c
 # against each with the system libraries rustc reports, and runs every case
-# under `valgrind --error-exitcode=99 --leak-check=full`. A case passes only
-# if it exits 0, valgrind reports zero errors and no definitely lost bytes,
-# and the program wrote nothing to stderr.
+# under `valgrind --error-exitcode=99 --leak-check=full` with
+# scripts/valgrind-engine.supp, which covers only the possibly-lost blocks of
+# the validation engine's process-wide regexes. A case passes only if it
+# exits 0, valgrind reports zero errors and no definitely lost bytes, and the
+# program wrote nothing to stderr.
 #
 # Separate from scripts/check.sh because it needs two more prerequisites: a C
 # compiler (`cc`) and valgrind.
@@ -84,7 +86,8 @@ run() {
     vlog="$work/valgrind-$label.log"
     elog="$work/stderr-$label.log"
     step "case $label"
-    valgrind --error-exitcode=99 --leak-check=full --log-file="$vlog" \
+    valgrind --error-exitcode=99 --leak-check=full \
+        --suppressions=scripts/valgrind-engine.supp --log-file="$vlog" \
         "$binary" "$@" 2>"$elog" || status=$?
     cat "$vlog"
     if [[ -s "$elog" ]]; then

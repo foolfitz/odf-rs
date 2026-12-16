@@ -1,19 +1,60 @@
 use crate::content_chunk::{ContentPlan, plan as plan_content};
-use crate::locator::{LocatorKind, SourceIndex, subject_of};
+use crate::locator::SourceIndex;
 use crate::manifest_chunk::{ManifestPlan, plan as plan_manifest};
 use crate::{
-    AdapterError, DiagnosticCode, OdfVersion, SchemaAssetIdentity, SchemaCatalog, SchemaRole,
-    SourcePosition, ValidationDiagnostic, XmlPart,
+    AdapterError, DiagnosticCode, ENGINE_LIMIT_ATTRIBUTE_VALUE, ENGINE_LIMIT_ATTRIBUTES,
+    ENGINE_LIMIT_DEPTH, ENGINE_LIMIT_PATTERNS, ENGINE_LIMIT_TEXT, OdfVersion, SchemaAssetIdentity,
+    SchemaCatalog, SchemaRole, ValidationDiagnostic, XmlPart,
 };
-use oxixml_relaxng::{NoResolver, RelaxNg, RelaxNgBuilder, RelaxNgError, ValidationErrorKind};
+use relaxng::model::{Compiler, DefineRule, Files, RelaxError, Syntax};
+use relaxng::validator::{Explainer, Validator, ValidatorError, validate_slice};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+type EngineModel = Rc<RefCell<Option<DefineRule>>>;
 
 /// A compiled validator with a pinned schema identity; the underlying
 /// engine type stays private.
-#[derive(Debug)]
+///
+/// The engine links a grammar's definitions to each other with
+/// reference-counted pointers, so a recursive grammar is a reference cycle
+/// the engine never frees. This value owns every definition and empties
+/// each one when it is dropped, which frees the cycle; that covers a schema
+/// with one `grammar` element, as every pinned asset is (a test checks it).
+/// Deliberately not `Clone`: the model is only lent to validators local to
+/// one call, and dropping any owner would empty the whole grammar.
 pub struct OdfSchema {
     identity: SchemaAssetIdentity,
-    engine: RelaxNg,
+    model: EngineModel,
+    /// Every definition of the compiled grammar.
+    definitions: Vec<EngineModel>,
+}
+
+impl Drop for OdfSchema {
+    fn drop(&mut self) {
+        // `definitions` holds a strong reference to each definition, so none
+        // is freed while another is borrowed here. One that is borrowed
+        // anyway is skipped and leaks: a panic here, possibly while the
+        // worker unwinds, would abort the host process.
+        for definition in &self.definitions {
+            if let Ok(mut slot) = definition.try_borrow_mut() {
+                let rule = slot.take();
+                drop(slot);
+                drop(rule);
+            }
+        }
+    }
+}
+
+impl std::fmt::Debug for OdfSchema {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("OdfSchema")
+            .field("identity", &self.identity)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The most bytes of engine text an [`EngineTextFinding`] carries.
@@ -22,10 +63,9 @@ pub const ENGINE_TEXT_MAX_BYTES: usize = 512;
 /// A diagnostic and, if the engine reported it, the engine's own text for
 /// it: single-line (each control character, and each line or paragraph
 /// separator, U+2028 or U+2029, is a space) and at most
-/// [`ENGINE_TEXT_MAX_BYTES`] bytes, ending in `...` if it was cut. The text
-/// may quote the document: element and attribute names, attribute values
-/// and text. Deliberately not serializable: copying it into any output is
-/// a separate decision.
+/// [`ENGINE_TEXT_MAX_BYTES`] bytes, ending in `...` if it was cut.
+/// Deliberately not serializable: copying it into any output is a separate
+/// decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineTextFinding {
     /// The same diagnostic [`OdfSchema::validate`] gives.
@@ -92,8 +132,10 @@ impl OdfSchema {
     /// # Errors
     ///
     /// Fails closed when the part's role does not match the compiled
-    /// schema's role; an invalid document instead returns a normal report
-    /// with `schema_valid = false`.
+    /// schema's role, or when the engine stops at one of its own limits
+    /// before it has found any error in the part ([`AdapterError::cause`]
+    /// names the limit); an invalid document instead returns a normal
+    /// report with `schema_valid = false`.
     pub fn validate(&self, part: XmlPart, xml: &str) -> Result<ValidationReport, AdapterError> {
         let report = self.validate_part(part, xml, false)?;
         Ok(ValidationReport {
@@ -124,7 +166,7 @@ impl OdfSchema {
     }
 
     /// The one path both methods take. Without `keep_text`, no engine text
-    /// is copied.
+    /// is rendered.
     fn validate_part(
         &self,
         part: XmlPart,
@@ -132,78 +174,40 @@ impl OdfSchema {
         keep_text: bool,
     ) -> Result<EngineTextReport, AdapterError> {
         if part.schema_role() != self.identity.role {
-            return Err(AdapterError::tool_failure(
-                DiagnosticCode::OdfValidatorFailure,
-                Some(&self.identity.asset_id),
-            ));
+            return Err(self.tool_failure());
         }
         let part_name = part.as_str();
         let source_index = match SourceIndex::parse(xml) {
             Ok(index) => index,
             Err(error) => {
-                return Ok(EngineTextReport {
-                    part: part_name.to_owned(),
-                    schema_asset_id: self.identity.asset_id.clone(),
-                    schema_valid: false,
-                    findings: vec![EngineTextFinding {
+                return Ok(self.report(
+                    part_name,
+                    false,
+                    vec![EngineTextFinding {
                         diagnostic: ValidationDiagnostic::xml_malformed(part_name, error.position),
                         engine_text: None,
                     }],
-                });
+                ));
             }
         };
-        if part == XmlPart::Content {
-            match plan_content(&self.identity, part_name, xml) {
-                ContentPlan::FullEngine(_) => {}
-                ContentPlan::ToolFailure => {
-                    return Err(AdapterError::tool_failure(
-                        DiagnosticCode::OdfValidatorFailure,
-                        Some(&self.identity.asset_id),
-                    ));
-                }
-                ContentPlan::Chunked(plan) => {
-                    if plan.source_sequence_sha256 != plan.chunk_sequence_sha256 {
-                        return Err(AdapterError::tool_failure(
-                            DiagnosticCode::OdfValidatorFailure,
-                            Some(&self.identity.asset_id),
-                        ));
-                    }
-                    for chunk in plan.chunks {
-                        if let Err(errors) = self.engine.validate(&chunk) {
-                            let mut findings = normalize_errors(
-                                &errors,
-                                &source_index,
-                                part_name,
-                                &self.identity.asset_id,
-                                keep_text,
-                            );
-                            sort_findings(&mut findings);
-                            return Ok(EngineTextReport {
-                                part: part_name.to_owned(),
-                                schema_asset_id: self.identity.asset_id.clone(),
-                                schema_valid: false,
-                                findings,
-                            });
-                        }
-                    }
-                    return Ok(EngineTextReport {
-                        part: part_name.to_owned(),
-                        schema_asset_id: self.identity.asset_id.clone(),
-                        schema_valid: true,
-                        findings: Vec::new(),
-                    });
-                }
-            }
+        // The planners were written for the previous engine's cost on long
+        // runs of siblings. This engine is linear in the part, so the part
+        // is validated whole; the planners' fail-closed outcomes still apply.
+        if part == XmlPart::Content
+            && matches!(
+                plan_content(&self.identity, part_name, xml),
+                ContentPlan::ToolFailure
+            )
+        {
+            return Err(self.tool_failure());
         }
         if part == XmlPart::Manifest {
             match plan_manifest(&self.identity, xml) {
-                ManifestPlan::FullEngine(_) => {}
                 ManifestPlan::InvalidDirect(position) => {
-                    return Ok(EngineTextReport {
-                        part: part_name.to_owned(),
-                        schema_asset_id: self.identity.asset_id.clone(),
-                        schema_valid: false,
-                        findings: vec![EngineTextFinding {
+                    return Ok(self.report(
+                        part_name,
+                        false,
+                        vec![EngineTextFinding {
                             diagnostic: ValidationDiagnostic::schema_invalid(
                                 part_name,
                                 &self.identity.asset_id,
@@ -212,53 +216,16 @@ impl OdfSchema {
                             ),
                             engine_text: None,
                         }],
-                    });
-                }
-                ManifestPlan::ToolFailure => {
-                    return Err(AdapterError::tool_failure(
-                        DiagnosticCode::OdfValidatorFailure,
-                        Some(&self.identity.asset_id),
                     ));
                 }
-                ManifestPlan::Chunked(plan) => {
-                    for chunk in plan.chunks {
-                        if let Err(errors) = self.engine.validate(&chunk) {
-                            let mut findings = normalize_errors(
-                                &errors,
-                                &source_index,
-                                part_name,
-                                &self.identity.asset_id,
-                                keep_text,
-                            );
-                            sort_findings(&mut findings);
-                            return Ok(EngineTextReport {
-                                part: part_name.to_owned(),
-                                schema_asset_id: self.identity.asset_id.clone(),
-                                schema_valid: false,
-                                findings,
-                            });
-                        }
-                    }
-                    return Ok(EngineTextReport {
-                        part: part_name.to_owned(),
-                        schema_asset_id: self.identity.asset_id.clone(),
-                        schema_valid: true,
-                        findings: Vec::new(),
-                    });
-                }
+                ManifestPlan::ToolFailure => return Err(self.tool_failure()),
+                ManifestPlan::FullEngine(_) | ManifestPlan::Chunked(_) => {}
             }
         }
-        let errors = match self.engine.validate(xml) {
-            Ok(()) => {
-                return Ok(EngineTextReport {
-                    part: part_name.to_owned(),
-                    schema_asset_id: self.identity.asset_id.clone(),
-                    schema_valid: true,
-                    findings: Vec::new(),
-                });
-            }
-            Err(errors) => errors,
-        };
+        let errors = self.run_engine(xml)?;
+        if errors.is_empty() {
+            return Ok(self.report(part_name, true, Vec::new()));
+        }
         let mut findings = normalize_errors(
             &errors,
             &source_index,
@@ -267,13 +234,118 @@ impl OdfSchema {
             keep_text,
         );
         sort_findings(&mut findings);
-        Ok(EngineTextReport {
-            part: part_name.to_owned(),
-            schema_asset_id: self.identity.asset_id.clone(),
-            schema_valid: false,
-            findings,
-        })
+        Ok(self.report(part_name, false, findings))
     }
+
+    /// Runs the engine on the whole part with a validator of its own.
+    /// Reusing one across parts lets the patterns it derives accumulate
+    /// until a later part overflows the engine's pattern table part-way
+    /// through; a new validator costs a couple of milliseconds against the
+    /// compiled model.
+    ///
+    /// An engine limit only ends the run and proves nothing about the part:
+    /// hit before any error, it is a tool failure whose cause names the
+    /// limit; hit after one, the errors found so far stand and the part is
+    /// invalid.
+    fn run_engine(&self, xml: &str) -> Result<Vec<ValidatorError>, AdapterError> {
+        let errors = RefCell::new(Vec::new());
+        let sink = |_: &Explainer<'_>, error: ValidatorError| errors.borrow_mut().push(error);
+        let mut validator = Validator::new(self.model.clone(), sink).map_err(|error| {
+            engine_limit(&error).map_or_else(
+                || self.tool_failure(),
+                |cause| AdapterError::engine_limit(cause, &self.identity.asset_id),
+            )
+        })?;
+        let finished = validate_slice(&mut validator, xml.as_bytes());
+        drop(validator);
+        let errors = errors.into_inner();
+        if finished.is_err() && errors.is_empty() {
+            return Err(self.tool_failure());
+        }
+        let limit = errors.iter().find_map(engine_limit);
+        let found: Vec<ValidatorError> = errors
+            .into_iter()
+            .filter(|error| engine_limit(error).is_none())
+            .collect();
+        match limit {
+            Some(cause) if found.is_empty() => {
+                Err(AdapterError::engine_limit(cause, &self.identity.asset_id))
+            }
+            _ => Ok(found),
+        }
+    }
+
+    fn report(
+        &self,
+        part: &str,
+        schema_valid: bool,
+        findings: Vec<EngineTextFinding>,
+    ) -> EngineTextReport {
+        EngineTextReport {
+            part: part.to_owned(),
+            schema_asset_id: self.identity.asset_id.clone(),
+            schema_valid,
+            findings,
+        }
+    }
+
+    fn tool_failure(&self) -> AdapterError {
+        AdapterError::tool_failure(
+            DiagnosticCode::OdfValidatorFailure,
+            Some(&self.identity.asset_id),
+        )
+    }
+}
+
+/// The cause for an engine error that is one of the engine's own limits,
+/// not a finding about the part.
+fn engine_limit(error: &ValidatorError) -> Option<&'static str> {
+    match error {
+        ValidatorError::TooManyDerivedPatterns | ValidatorError::Schema(_) => {
+            Some(ENGINE_LIMIT_PATTERNS)
+        }
+        ValidatorError::TooManyAttributes { .. } => Some(ENGINE_LIMIT_ATTRIBUTES),
+        ValidatorError::AttributeValueTooLong { .. } => Some(ENGINE_LIMIT_ATTRIBUTE_VALUE),
+        ValidatorError::TextBufferOverflow => Some(ENGINE_LIMIT_TEXT),
+        ValidatorError::ElementTooDeep { .. } => Some(ENGINE_LIMIT_DEPTH),
+        _ => None,
+    }
+}
+
+/// The byte offset an engine error points at, when it carries one.
+fn error_offset(error: &ValidatorError) -> Option<usize> {
+    use ValidatorError as E;
+    let span = match error {
+        E::NotAllowed { span, .. }
+        | E::InvalidValue { span, .. }
+        | E::UndefinedNamespacePrefix { span, .. }
+        | E::UndefinedEntity { span, .. }
+        | E::InvalidOrUnclosedEntity { span }
+        | E::IllegalChar { span, .. }
+        | E::IllegalCharRef { span, .. }
+        | E::InvalidName { span, .. }
+        | E::DuplicateAttribute { span }
+        | E::MismatchedEndTag { span, .. }
+        | E::UnclosedElement { span }
+        | E::OutsideRootElement { span, .. }
+        | E::UnsupportedXmlVersion { span, .. }
+        | E::MisplacedXmlDeclaration { span }
+        | E::DuplicateDoctype { span, .. }
+        | E::MisplacedDoctype { span }
+        | E::InvalidUtf8 { span, .. }
+        | E::UnsupportedEncoding { span, .. } => span,
+        _ => return None,
+    };
+    usize::try_from(span.start).ok()
+}
+
+/// Whether the engine judged the part against the schema, as opposed to
+/// rejecting its XML syntax; only the former names a schema subject.
+const fn is_schema_error(error: &ValidatorError) -> bool {
+    matches!(
+        error,
+        ValidatorError::NotAllowed { .. } | ValidatorError::InvalidValue { .. }
+    )
 }
 
 /// A stable sort on the diagnostic alone; the engine text is never part of
@@ -299,7 +371,7 @@ fn sort_findings(findings: &mut [EngineTextFinding]) {
 }
 
 fn normalize_errors(
-    errors: &[RelaxNgError],
+    errors: &[ValidatorError],
     source_index: &SourceIndex<'_>,
     part_name: &str,
     asset_id: &str,
@@ -308,16 +380,16 @@ fn normalize_errors(
     errors
         .iter()
         .map(|error| {
-            let kind = locator_kind(error.kind());
-            let subject = kind.and_then(|kind| subject_of(kind, error.message()));
-            let engine_position = error.position();
-            let position = SourcePosition::new(engine_position.line, engine_position.column)
-                .or_else(|| kind.and_then(|kind| source_index.locate(kind, error.message())));
+            let (subject, position) = match error_offset(error) {
+                Some(offset) if is_schema_error(error) => source_index.locate_offset(offset),
+                Some(offset) => (None, source_index.position_of(offset)),
+                None => (None, None),
+            };
             EngineTextFinding {
                 diagnostic: ValidationDiagnostic::schema_invalid(
                     part_name, asset_id, position, subject,
                 ),
-                engine_text: keep_text.then(|| engine_text(error.message())),
+                engine_text: keep_text.then(|| engine_text(&error.to_string())),
             }
         })
         .collect()
@@ -355,30 +427,81 @@ fn breaks_a_line(character: char) -> bool {
     character.is_control() || matches!(character, '\u{2028}' | '\u{2029}')
 }
 
-fn compile_schema(identity: SchemaAssetIdentity, text: &str) -> Result<OdfSchema, AdapterError> {
-    let engine = RelaxNgBuilder::new()
-        .resolver(Box::new(NoResolver))
-        .compile_xml(text)
-        .map_err(|_| {
-            AdapterError::tool_failure(
-                DiagnosticCode::OdfValidatorFailure,
-                Some(&identity.asset_id),
-            )
-        })?;
-    Ok(OdfSchema { identity, engine })
+/// Serves the one verified schema text to the compiler; any other name,
+/// such as an `include` or `externalRef`, fails closed.
+struct VerifiedText {
+    name: PathBuf,
+    text: String,
 }
 
-fn locator_kind(kind: ValidationErrorKind) -> Option<LocatorKind> {
-    match kind {
-        ValidationErrorKind::NotWellFormed => Some(LocatorKind::NotWellFormed),
-        ValidationErrorKind::UnexpectedElement => Some(LocatorKind::UnexpectedElement),
-        ValidationErrorKind::UnexpectedAttribute => Some(LocatorKind::UnexpectedAttribute),
-        ValidationErrorKind::UnexpectedText | ValidationErrorKind::InvalidValue => {
-            Some(LocatorKind::UnexpectedText)
+impl Files for VerifiedText {
+    fn load(&self, name: &Path) -> Result<String, RelaxError> {
+        if name == self.name {
+            Ok(self.text.clone())
+        } else {
+            Err(RelaxError::Io(
+                name.to_path_buf(),
+                std::io::Error::new(std::io::ErrorKind::NotFound, "external schema reference"),
+            ))
         }
-        ValidationErrorKind::IncompleteContent => Some(LocatorKind::IncompleteContent),
-        _ => None,
     }
+}
+
+fn compile_schema(identity: SchemaAssetIdentity, text: &str) -> Result<OdfSchema, AdapterError> {
+    let failure = || {
+        AdapterError::tool_failure(
+            DiagnosticCode::OdfValidatorFailure,
+            Some(&identity.asset_id),
+        )
+    };
+    let name = PathBuf::from("schema.rng");
+    let files = VerifiedText {
+        name: name.clone(),
+        text: text.to_owned(),
+    };
+    let mut compiler = Compiler::new(files, Syntax::Xml);
+    let compiled = compiler.compile(&name).map_err(|_| failure())?;
+    // The schema owns the grammar before anything else can fail, so a
+    // failure below still frees it.
+    let schema = OdfSchema {
+        identity,
+        model: compiled.start,
+        definitions: compiled
+            .definitions
+            .into_iter()
+            .map(|definition| definition.pat_ref)
+            .collect(),
+    };
+    // Building a validator also builds the engine's pattern table; doing it
+    // once here makes a schema the engine cannot use a compile-time failure.
+    Validator::new(
+        schema.model.clone(),
+        |_: &Explainer<'_>, _: ValidatorError| {},
+    )
+    .map_err(|_| schema.tool_failure())?;
+    Ok(schema)
+}
+
+/// Whether the engine accepts a whole document against a schema text, with
+/// no planner or index in between; the reference the planner tests compare
+/// the adapter with.
+#[cfg(test)]
+pub(crate) fn engine_accepts(schema_text: &str, xml: &str) -> bool {
+    let name = PathBuf::from("schema.rng");
+    let files = VerifiedText {
+        name: name.clone(),
+        text: schema_text.to_owned(),
+    };
+    let model = Compiler::new(files, Syntax::Xml)
+        .compile(&name)
+        .unwrap()
+        .start;
+    let errors = RefCell::new(0_usize);
+    let sink = |_: &Explainer<'_>, _: ValidatorError| *errors.borrow_mut() += 1;
+    let mut validator = Validator::new(model, sink).unwrap();
+    let finished = validate_slice(&mut validator, xml.as_bytes());
+    drop(validator);
+    finished.is_ok() && errors.into_inner() == 0
 }
 
 #[cfg(test)]
@@ -503,29 +626,32 @@ mod tests {
     }
 
     #[test]
-    fn position_matrix_is_exact_when_unique_and_null_when_ambiguous() {
-        let cases = [
+    fn position_matrix_is_exact_for_every_occurrence() {
+        // The engine reports byte spans, so a position no longer depends on
+        // the element name being unique in the part.
+        type Case<'a> = (&'a str, &'a str, &'a [(u32, u32)]);
+        let cases: [Case<'_>; 5] = [
             (
                 "element-root-allowed.rng",
                 "unexpected-element-unique.xml",
-                SourcePosition::new(3, 3),
+                &[(3, 3)],
             ),
             (
                 "attribute-root.rng",
                 "unexpected-attribute-unique.xml",
-                SourcePosition::new(2, 3),
+                &[(2, 3)],
             ),
-            (
-                "empty-root.rng",
-                "unexpected-text-unique.xml",
-                SourcePosition::new(2, 3),
-            ),
+            ("empty-root.rng", "unexpected-text-unique.xml", &[(2, 3)]),
             (
                 "required-child.rng",
                 "incomplete-content-unique.xml",
-                SourcePosition::new(2, 1),
+                &[(2, 1)],
             ),
-            ("empty-root.rng", "unexpected-element-ambiguous.xml", None),
+            (
+                "empty-root.rng",
+                "unexpected-element-ambiguous.xml",
+                &[(2, 3), (3, 3)],
+            ),
         ];
         for (schema_file, instance_file, expected) in cases {
             let schema = test_schema(FIXTURE_ROOT, schema_file);
@@ -536,16 +662,13 @@ mod tests {
                 )
                 .unwrap();
             assert!(!report.schema_valid, "{instance_file}");
-            assert!(!report.diagnostics.is_empty(), "{instance_file}");
-            for diagnostic in report.diagnostics {
-                assert_eq!(
-                    diagnostic.line.zip(diagnostic.column),
-                    expected.map(|value| (value.line, value.column)),
-                    "{instance_file}"
-                );
-                assert_ne!(diagnostic.line, Some(0));
-                assert_ne!(diagnostic.column, Some(0));
-            }
+            let observed = report
+                .diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.line.zip(diagnostic.column))
+                .collect::<Vec<_>>();
+            let expected = expected.iter().copied().map(Some).collect::<Vec<_>>();
+            assert_eq!(observed, expected, "{instance_file}");
         }
     }
 
@@ -579,35 +702,34 @@ mod tests {
             .collect()
     }
 
-    /// T1: the engine's text, which quotes the document, comes out of the
-    /// new method only.
+    /// The engine's text for a bad attribute value and for an element the
+    /// schema does not allow there.
+    const BAD_VALUE: &str = "attribute value is not valid";
+    const BAD_ELEMENT: &str = "element-start not expected here";
+
+    /// T1: the engine's text comes out of the new method only.
     #[test]
     fn engine_text_reaches_the_new_method_and_never_validate() {
-        const SENTINEL: &str = "SENTINEL-7f3a9c";
         let schema = document_schema();
-        let xml = text_content(&format!(
-            r#"<text:h text:outline-level="{SENTINEL}">x</text:h>"#
-        ));
+        let xml = text_content(r#"<text:h text:outline-level="SENTINEL-7f3a9c">x</text:h>"#);
         let with_text = schema
             .validate_with_engine_text(XmlPart::Content, &xml)
             .unwrap();
         assert!(!with_text.schema_valid);
-        assert!(
-            engine_texts(&with_text)
-                .iter()
-                .any(|text| text.contains(SENTINEL)),
-            "{with_text:?}"
-        );
+        assert_eq!(engine_texts(&with_text), [BAD_VALUE], "{with_text:?}");
         let report = schema.validate(XmlPart::Content, &xml).unwrap();
         assert!(!report.diagnostics.is_empty());
         let json = serde_json::to_string(&report).unwrap();
-        assert!(!json.contains(SENTINEL), "{json}");
+        assert!(!json.contains(BAD_VALUE), "{json}");
         for diagnostic in &report.diagnostics {
             assert_eq!(diagnostic.message, FIXED_SENTENCE);
         }
     }
 
-    /// T2: at most 512 bytes, cut at a character boundary, ending in `...`.
+    /// T2: at most 512 bytes, and valid UTF-8, for a long value and an
+    /// element error. The engine's text quotes neither the value nor the
+    /// name, so nothing is cut here; `engine_text_is_cut_at_a_character_boundary`
+    /// pins the cut.
     #[test]
     fn engine_text_is_at_most_512_bytes() {
         let schema = document_schema();
@@ -620,24 +742,18 @@ mod tests {
             .validate_with_engine_text(XmlPart::Content, &xml)
             .unwrap();
         let texts = engine_texts(&report);
-        assert!(texts.len() >= 2, "{report:?}");
+        assert_eq!(texts, [BAD_VALUE, BAD_ELEMENT], "{report:?}");
         for text in &texts {
             assert!(text.len() <= ENGINE_TEXT_MAX_BYTES, "{} {text}", text.len());
             assert!(std::str::from_utf8(text.as_bytes()).is_ok());
         }
-        let attribute = texts.iter().find(|text| text.contains('中')).unwrap();
-        assert!(attribute.ends_with("..."), "{attribute}");
-        let element = texts
-            .iter()
-            .find(|text| text.contains("no-such-element"))
-            .unwrap();
-        assert!(element.ends_with("..."), "{element}");
     }
 
     /// T3: no control characters and no line or paragraph separators, even
-    /// those a character reference puts into an attribute value: LF, tab,
+    /// when the value holds them through character references: LF, tab,
     /// NEL (U+0085, a control character), and U+2028 and U+2029 (which are
-    /// not).
+    /// not). The engine's text does not quote the value; the replacement
+    /// itself is pinned by `engine_text_is_cut_at_a_character_boundary`.
     #[test]
     fn engine_text_has_no_control_characters() {
         let schema = document_schema();
@@ -648,6 +764,7 @@ mod tests {
             .validate_with_engine_text(XmlPart::Content, &xml)
             .unwrap();
         let texts = engine_texts(&report);
+        assert_eq!(texts, [BAD_VALUE], "{report:?}");
         for text in &texts {
             assert!(
                 !text
@@ -656,11 +773,6 @@ mod tests {
                 "{text:?}"
             );
         }
-        // The control: the value is in the text.
-        assert!(
-            texts.iter().any(|text| text.contains("a b c d e f")),
-            "{texts:?}"
-        );
     }
 
     /// T4: `validate` is the new method's result without the engine text,
@@ -682,29 +794,22 @@ mod tests {
             };
             assert_eq!(report, projected, "{label}");
         };
-        // Errors the locator cannot place (each name occurs twice), whose
+        // An element error before a value error: in position order, the
         // texts are not in sorted order.
         let schema = document_schema();
-        let ambiguous = text_content(concat!(
-            r#"<text:h text:outline-level="z1">x</text:h>"#,
-            r#"<text:h text:outline-level="a1">x</text:h>"#
+        let unsorted = text_content(concat!(
+            r#"<text:no-such-element/>"#,
+            r#"<text:h text:outline-level="z1">x</text:h>"#
         ));
-        same(&schema, XmlPart::Content, &ambiguous, "ambiguous");
-        // The control: that case has ties whose texts an order by text
-        // would change.
+        same(&schema, XmlPart::Content, &unsorted, "unsorted");
+        // The control: an order by text would change that case.
         let with_text = schema
-            .validate_with_engine_text(XmlPart::Content, &ambiguous)
+            .validate_with_engine_text(XmlPart::Content, &unsorted)
             .unwrap();
         let texts = engine_texts(&with_text);
         let mut sorted = texts.clone();
         sorted.sort_unstable();
         assert_ne!(sorted, texts);
-        assert!(
-            with_text
-                .findings
-                .iter()
-                .all(|finding| finding.diagnostic.line.is_none())
-        );
         same(
             &schema,
             XmlPart::Content,
@@ -770,6 +875,97 @@ mod tests {
         assert!(text.ends_with("..."));
         let exact = "x".repeat(ENGINE_TEXT_MAX_BYTES);
         assert_eq!(engine_text(&exact), exact);
+    }
+
+    const WITNESS_ROOT: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/engine-witnesses"
+    );
+
+    /// The engine witnesses, at the adapter: what each `content.xml` must
+    /// give. `Ok(valid)` is a verdict; `Err(cause)` is an engine limit hit
+    /// before any error. Every fixture in the lock is listed here.
+    #[test]
+    fn engine_witnesses_have_their_verdict_or_limit() {
+        let root = Path::new(WITNESS_ROOT);
+        let lock: serde_json::Value =
+            serde_json::from_str(&fixture(root.join("fixtures-lock.json"))).unwrap();
+        let expected: BTreeMap<&str, Result<bool, &str>> = BTreeMap::from([
+            ("WITNESS-ANYURI-FRAGMENT-RAW.odt", Ok(true)),
+            ("WITNESS-ANYURI-FRAGMENT-PCT.odt", Ok(true)),
+            ("WITNESS-ANYURI-MAILTO-MIXED.odt", Ok(true)),
+            ("WITNESS-ANYURI-QUERY.odt", Ok(true)),
+            ("WITNESS-CELL-ADDRESS-DOLLAR.ods", Ok(true)),
+            (
+                "WITNESS-LIMIT-PATTERNS.odt",
+                Err(crate::ENGINE_LIMIT_PATTERNS),
+            ),
+            (
+                "WITNESS-LIMIT-ATTRIBUTES.odt",
+                Err(crate::ENGINE_LIMIT_ATTRIBUTES),
+            ),
+            (
+                "WITNESS-LIMIT-ATTRIBUTE-VALUE.odt",
+                Err(crate::ENGINE_LIMIT_ATTRIBUTE_VALUE),
+            ),
+            ("WITNESS-LIMIT-TEXT.odt", Err(crate::ENGINE_LIMIT_TEXT)),
+            ("WITNESS-ERROR-THEN-LIMIT.odt", Ok(false)),
+        ]);
+        let locked = lock["fixtures"].as_object().unwrap();
+        assert_eq!(
+            locked.keys().map(String::as_str).collect::<Vec<_>>(),
+            expected.keys().copied().collect::<Vec<_>>()
+        );
+        let schema = SchemaCatalog::load_from_repository_root(repository_root())
+            .unwrap()
+            .compile(OdfVersion::V1_4, SchemaRole::Document)
+            .unwrap();
+        for (name, expected) in expected {
+            let path = root.join(name);
+            assert_eq!(file_sha256(&path), locked[name]["sha256"], "{name}");
+            let xml = package_part(&path, "content.xml");
+            match (schema.validate(XmlPart::Content, &xml), expected) {
+                (Ok(report), Ok(valid)) => {
+                    assert_eq!(report.schema_valid, valid, "{name}: {report:?}");
+                    // An invalid part has its error, found before the limit.
+                    assert_eq!(report.diagnostics.is_empty(), valid, "{name}: {report:?}");
+                }
+                (Err(error), Err(cause)) => {
+                    assert_eq!(error.cause(), Some(cause), "{name}");
+                    assert_eq!(
+                        error.diagnostic().code,
+                        DiagnosticCode::OdfValidatorFailure,
+                        "{name}"
+                    );
+                }
+                (outcome, expected) => panic!("{name}: {outcome:?}, expected {expected:?}"),
+            }
+        }
+    }
+
+    /// The fifth limit, nesting depth, is beyond the package reader's own
+    /// (256), so its witness is here only: 1,024 levels are a verdict, one
+    /// more is the limit.
+    #[test]
+    fn the_engine_depth_limit_fails_closed_with_its_cause() {
+        let schema = document_schema();
+        // office:document-content, office:body, office:text and text:p
+        // are the first four levels.
+        let nested = |depth: usize| {
+            let spans = depth - 4;
+            text_content(&format!(
+                "<text:p>{}x{}</text:p>",
+                "<text:span>".repeat(spans),
+                "</text:span>".repeat(spans)
+            ))
+        };
+        let at_limit = schema.validate(XmlPart::Content, &nested(1_024)).unwrap();
+        assert!(at_limit.schema_valid, "{at_limit:?}");
+        let error = schema
+            .validate(XmlPart::Content, &nested(1_025))
+            .unwrap_err();
+        assert_eq!(error.cause(), Some(crate::ENGINE_LIMIT_DEPTH));
+        assert_eq!(error.diagnostic().code, DiagnosticCode::OdfValidatorFailure);
     }
 
     #[test]
@@ -891,6 +1087,127 @@ mod tests {
             "META-INF/manifest.xml" => XmlPart::Manifest,
             _ => panic!("unsupported fixed corpus part"),
         }
+    }
+
+    /// A schema whose second `grammar` element is nested in the first,
+    /// written with a prefix, as the 1.3 and 1.4 schemas are.
+    const NESTED_GRAMMAR: &str = r#"<rng:grammar xmlns:rng="http://relaxng.org/ns/structure/1.0">
+  <rng:start><rng:ref name="a"/></rng:start>
+  <rng:define name="a">
+    <rng:element name="a">
+      <rng:grammar><rng:start><rng:element name="b"><rng:empty/></rng:element></rng:start></rng:grammar>
+    </rng:element>
+  </rng:define>
+</rng:grammar>"#;
+
+    /// Every element named `grammar` in the RELAX NG namespace, whatever
+    /// its prefix, nested ones included.
+    fn relax_ng_grammar_count(text: &str) -> usize {
+        use quick_xml::events::Event;
+        use quick_xml::name::ResolveResult;
+        let mut reader = quick_xml::reader::NsReader::from_str(text);
+        let mut count = 0;
+        loop {
+            match reader.read_event().unwrap() {
+                Event::Start(element) | Event::Empty(element) => {
+                    let (namespace, local) = reader.resolver().resolve_element(element.name());
+                    if matches!(namespace, ResolveResult::Bound(namespace)
+                        if namespace.as_ref() == b"http://relaxng.org/ns/structure/1.0")
+                        && local.as_ref() == b"grammar"
+                    {
+                        count += 1;
+                    }
+                }
+                Event::Eof => return count,
+                _ => {}
+            }
+        }
+    }
+
+    /// The premise of [`OdfSchema`]'s drop: the compiler lists only the
+    /// definitions of the outermost grammar, so each pinned schema must
+    /// have exactly one.
+    #[test]
+    fn every_pinned_schema_has_exactly_one_grammar() {
+        assert_eq!(relax_ng_grammar_count(NESTED_GRAMMAR), 2);
+        let catalog = SchemaCatalog::embedded().unwrap();
+        for &version in OdfVersion::ALL {
+            for role in [SchemaRole::Document, SchemaRole::Manifest] {
+                let (identity, text) = catalog.read_verified_asset(version, role).unwrap();
+                assert_eq!(relax_ng_grammar_count(&text), 1, "{}", identity.asset_id);
+            }
+        }
+    }
+
+    /// The engine never frees a recursive grammar; dropping the schema
+    /// does, for every pinned `(version, role)`.
+    #[test]
+    fn a_dropped_schema_frees_its_whole_grammar() {
+        let catalog = SchemaCatalog::embedded().unwrap();
+        let mut outliving = Vec::new();
+        for &version in OdfVersion::ALL {
+            for role in [SchemaRole::Document, SchemaRole::Manifest] {
+                let schema = catalog.compile(version, role).unwrap();
+                let asset_id = schema.identity().asset_id.clone();
+                let definitions: Vec<_> = schema.definitions.iter().map(Rc::downgrade).collect();
+                // An empty list would make the check below hold trivially.
+                assert!(!definitions.is_empty(), "{asset_id}");
+                drop(schema);
+                let alive = definitions
+                    .iter()
+                    .filter(|definition| definition.upgrade().is_some())
+                    .count();
+                if alive > 0 {
+                    outliving.push(format!("{asset_id}: {alive} of {}", definitions.len()));
+                }
+            }
+        }
+        assert!(
+            outliving.is_empty(),
+            "definitions outlive the schema: {outliving:?}"
+        );
+    }
+
+    /// A start tag that lacks a required attribute is the element's error.
+    /// The engine reports it at the end of the tag, past the last
+    /// attribute, which must not take the error.
+    #[test]
+    fn a_missing_required_attribute_is_the_elements_error() {
+        let root = repository_root();
+        let content = package_part(
+            &root.join("fixtures/corpus/CORPUS-ODT-MIN.odt"),
+            "content.xml",
+        );
+        let content = content.replacen(
+            "<office:automatic-styles/>",
+            r#"<office:automatic-styles><style:style style:name="Named"/></office:automatic-styles>"#,
+            1,
+        );
+        assert!(content.contains(r#"<style:style style:name="Named"/>"#));
+        let schema = SchemaCatalog::load_from_repository_root(&root)
+            .unwrap()
+            .compile(OdfVersion::V1_4, SchemaRole::Document)
+            .unwrap();
+        let report = schema.validate(XmlPart::Content, &content).unwrap();
+        let found: Vec<_> = report
+            .diagnostics
+            .iter()
+            .map(|diagnostic| {
+                (
+                    diagnostic.subject.as_deref(),
+                    diagnostic.line,
+                    diagnostic.column,
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [(
+                Some("{urn:oasis:names:tc:opendocument:xmlns:style:1.0}style"),
+                Some(2),
+                Some(2507)
+            )]
+        );
     }
 
     fn package_part(path: &Path, part: &str) -> String {
@@ -1096,31 +1413,31 @@ mod tests {
                 "UNEXPECTED-ELEMENT-UNIQUE",
                 "element-root-allowed.rng",
                 "unexpected-element-unique.xml",
-                SourcePosition::new(3, 3),
+                &[(3, 3)][..],
             ),
             (
                 "UNEXPECTED-ATTRIBUTE-UNIQUE",
                 "attribute-root.rng",
                 "unexpected-attribute-unique.xml",
-                SourcePosition::new(2, 3),
+                &[(2, 3)][..],
             ),
             (
                 "UNEXPECTED-TEXT-UNIQUE",
                 "empty-root.rng",
                 "unexpected-text-unique.xml",
-                SourcePosition::new(2, 3),
+                &[(2, 3)][..],
             ),
             (
                 "INCOMPLETE-CONTENT-UNIQUE",
                 "required-child.rng",
                 "incomplete-content-unique.xml",
-                SourcePosition::new(2, 1),
+                &[(2, 1)][..],
             ),
             (
                 "UNEXPECTED-ELEMENT-AMBIGUOUS",
                 "empty-root.rng",
                 "unexpected-element-ambiguous.xml",
-                None,
+                &[(2, 3), (3, 3)][..],
             ),
         ];
         let mut position_rows = Vec::new();
@@ -1139,10 +1456,9 @@ mod tests {
                 .iter()
                 .map(|diagnostic| diagnostic.line.zip(diagnostic.column))
                 .collect::<Vec<_>>();
-            assert!(
-                observed
-                    .iter()
-                    .all(|value| *value == expected.map(|p| (p.line, p.column))),
+            assert_eq!(
+                observed,
+                expected.iter().copied().map(Some).collect::<Vec<_>>(),
                 "{id}"
             );
             assert!(
@@ -1155,7 +1471,10 @@ mod tests {
                 "id": id,
                 "schema": schema_file,
                 "instance": instance_file,
-                "expected": expected.map(|p| json!({"line": p.line, "column": p.column})),
+                "expected": expected
+                    .iter()
+                    .map(|(line, column)| json!({"line": line, "column": column}))
+                    .collect::<Vec<_>>(),
                 "observed": observed.into_iter().map(|position| {
                     position.map(|(line, column)| json!({"line": line, "column": column}))
                 }).collect::<Vec<_>>(),

@@ -34,9 +34,10 @@ use std::time::Duration;
 /// This crate's version. `odfvalidator-capi` carries the same version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The RELAX NG engine behind `odf-relaxng`, as `<crate> <version>`. A test
-/// pins it to the version resolved in `Cargo.lock`.
-pub const ENGINE: &str = "oxixml-relaxng 0.1.2";
+/// The RELAX NG engine behind `odf-relaxng`, as `<crate> <version>
+/// git:<first 12 characters of the commit>`. A test pins it to the package
+/// resolved in `Cargo.lock`.
+pub const ENGINE: &str = "relaxng 0.1.0 git:ebe069b0119f";
 
 /// `odfvalidator <version>; engine <engine>; schemas <schema lock revision>`.
 #[must_use]
@@ -148,19 +149,27 @@ mod tests {
     #[test]
     fn engine_matches_the_locked_relaxng_crate() {
         let lock = include_str!("../../../Cargo.lock");
-        let versions = lock
+        let field = |entry: &'static str, name: &str| {
+            entry
+                .lines()
+                .find_map(|line| line.strip_prefix(&format!("{name} = \"")))
+                .and_then(|rest| rest.strip_suffix('"'))
+        };
+        let packages = lock
             .split("[[package]]")
-            .filter(|entry| entry.contains("\nname = \"oxixml-relaxng\"\n"))
+            .filter(|entry| entry.contains("\nname = \"relaxng\"\n"))
             .map(|entry| {
-                entry
-                    .lines()
-                    .find_map(|line| line.strip_prefix("version = \""))
-                    .and_then(|rest| rest.strip_suffix('"'))
-                    .expect("a locked package has a version")
+                let version = field(entry, "version").expect("a locked package has a version");
+                // A git source ends in `#<the full commit>`.
+                let source = field(entry, "source").expect("the engine is not a path dependency");
+                let (_, commit) = source.rsplit_once('#').expect("the engine comes from git");
+                (version, commit)
             })
             .collect::<Vec<_>>();
-        assert_eq!(versions.len(), 1, "{versions:?}");
-        assert_eq!(ENGINE, format!("oxixml-relaxng {}", versions[0]));
+        assert_eq!(packages.len(), 1, "{packages:?}");
+        let (version, commit) = packages[0];
+        assert_eq!(commit.len(), 40, "{commit}");
+        assert_eq!(ENGINE, format!("relaxng {version} git:{}", &commit[..12]));
     }
 
     #[test]

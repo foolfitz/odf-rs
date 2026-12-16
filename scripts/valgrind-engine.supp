@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Valgrind suppression for scripts/capi-smoke.sh: possibly-lost blocks of the
+# validation engine's process-wide regexes, and nothing else.
+#
+# The engine's XSD datatype code (relaxng::model::datatype::xsd) matches
+# values with lazily built, process-wide regexes. Their hash tables (capture
+# group names, and the search caches of regex-automata's pool) are reachable
+# only through a pointer into the middle of the allocation, which valgrind
+# counts as "possibly lost". The pool keeps one cache for its owner thread and
+# up to MAX_POOL_STACKS = 8 more; every validator has its own worker thread,
+# so validators used one after another add caches until the 9th, then reuse
+# them. Measured with validators created, used once and freed in turn:
+# 9, 25, 49, 73 and 73 blocks after 1, 3, 6, 10 and 20 validators. Used
+# concurrently, the bound is the number of threads running at once.
+#
+# Measure again when the relaxng revision, or the regex or regex-automata
+# version in Cargo.lock, changes.
+#
+# Do not widen: possibly lost only, and only allocations that pass through
+# both regex_automata and the engine's XSD datatype code.
+{
+   relaxng-xsd-static-regex-cache
+   Memcheck:Leak
+   match-leak-kinds: possible
+   fun:malloc
+   fun:*hashbrown*RawTable*reserve_rehash*
+   ...
+   fun:*regex_automata*
+   ...
+   fun:*relaxng*model*datatype*xsd*
+}

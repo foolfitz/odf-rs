@@ -1,0 +1,57 @@
+{
+ "bases": {
+  "ods": {
+   "path": "fixtures/corpus/CORPUS-ODS-MIN.ods",
+   "sha256": "194d2186b0371137470d238ab7bdd5f59c67aaebfafe6b41ccb7e1f1391ceb05"
+  },
+  "odt": {
+   "path": "fixtures/corpus/CORPUS-ODT-MIN.odt",
+   "sha256": "7ceb962a88103fac95e9ab2b24ce65016c332c59d802ce67ada6dcbdccb244fa"
+  }
+ },
+ "fixtures": {
+  "WITNESS-ANYURI-FRAGMENT-PCT.odt": {
+   "bytes": 8332,
+   "sha256": "800311ddc04ad145372f5363c227235c2faab8403a7f85f64126d927c4e22a45"
+  },
+  "WITNESS-ANYURI-FRAGMENT-RAW.odt": {
+   "bytes": 8381,
+   "sha256": "49ead9a118a30867bdba3b41638896712e89195db5d088a820077cfb8b87a490"
+  },
+  "WITNESS-ANYURI-MAILTO-MIXED.odt": {
+   "bytes": 8370,
+   "sha256": "4a5ec9761f90c39c29a199cb52beece5f52e916e7ed3e3827f753936407379b1"
+  },
+  "WITNESS-ANYURI-QUERY.odt": {
+   "bytes": 8320,
+   "sha256": "a4f8026dbbd77cc69ada701660027cf548c1c41e94eb6df37426e39ba6b72d50"
+  },
+  "WITNESS-CELL-ADDRESS-DOLLAR.ods": {
+   "bytes": 8425,
+   "sha256": "aa9457eac6f35aba8d87c31051a3cdd0e560b3d13f76473be3228a1eb123f915"
+  },
+  "WITNESS-ERROR-THEN-LIMIT.odt": {
+   "bytes": 15464,
+   "sha256": "be75a6f2a7763c64dd8b87045498786852e981679c975b4967ceed284452e258"
+  },
+  "WITNESS-LIMIT-ATTRIBUTE-VALUE.odt": {
+   "bytes": 15354,
+   "sha256": "3637ce30b60767f338326d32e20a724ae4f706eef1d2674f26ca2bdf0744452c"
+  },
+  "WITNESS-LIMIT-ATTRIBUTES.odt": {
+   "bytes": 8979,
+   "sha256": "16e4b259294e62e87634e3b19a5b7b8c3eb2a1476f1590956653d8485951e865"
+  },
+  "WITNESS-LIMIT-PATTERNS.odt": {
+   "bytes": 27413,
+   "sha256": "41ed253eeacc5ae0de7f8c08488438bc24474fb2b97d881ee099a46f89cc1959"
+  },
+  "WITNESS-LIMIT-TEXT.odt": {
+   "bytes": 15448,
+   "sha256": "bc9fefb2be3ef489829c2305459e85a01e29422c4683f2db664743b3447f043b"
+  }
+ },
+ "note": "Synthetic fixtures; they carry no claim about any real-world document. Rebuild with fixtures/engine-witnesses/build_engine_witnesses.py; the module docstring says what each one witnesses.",
+ "revision": "2026-12-17.1",
+ "schemaVersion": 1
+}

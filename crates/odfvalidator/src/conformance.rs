@@ -1490,10 +1490,12 @@ fn adapter<T>(action: impl FnOnce() -> Result<T, AdapterError>) -> Result<T, Abo
     match catch_unwind(AssertUnwindSafe(action)) {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(error)) => {
+            // An engine limit names the limit; any other failure, the schema.
+            let limit = error.cause();
             let source = error.into_diagnostic();
             let part = (!source.part.is_empty()).then_some(source.part.as_str());
             let mut abort = stop(source.code.as_str(), part);
-            abort.diagnostic.cause = source.schema_asset_id;
+            abort.diagnostic.cause = limit.map(str::to_owned).or(source.schema_asset_id);
             Err(abort)
         }
         Err(_) => {

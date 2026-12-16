@@ -1,0 +1,15 @@
+{
+  "crate": "relaxng",
+  "version": "0.1.0",
+  "git": "https://github.com/foolfitz/relaxng-rust",
+  "rev": "ebe069b0119f17abebfc67e43374348f0a766254",
+  "upstream": "https://github.com/dholroyd/relaxng-rust",
+  "upstreamBase": "0a50e733a6b458c7d2432a3cddb9099030bc93c5",
+  "changes": [
+    {
+      "path": "src/model/datatype/xsd_regex.rs",
+      "summary": "Treat ^ and $ in XSD patterns as literal characters: XSD regular expressions have no anchors. Without it, ODF values such as the cell address $Sheet1.$A$1 never match their pattern."
+    }
+  ],
+  "note": "The rev is one commit on top of upstreamBase; that commit changes only the paths listed under changes. The license files in this directory are the upstream repository's, unchanged by that commit."
+}

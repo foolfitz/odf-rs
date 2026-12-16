@@ -1579,7 +1579,11 @@ fn adapter_action<T>(
 ) -> Result<T, ValidationDiagnostic> {
     match catch_unwind(AssertUnwindSafe(action)) {
         Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) => Err(adapter_diagnostic(error.into_diagnostic())),
+        // An engine limit keeps the public code and names the limit in `cause`.
+        Ok(Err(error)) => {
+            let cause = error.cause();
+            Err(adapter_diagnostic(error.into_diagnostic()).cause(cause))
+        }
         Err(_) => Err(ValidationDiagnostic::new(
             ValidationCode::OdfValidatorFailure,
             ValidationCategory::ToolFailure,
@@ -2640,6 +2644,168 @@ mod tests {
             ValidationProfile::ExtendedOdf,
         );
         assert!(untouched.contains(&(Some(2), Some(2521))), "{untouched:?}");
+        // (d) One report with both kinds of part: extended rewrites
+        // content.xml but not styles.xml, so the error added to styles.xml
+        // keeps its position while those in content.xml have none.
+        let mixed = replace_in_part(
+            loext,
+            "styles.xml",
+            "<office:automatic-styles>",
+            r#"<office:automatic-styles><style:style style:name="Named"/>"#,
+        );
+        let response = validate_package(
+            &mut Cursor::new(&mixed),
+            Path::new(REPOSITORY_ROOT),
+            ValidationProfile::ExtendedOdf,
+            None,
+            &ResourceLimits::default(),
+            &ExecutionControl::default(),
+        );
+        assert!(response.ok, "{:?}", response.diagnostics);
+        let located = response
+            .report
+            .unwrap()
+            .diagnostics
+            .into_iter()
+            .filter(|diagnostic| diagnostic.code == ValidationCode::OdfSchemaInvalid)
+            .map(|diagnostic| {
+                (
+                    diagnostic.part.unwrap_or_default(),
+                    diagnostic.line,
+                    diagnostic.column,
+                )
+            })
+            .collect::<Vec<_>>();
+        let in_part = |name: &str| {
+            located
+                .iter()
+                .filter(|(part, _, _)| part == name)
+                .map(|&(_, line, column)| (line, column))
+                .collect::<Vec<_>>()
+        };
+        let (content, styles) = (in_part("content.xml"), in_part("styles.xml"));
+        assert!(!content.is_empty() && !styles.is_empty(), "{located:?}");
+        assert!(
+            content.iter().all(|&position| position == (None, None)),
+            "{located:?}"
+        );
+        assert!(
+            styles
+                .iter()
+                .all(|&(line, column)| line.is_some() && column.is_some()),
+            "{located:?}"
+        );
+    }
+
+    /// `base` with `from` replaced, exactly once, by `to` in one part; every
+    /// other entry copied as it is.
+    fn replace_in_part(base: &[u8], part: &str, from: &str, to: &str) -> Vec<u8> {
+        use std::io::Write;
+        use zip::write::{SimpleFileOptions, ZipWriter};
+        let mut archive = zip::ZipArchive::new(Cursor::new(base)).unwrap();
+        let mut out = ZipWriter::new(Cursor::new(Vec::new()));
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).unwrap();
+            if entry.is_dir() {
+                out.add_directory(entry.name(), SimpleFileOptions::default())
+                    .unwrap();
+                continue;
+            }
+            if entry.name() != part {
+                out.raw_copy_file(entry).unwrap();
+                continue;
+            }
+            let mut text = String::new();
+            entry.read_to_string(&mut text).unwrap();
+            assert_eq!(text.matches(from).count(), 1, "{part}: {from}");
+            out.start_file(part, SimpleFileOptions::default()).unwrap();
+            out.write_all(text.replacen(from, to, 1).as_bytes())
+                .unwrap();
+        }
+        out.finish().unwrap().into_inner()
+    }
+
+    /// The engine witnesses (`fixtures/engine-witnesses`): a verdict, or for
+    /// an engine limit hit before any error, a tool failure whose cause
+    /// names the limit.
+    #[test]
+    fn engine_limits_are_tool_failures_that_name_the_limit() {
+        let root = Path::new(REPOSITORY_ROOT).join("fixtures/engine-witnesses");
+        let valid = Ok(true);
+        let cases = [
+            ("WITNESS-ANYURI-FRAGMENT-RAW.odt", valid, valid),
+            ("WITNESS-ANYURI-FRAGMENT-PCT.odt", valid, valid),
+            ("WITNESS-ANYURI-MAILTO-MIXED.odt", valid, valid),
+            ("WITNESS-ANYURI-QUERY.odt", valid, valid),
+            ("WITNESS-CELL-ADDRESS-DOLLAR.ods", valid, valid),
+            (
+                "WITNESS-LIMIT-PATTERNS.odt",
+                Err("ENGINE_LIMIT_PATTERNS"),
+                Err("ENGINE_LIMIT_PATTERNS"),
+            ),
+            // Extended filters the foreign attributes out before the engine.
+            (
+                "WITNESS-LIMIT-ATTRIBUTES.odt",
+                Err("ENGINE_LIMIT_ATTRIBUTES"),
+                valid,
+            ),
+            (
+                "WITNESS-LIMIT-ATTRIBUTE-VALUE.odt",
+                Err("ENGINE_LIMIT_ATTRIBUTE_VALUE"),
+                Err("ENGINE_LIMIT_ATTRIBUTE_VALUE"),
+            ),
+            (
+                "WITNESS-LIMIT-TEXT.odt",
+                Err("ENGINE_LIMIT_TEXT"),
+                Err("ENGINE_LIMIT_TEXT"),
+            ),
+            // The error comes before the limit: the verdict stands.
+            ("WITNESS-ERROR-THEN-LIMIT.odt", Ok(false), Ok(false)),
+        ];
+        for (name, strict, extended) in cases {
+            let bytes = std::fs::read(root.join(name)).unwrap();
+            for (profile, expected) in [
+                (ValidationProfile::StrictOdf, strict),
+                (ValidationProfile::ExtendedOdf, extended),
+            ] {
+                let response = validate_package(
+                    &mut Cursor::new(bytes.as_slice()),
+                    Path::new(REPOSITORY_ROOT),
+                    profile,
+                    None,
+                    &ResourceLimits::default(),
+                    &ExecutionControl::default(),
+                );
+                let label = format!("{name} {}", profile.as_str());
+                match expected {
+                    Ok(valid) => {
+                        assert!(response.ok, "{label}: {:?}", response.diagnostics);
+                        let report = response.report.unwrap();
+                        assert_eq!(report.schema_valid, valid, "{label}");
+                        assert_eq!(
+                            report
+                                .diagnostics
+                                .iter()
+                                .any(|diagnostic| diagnostic.code
+                                    == ValidationCode::OdfSchemaInvalid),
+                            !valid,
+                            "{label}"
+                        );
+                    }
+                    Err(cause) => {
+                        assert!(response.tool_failure, "{label}");
+                        assert_eq!(response.diagnostics.len(), 1, "{label}");
+                        let diagnostic = &response.diagnostics[0];
+                        assert_eq!(
+                            diagnostic.code,
+                            ValidationCode::OdfValidatorFailure,
+                            "{label}"
+                        );
+                        assert_eq!(diagnostic.cause.as_deref(), Some(cause), "{label}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

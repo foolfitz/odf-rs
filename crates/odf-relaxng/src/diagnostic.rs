@@ -155,18 +155,56 @@ impl ValidationDiagnostic {
     }
 }
 
-/// The adapter's fail-closed error; it exposes only the stable code, never
-/// the host path or the underlying message.
+/// The cause of an [`AdapterError`] when the engine stopped at its limit on
+/// the patterns it derives while validating (65,536).
+pub const ENGINE_LIMIT_PATTERNS: &str = "ENGINE_LIMIT_PATTERNS";
+/// The cause when the engine stopped at its limit on the attributes of one
+/// element, namespace declarations included.
+pub const ENGINE_LIMIT_ATTRIBUTES: &str = "ENGINE_LIMIT_ATTRIBUTES";
+/// The cause when the engine stopped at its limit on the length of one
+/// attribute value (1 MiB).
+pub const ENGINE_LIMIT_ATTRIBUTE_VALUE: &str = "ENGINE_LIMIT_ATTRIBUTE_VALUE";
+/// The cause when the engine stopped at its limit on the length of one text
+/// node (1 MiB).
+pub const ENGINE_LIMIT_TEXT: &str = "ENGINE_LIMIT_TEXT";
+/// The cause when the engine stopped at its limit on element nesting
+/// (1,024).
+pub const ENGINE_LIMIT_DEPTH: &str = "ENGINE_LIMIT_DEPTH";
+
+/// The adapter's fail-closed error; it exposes only the stable code and, for
+/// an engine limit, which limit, never the host path or the underlying
+/// message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdapterError {
     diagnostic: ValidationDiagnostic,
+    cause: Option<&'static str>,
 }
 
 impl AdapterError {
     pub(crate) fn tool_failure(code: DiagnosticCode, schema_asset_id: Option<&str>) -> Self {
         Self {
             diagnostic: ValidationDiagnostic::tool_failure(code, schema_asset_id),
+            cause: None,
         }
+    }
+
+    /// `ODF_VALIDATOR_FAILURE` because the engine stopped at one of its own
+    /// limits before it found any error in the part.
+    pub(crate) fn engine_limit(cause: &'static str, schema_asset_id: &str) -> Self {
+        Self {
+            diagnostic: ValidationDiagnostic::tool_failure(
+                DiagnosticCode::OdfValidatorFailure,
+                Some(schema_asset_id),
+            ),
+            cause: Some(cause),
+        }
+    }
+
+    /// Which engine limit stopped validation, when one did: one of the
+    /// `ENGINE_LIMIT_*` constants. `None` for any other failure.
+    #[must_use]
+    pub const fn cause(&self) -> Option<&'static str> {
+        self.cause
     }
 
     /// Borrows the diagnostic that is safe to expose externally.

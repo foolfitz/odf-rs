@@ -54,10 +54,15 @@ NS = (
     f'xmlns:loext="{LOEXT}"'
 )
 
-# Three carriers x four sides = twelve offending attributes, the count the
-# real document produced.
-CARRIERS = ("gr1", "gr2", "gr3")
+# Twelve offending attributes, the count the real document produced, one
+# per carrier: the engine reports only the first bad attribute of a start
+# tag, so an attribute after another bad one on the same element would be
+# invisible, and so would a filter that wrongly removed it. Each side is on
+# three carriers.
 SIDES = ("top", "bottom", "left", "right")
+CARRIERS = tuple(
+    (f"gr{index + 1}", SIDES[index % len(SIDES)]) for index in range(3 * len(SIDES))
+)
 
 # `style:graphic-properties` is a **legal** carrier for padding; what the
 # schema rejects here is the value, not the placement.
@@ -66,11 +71,10 @@ CORRECTED_VALUE = "0cm"
 
 
 def graphic_styles(padding: str) -> str:
-    sides = " ".join(f'fo:padding-{side}="{padding}"' for side in SIDES)
     return "".join(
         f'<style:style style:name="{name}" style:family="graphic">'
-        f"<style:graphic-properties {sides}/></style:style>"
-        for name in CARRIERS
+        f'<style:graphic-properties fo:padding-{side}="{padding}"/></style:style>'
+        for name, side in CARRIERS
     )
 
 
@@ -110,13 +114,11 @@ def assert_structure(content: bytes, padding: str) -> None:
     root = ElementTree.fromstring(content)
     carriers = list(root.iter(q(STYLE, "graphic-properties")))
     assert len(carriers) == len(CARRIERS), len(carriers)
-    values = [
-        element.get(q(FO, f"padding-{side}"))
-        for element in carriers
-        for side in SIDES
-    ]
-    assert values == [padding] * (len(CARRIERS) * len(SIDES)), values
-    assert len(values) == 12, len(values)
+    # One bad attribute per carrier, and nothing else on it.
+    for element, (_, side) in zip(carriers, CARRIERS):
+        assert dict(element.attrib) == {q(FO, f"padding-{side}"): padding}, element.attrib
+    assert len(carriers) == 12, len(carriers)
+    assert sorted({side for _, side in CARRIERS}) == sorted(SIDES)
     # The carrier must be the legal one: this pair is about the value.
     for element in carriers:
         assert element.tag == q(STYLE, "graphic-properties"), element.tag
@@ -148,6 +150,7 @@ def main() -> int:
     if not BASE.is_file() or not LOCK.is_file():
         raise SystemExit("run this recipe from the repository root")
     lock = json.loads(LOCK.read_text(encoding="utf-8"))
+    lock["revision"] = "2026-12-17.1"
     fixtures = lock["fixtures"]
     for name, padding in sorted(FIXTURES.items()):
         content = document(padding)

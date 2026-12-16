@@ -172,27 +172,44 @@ is reachable as `odf_core::<module>`.
 
 ## The `odf-relaxng` boundary
 
-`odf-relaxng` wraps a third-party RelaxNG engine (`oxixml-relaxng`) and
-uses `quick-xml` internally for its own chunked XML scans, plus `zip` and
-`quick-xml` in its dev-dependencies for tests. Its public API
+`odf-relaxng` wraps a third-party RelaxNG engine (`relaxng`, from
+relaxng-rust, pinned to a git revision: see
+`third-party/licenses/crates/relaxng-0.1.0/UPSTREAM-SOURCE.json`) and uses
+`quick-xml` internally for its own XML scans, plus `zip` and `quick-xml` in
+its dev-dependencies for tests. Its public API
 (`crates/odf-relaxng/src/lib.rs`) exports only:
 
 - `AdapterError`, `DiagnosticCategory`, `DiagnosticCode`, `Severity`,
-  `SourcePosition`, `ValidationDiagnostic` (from `diagnostic.rs`)
+  `SourcePosition`, `ValidationDiagnostic`, and the five `ENGINE_LIMIT_*`
+  causes (from `diagnostic.rs`)
 - `SCHEMA_LOCK_REVISION`, `SCHEMA_LOCK_SHA256`, `SchemaAssetIdentity`,
   `SchemaCatalog` (from `schema_lock.rs`)
 - `OdfVersion`, `SchemaRole`, `XmlPart` (from `types.rs`)
-- `OdfSchema`, `ValidationReport` (from `validator.rs`)
+- `OdfSchema`, `ValidationReport`, `EngineTextFinding`, `EngineTextReport`,
+  `ENGINE_TEXT_MAX_BYTES` (from `validator.rs`)
 
 None of these types, and no public function signature in the crate,
-exposes `oxixml_relaxng::*`, `xot::*`, `quick_xml::*`, or `zip::*` types
+exposes `relaxng::*`, `xot::*`, `quick_xml::*`, or `zip::*` types
 (`xot` is not even a dependency of `odf-relaxng` — only `odf-xml`,
-`odf-validation`, `odf-projection`, and `odf-core` depend on it). Concretely, `OdfSchema` holds its compiled `oxixml_relaxng::RelaxNg`
-engine as a **private** field, and its doc comment states the intent
-directly: "the underlying engine type stays private." `OdfSchema::validate()`
-takes a local `XmlPart` and a `&str` and returns
+`odf-validation`, `odf-projection`, and `odf-core` depend on it). Concretely, `OdfSchema` holds the compiled `relaxng` schema model
+as a **private** field and builds a new engine validator for every part
+(one reused across parts lets the patterns it derives pile up until a
+later part overflows the engine's table), and its doc comment states the
+intent directly: "the underlying engine type stays private."
+`OdfSchema::validate()` takes a local `XmlPart` and a `&str` and returns
 `Result<ValidationReport, AdapterError>` — every type in that signature is
 defined in this crate.
+
+Positions and subjects come from the byte offset the engine reports for
+each error, resolved against the adapter's own index of the part: an
+element at the `<` of its tag, an attribute at its name, text at its first
+non-space character; the subject is `{namespace}local`. When the engine
+stops at one of its own limits before it has found any error in the part,
+`validate()` fails closed and `AdapterError::cause()` names the limit (an
+`ENGINE_LIMIT_*` constant); after an error, the part is invalid with the
+errors found so far. The content and manifest chunk planners, written for
+the previous engine's cost, now only decide their fail-closed outcomes: the
+part itself is validated whole.
 
 ## Design properties and where they are enforced
 

@@ -298,12 +298,9 @@ class ReferencePathSemanticsTests(unittest.TestCase):
     def test_all_four_zero_diagnostic_shapes_stay_zero_diagnostic(self) -> None:
         for label, href, valid in [
             ("fragment", "#Frame1", True),
-            # `?x` fails RelaxNG's `anyIRI` -- that is a **schema-layer**
-            # fact, unrelated to reference semantics. The reference check
-            # finishes running before the schema check, so this case
-            # **does not pass vacuously**: the assertion below separately
-            # confirms every remaining diagnostic is a schema-class one.
-            ("query", "?x", False),
+            # `?x` is a relative reference with an empty path (RFC 3986);
+            # Jing and the relaxng engine both accept it as `anyURI`.
+            ("query", "?x", True),
             ("dot-root", ".", True),
             ("to-root", "Pictures/..", True),
         ]:
@@ -312,14 +309,6 @@ class ReferencePathSemanticsTests(unittest.TestCase):
                 digest = build(self.workspace / name, content_inject=draw_image(href))
                 result = self.validate(name, digest)
                 self.assert_no_reference_diagnostic(result, require_valid=valid)
-                if not valid:
-                    _, diagnostics = self.summary(result)
-                    self.assertTrue(diagnostics, "there must be a diagnostic, or this case is meaningless")
-                    self.assertEqual(
-                        {item[0] for item in diagnostics},
-                        {"ODF_SCHEMA_INVALID"},
-                        f"only a schema-layer failure is allowed, proving the pipeline passed through the reference stage: {diagnostics}",
-                    )
 
     def test_absolute_paths_and_colons_remain_errors(self) -> None:
         """A deliberate, pre-existing deviation from the spec that this change does not touch."""

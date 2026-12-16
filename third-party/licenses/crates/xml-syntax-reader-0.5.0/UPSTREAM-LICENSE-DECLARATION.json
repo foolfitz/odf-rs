@@ -1,0 +1,10 @@
+{
+  "declaredLicense": "MIT/Apache-2.0",
+  "authors": [],
+  "repository": "https://github.com/dholroyd/xml-syntax-reader",
+  "cargoTomlOrigSha256": "2b7517e61b6a4fe380065af6d9422aa6b72307e2c88d409d48668888ca10dd7b",
+  "vcsInfoSha256": "97a4688938fb5078c7e5ef5b40e8641bfde033f4b2cb9027ec107a450120357b",
+  "vcsCommit": "109c6c5da59e35457bb771a9eae1f00b68717d8e",
+  "upstreamPackageOmission": true,
+  "note": "Neither the crate tarball nor the pinned repository revision provides a standalone LICENSE file; the actual manifest declaration and the standard SPDX full texts are preserved instead."
+}

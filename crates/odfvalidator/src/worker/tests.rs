@@ -524,9 +524,13 @@ fn the_depth_and_attribute_limits_fit_on_the_worker_stack() {
     let depth = usize::try_from(limits.max_xml_depth).unwrap();
     let attributes = usize::try_from(limits.max_xml_attributes_per_element).unwrap();
     assert_eq!((depth, attributes), (256, 1_024));
+    // The engine checks at most 256 attributes on one element, namespace
+    // declarations included; at the read depth limit, that many still get a
+    // verdict.
+    const ENGINE_ATTRIBUTES: usize = 256;
     let at_limits = Package::write(
         "stack-at-limits",
-        &document_with("1.3", &deep_body(depth, attributes)),
+        &document_with("1.3", &deep_body(depth, ENGINE_ATTRIBUTES)),
     );
     let validator = Validator::new().unwrap();
     for (mode, status) in [(strict(), Status::Invalid), (extended(), Status::Valid)] {
@@ -543,7 +547,33 @@ fn the_depth_and_attribute_limits_fit_on_the_worker_stack() {
             to_json(&report)
         );
     }
-    // Controls: one more level, or one more attribute, is over the limits.
+    // One more attribute, or as many as the read limits allow, is the
+    // engine's limit under strict, before any attribute is checked.
+    // Extended filters the foreign attributes out first.
+    for count in [ENGINE_ATTRIBUTES + 1, attributes] {
+        let over = Package::write(
+            &format!("stack-engine-attributes-{count}"),
+            &document_with("1.3", &deep_body(depth, count)),
+        );
+        let report = validator.validate(&over.0, &strict());
+        assert_eq!(report.status, Status::Undetermined, "{}", to_json(&report));
+        assert_eq!(
+            report.diagnostics[0].code,
+            "ODF_VALIDATOR_FAILURE",
+            "{}",
+            to_json(&report)
+        );
+        assert_eq!(
+            report.diagnostics[0].cause.as_deref(),
+            Some("ENGINE_LIMIT_ATTRIBUTES"),
+            "{}",
+            to_json(&report)
+        );
+        let report = validator.validate(&over.0, &extended());
+        assert_eq!(report.status, Status::Valid, "{}", to_json(&report));
+    }
+    // Controls: one more level, or one more attribute, is over the read
+    // limits.
     for (name, body, code) in [
         ("stack-deeper", deep_body(depth + 1, 0), "XML_LIMIT_DEPTH"),
         (

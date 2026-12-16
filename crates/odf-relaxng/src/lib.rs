@@ -15,8 +15,9 @@ mod types;
 mod validator;
 
 pub use diagnostic::{
-    AdapterError, DiagnosticCategory, DiagnosticCode, Severity, SourcePosition,
-    ValidationDiagnostic,
+    AdapterError, DiagnosticCategory, DiagnosticCode, ENGINE_LIMIT_ATTRIBUTE_VALUE,
+    ENGINE_LIMIT_ATTRIBUTES, ENGINE_LIMIT_DEPTH, ENGINE_LIMIT_PATTERNS, ENGINE_LIMIT_TEXT,
+    Severity, SourcePosition, ValidationDiagnostic,
 };
 pub use schema_lock::{
     SCHEMA_LOCK_REVISION, SCHEMA_LOCK_SHA256, SchemaAssetIdentity, SchemaCatalog,

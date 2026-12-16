@@ -160,6 +160,13 @@ other and will fail if only some of them are updated.
   not enough.
 - `Cargo.lock` is committed; do not add it to `.gitignore` or exclude it
   from a change that touches dependencies.
+- A git dependency, used only until a needed fix is in a release, names
+  its full 40-character `rev`, never a branch or tag name. That commit also
+  needs a tag on its repository that will not be removed, so that a
+  shipped archive can still be rebuilt, and a
+  `third-party/licenses/crates/<name>-<version>/UPSTREAM-SOURCE.json` that
+  records the git URL, the `rev`, the upstream commit it is based on, and
+  what it changes (see `third-party/README.md`).
 - The Python host test suite has a stricter rule: standard library only,
   no `pip install`-able dependency at all.
 

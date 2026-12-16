@@ -5,6 +5,43 @@ assets are recorded here.
 
 ## Unreleased
 
+### Validation engine
+
+- **The RELAX NG engine is `relaxng` (relaxng-rust) instead of
+  `oxixml-relaxng`.** It is pinned to a full git revision of a fork:
+  upstream `0a50e73` plus one commit that treats `^` and `$` in XSD
+  patterns as literals, without which a cell address such as
+  `$Sheet1.$A$1` never matches
+  (`third-party/licenses/crates/relaxng-0.1.0/UPSTREAM-SOURCE.json`).
+  `odfvalidator` reports it as `relaxng 0.1.0 git:ebe069b0119f`.
+- **Two kinds of verdict change.** An `xlink:href` the previous engine
+  wrongly rejected as `anyURI` is accepted: a fragment
+  with non-ASCII characters, unencoded or `%hh` (for example an internal
+  link to a heading with a Chinese name), and a query-only reference such
+  as `?x`. And a part on which the engine reaches one of its own limits
+  before it finds any error gets no verdict: validation is a tool failure
+  with code `ODF_VALIDATOR_FAILURE` and the limit in `cause`
+  (`ENGINE_LIMIT_PATTERNS`, `ENGINE_LIMIT_ATTRIBUTES`,
+  `ENGINE_LIMIT_ATTRIBUTE_VALUE`, `ENGINE_LIMIT_TEXT` or
+  `ENGINE_LIMIT_DEPTH`; see Resource limits in `docs/protocol.md`). A limit
+  reached after an error leaves the part invalid, with the errors found so
+  far.
+- **Every schema diagnostic has a position**, from the byte offset the
+  engine reports: an element at the `<` of its tag, an attribute at its
+  name, text at its first non-space character. Line and column used to be
+  given only when the name occurred once in the part. A part the
+  foreign-content filter rewrote still has none.
+- **One diagnostic per start tag for bad attributes.** The engine reports
+  only the first bad attribute of a start tag, so an element with several
+  bad attribute values gives one diagnostic instead of one per value.
+  Verdicts are not affected.
+- **The engine's compiled grammar is a reference cycle** it never frees;
+  `odf-relaxng` frees it when the compiled schema is dropped.
+- The `validate` response shape is unchanged (`cause` was already a free
+  string), so `capabilities.readContracts.validate` stays 3. Large
+  `content.xml` and manifest parts are validated whole; the chunk planners'
+  fail-closed outcomes still apply.
+
 ### Protocol freeze
 
 - **Operation registry has three sections.** `schemas/operations/registry.json`

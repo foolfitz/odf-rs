@@ -530,6 +530,19 @@ configurable by a request — they are compiled-in constants.
 | Protocol response / stdout size | 4,194,304 bytes (4 MiB) | `RESOURCE_RESPONSE_LIMIT` at the protocol layer; `VALIDATION_STDOUT_SIZE_EXCEEDED` for `odf-tool validate` |
 | Wall-clock deadline | 60 seconds | `DEADLINE_EXCEEDED` (core) / `RESOURCE_DEADLINE_EXCEEDED` (protocol) |
 | `repair` best-effort validation attempt threshold | 524,288 bytes (512 KiB) of validated XML | Not a rejection: the outcome is reported as undetermined, with cause `VALIDATION_NOT_ATTEMPTED_SIZE_LIMIT`, instead of starting the validation engine (see the `repair` action above) |
+| Validation engine: patterns derived while validating one part | 65,536 | `ENGINE_LIMIT_PATTERNS` |
+| Validation engine: attributes of one element, namespace declarations included | 256 | `ENGINE_LIMIT_ATTRIBUTES` |
+| Validation engine: one attribute value | 1,048,576 bytes (1 MiB) | `ENGINE_LIMIT_ATTRIBUTE_VALUE` |
+| Validation engine: one text node of typed content (for example `office:binary-data`) | 1,048,576 bytes (1 MiB) | `ENGINE_LIMIT_TEXT` |
+| Validation engine: element nesting | 1,024 (the XML nesting depth limit above stops a package first) | `ENGINE_LIMIT_DEPTH` |
+
+The last five are the RELAX NG engine's own (`relaxng`, see
+`ARCHITECTURE.md`), not the resource profile's. When the engine reaches
+one before it has found any error in a part, validation stops as a tool
+failure with code `ODF_VALIDATOR_FAILURE` and the limit as `cause`; once it
+has found an error, the part is invalid with the errors found so far.
+`classify_resource_code()` below does not treat them as resource
+conditions.
 
 `crates/odf-package/src/limits.rs` also defines a single classification
 function, `classify_resource_code()`, that recognizes `CANCELLED`,

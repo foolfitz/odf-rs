@@ -1798,11 +1798,8 @@ fn row_14_a_schema_error_carries_the_engine_text() {
         assert!(!schema.is_empty(), "{}", json(&report));
         for diagnostic in schema {
             assert_ne!(diagnostic.message, fixed);
-            assert!(
-                diagnostic.message.contains("bogus"),
-                "{}",
-                diagnostic.message
-            );
+            // The engine's text for the `office:bogus` element.
+            assert_eq!(diagnostic.message, "element-start not expected here");
         }
     }
     // Without engine text, the fixed message.
@@ -2843,6 +2840,73 @@ fn odf_version_is_the_declaration_and_none_without_one() {
         "{}",
         json(&report)
     );
+}
+
+/// The engine witnesses (`fixtures/engine-witnesses`): a verdict, or for an
+/// engine limit hit before any error, row 3 with the limit as the cause.
+#[test]
+fn row_3_an_engine_limit_names_itself_and_the_witnesses_get_their_verdicts() {
+    let valid = Ok(Status::Valid);
+    let limit = |cause| Err(cause);
+    let cases = [
+        ("WITNESS-ANYURI-FRAGMENT-RAW.odt", valid, valid),
+        ("WITNESS-ANYURI-FRAGMENT-PCT.odt", valid, valid),
+        ("WITNESS-ANYURI-MAILTO-MIXED.odt", valid, valid),
+        ("WITNESS-ANYURI-QUERY.odt", valid, valid),
+        ("WITNESS-CELL-ADDRESS-DOLLAR.ods", valid, valid),
+        (
+            "WITNESS-LIMIT-PATTERNS.odt",
+            limit("ENGINE_LIMIT_PATTERNS"),
+            limit("ENGINE_LIMIT_PATTERNS"),
+        ),
+        // Extended filters the foreign attributes out before the engine.
+        (
+            "WITNESS-LIMIT-ATTRIBUTES.odt",
+            limit("ENGINE_LIMIT_ATTRIBUTES"),
+            valid,
+        ),
+        (
+            "WITNESS-LIMIT-ATTRIBUTE-VALUE.odt",
+            limit("ENGINE_LIMIT_ATTRIBUTE_VALUE"),
+            limit("ENGINE_LIMIT_ATTRIBUTE_VALUE"),
+        ),
+        (
+            "WITNESS-LIMIT-TEXT.odt",
+            limit("ENGINE_LIMIT_TEXT"),
+            limit("ENGINE_LIMIT_TEXT"),
+        ),
+        // The error comes before the limit: the verdict stands.
+        (
+            "WITNESS-ERROR-THEN-LIMIT.odt",
+            Ok(Status::Invalid),
+            Ok(Status::Invalid),
+        ),
+    ];
+    for (name, strict_outcome, extended_outcome) in cases {
+        for (options, expected) in [(strict(), strict_outcome), (extended(), extended_outcome)] {
+            let report = file_report(&format!("engine-witnesses/{name}"), options);
+            match expected {
+                Ok(status) => {
+                    assert_status(&report, status);
+                    if status == Status::Invalid {
+                        assert!(
+                            report
+                                .diagnostics
+                                .iter()
+                                .any(|diagnostic| diagnostic.code == "ODF_SCHEMA_INVALID"),
+                            "{name}: {}",
+                            json(&report)
+                        );
+                    }
+                }
+                Err(cause) => {
+                    let diagnostic =
+                        assert_stopped(&report, UndeterminedKind::Other, "ODF_VALIDATOR_FAILURE");
+                    assert_eq!(diagnostic.cause.as_deref(), Some(cause), "{name}");
+                }
+            }
+        }
+    }
 }
 
 #[test]

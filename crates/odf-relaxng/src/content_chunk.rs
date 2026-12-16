@@ -341,8 +341,8 @@ fn is_xml_space(byte: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::validator::engine_accepts;
     use crate::{OdfVersion, SchemaCatalog, SchemaRole};
-    use oxixml_relaxng::{NoResolver, RelaxNgBuilder};
     use serde_json::json;
     use std::io::Read;
     use std::path::PathBuf;
@@ -488,10 +488,7 @@ mod tests {
         let (canonical_identity, schema_text) = catalog
             .read_verified_asset(OdfVersion::V1_4, SchemaRole::Document)
             .unwrap();
-        let full_engine = RelaxNgBuilder::new()
-            .resolver(Box::new(NoResolver))
-            .compile_xml(&schema_text)
-            .unwrap();
+        let full_engine = |xml: &str| engine_accepts(&schema_text, xml);
         let cases = [
             ("VALID-SMALL-8", 8, "NONE", "FULL_ENGINE", true),
             ("VALID-SIMPLE-1024", 1024, "NONE", "CHUNKED", true),
@@ -539,7 +536,7 @@ mod tests {
             };
             let adapter_report = adapter.validate(crate::XmlPart::Content, &xml).unwrap();
             let adapter_valid = adapter_report.schema_valid;
-            let full_valid = full_engine.validate(&xml).is_ok();
+            let full_valid = full_engine(&xml);
             assert_eq!(planner, expected_planner, "{id}");
             assert_eq!(adapter_valid, expected_valid, "{id}");
             assert_eq!(full_valid, expected_valid, "{id}");
