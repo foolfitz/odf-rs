@@ -4,12 +4,25 @@
 //! read-side crates. The C ABI depends on this crate only, so everything that
 //! opens or reads a document lives here, under `unsafe_code = "forbid"`.
 //!
-//! For now the crate offers one **transitional** entry point,
-//! [`validate_path`]. It runs the package validation that guards edits
+//! The entry point is [`conformance_report`]: it checks a package against
+//! the OpenDocument specification with the schemas embedded in this
+//! executable, and classifies every finding by the disposition table
+//! ([`disposition()`]).
+//!
+//! [`validate_path`] is **transitional**, until the C ABI moves to the
+//! conformance report. It runs the package validation that guards edits
 //! ([`validate_package`]) on a file named by path, and reads the fixed ODF
-//! schemas from a caller-supplied repository root. A dedicated conformance
-//! report with embedded schemas replaces it; until then, a caller that has no
+//! schemas from a caller-supplied repository root; a caller that has no
 //! schema root gets a tool failure, never a verdict.
+
+pub mod conformance;
+pub mod disposition;
+
+pub use conformance::{
+    ConformanceDiagnostic, ConformanceOptions, ConformanceReport, PartVerdict, Region,
+    SchemaSelection, Severity, Status, UndeterminedKind, conformance_report,
+};
+pub use disposition::disposition;
 
 use odf_package::limits::{ExecutionControl, ResourceLimits};
 use odf_validation::validation::validate_package;

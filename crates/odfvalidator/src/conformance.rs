@@ -1,0 +1,1095 @@
+//! The conformance report.
+//!
+//! [`conformance_report`] checks an ODF package against the OpenDocument
+//! specification, with the schemas embedded in this executable. It does not
+//! run the editing gate (`odf_validation::validation::validate_package`) or
+//! `inspect_package`: it assembles the read-side pieces itself, and every
+//! error those pieces return is classified by the disposition table
+//! ([`mod@crate::disposition`]).
+//!
+//! The steps run in a fixed order, which decides which of two findings wins:
+//!
+//! 1. open the file; the source size limit;
+//! 2. read the raw ZIP structure;
+//! 3. the limits on the entry count, the declared sizes and the compression
+//!    ratio;
+//! 4. unsafe and duplicate entry names (row 5);
+//! 5. the package media type (row 10);
+//! 6. the manifest: presence (row 18), preflight, the manifest reader;
+//! 7. the root `content.xml`, `styles.xml`, `meta.xml` and `settings.xml`:
+//!    read, preflight, root element (row 15); then row 16;
+//! 8. the version;
+//! 9. the package rows that need the version or the manifest (17, 19 to 22,
+//!    24 to 26);
+//! 10. the generator;
+//! 11. the schemas, part by part, after foreign-content filtering where row
+//!     35 asks for it;
+//! 12. the status.
+//!
+//! Anything that stops validation makes the report undetermined with that one
+//! diagnostic: no partial result, even if errors were found before.
+
+use crate::disposition::{Action, OlderSeverity, disposition};
+use crate::{Canceller, Conformance};
+use flate2::read::DeflateDecoder;
+use odf_package::diagnostic::{Diagnostic, PackageError};
+use odf_package::limits::{ExecutionControl, ResourceLimits};
+use odf_package::manifest::{ManifestReport, read_manifest};
+use odf_package::zipraw::{RawEntry, read_raw_zip_with_control};
+use odf_relaxng::{AdapterError, OdfSchema, OdfVersion, SchemaCatalog, SchemaRole, XmlPart};
+use odf_validation::foreign_content::filter_foreign_content;
+use odf_validation::validation::first_office_document_version;
+use odf_xml::xml::preflight_xml_for_part;
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::name::{Namespace, ResolveResult};
+use quick_xml::reader::NsReader;
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+use std::time::Duration;
+
+/// The media types an ODF package can declare: the ODF Toolkit validator's
+/// list, which is the 17 types of ODF 1.3 Part 3 §2.2.3 to §2.2.10 plus
+/// `formula-template`. A package whose media type is not byte-for-byte one of
+/// these is not an ODF package (row 10).
+pub const ODF_MEDIA_TYPES: [&str; 18] = [
+    "application/vnd.oasis.opendocument.text",
+    "application/vnd.oasis.opendocument.text-template",
+    "application/vnd.oasis.opendocument.graphics",
+    "application/vnd.oasis.opendocument.graphics-template",
+    "application/vnd.oasis.opendocument.presentation",
+    "application/vnd.oasis.opendocument.presentation-template",
+    "application/vnd.oasis.opendocument.spreadsheet",
+    "application/vnd.oasis.opendocument.spreadsheet-template",
+    "application/vnd.oasis.opendocument.chart",
+    "application/vnd.oasis.opendocument.chart-template",
+    "application/vnd.oasis.opendocument.image",
+    "application/vnd.oasis.opendocument.image-template",
+    "application/vnd.oasis.opendocument.formula",
+    "application/vnd.oasis.opendocument.formula-template",
+    "application/vnd.oasis.opendocument.base",
+    "application/vnd.oasis.opendocument.text-master",
+    "application/vnd.oasis.opendocument.text-master-template",
+    "application/vnd.oasis.opendocument.text-web",
+];
+
+const MIMETYPE: &str = "mimetype";
+const MANIFEST: &str = "META-INF/manifest.xml";
+const OFFICE_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:office:1.0";
+const META_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
+/// SHA-256 of zero bytes: the hash `RawEntry` gives an absent extra field.
+const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+/// The root parts, with the local name of the `office:` element each must
+/// have as its root.
+const ROOT_PARTS: [(XmlPart, &str, &[u8]); 4] = [
+    (XmlPart::Content, "content.xml", b"document-content"),
+    (XmlPart::Styles, "styles.xml", b"document-styles"),
+    (XmlPart::Meta, "meta.xml", b"document-meta"),
+    (XmlPart::Settings, "settings.xml", b"document-settings"),
+];
+
+/// The parts whose `office:version` decides the version: the first of these
+/// that exists.
+const VERSION_PARTS: [XmlPart; 3] = [XmlPart::Meta, XmlPart::Settings, XmlPart::Content];
+
+/// The schemas to validate against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchemaSelection {
+    /// The version the document declares.
+    Declared,
+    /// This version, whatever the document declares. It only selects the
+    /// schemas; the reported version is still the declared one.
+    Force(OdfVersion),
+}
+
+/// How [`conformance_report`] runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConformanceOptions {
+    pub conformance: Conformance,
+    pub schema: SchemaSelection,
+    /// Counted from the start of the call. It is checked between steps, and
+    /// the schema run on one part is not interrupted.
+    pub deadline: Duration,
+}
+
+/// The verdict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Status {
+    /// Validation completed and the document conforms.
+    Valid,
+    /// Validation completed and the document does not conform.
+    Invalid,
+    /// Validation did not complete; the report holds the one reason why.
+    Undetermined,
+}
+
+/// Why a report is undetermined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UndeterminedKind {
+    /// The package's media type is not an ODF media type (row 10).
+    NotOdf,
+    /// Any other reason.
+    Other,
+}
+
+/// The part of the package a diagnostic counts against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Region {
+    Other,
+    /// `META-INF/manifest.xml`.
+    Manifest,
+    /// The `mimetype` entry.
+    Mimetype,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+/// One finding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConformanceDiagnostic {
+    /// The core code, unchanged, for example `ODF_SCHEMA_INVALID`.
+    pub code: String,
+    pub severity: Severity,
+    pub region: Region,
+    /// The path inside the package the finding is about, if any.
+    pub part: Option<String>,
+    /// 1-based.
+    pub line: Option<u32>,
+    /// 1-based.
+    pub column: Option<u32>,
+    pub message: String,
+    /// Machine-readable detail.
+    pub cause: Option<String>,
+}
+
+/// The schema verdict on one part.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartVerdict {
+    pub part: String,
+    pub schema_asset_id: String,
+    pub schema_valid: bool,
+}
+
+/// What [`conformance_report`] returns.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConformanceReport {
+    pub status: Status,
+    /// `Some` exactly when the status is [`Status::Undetermined`].
+    pub undetermined_kind: Option<UndeterminedKind>,
+    /// The version the root document declares: the `office:version` of the
+    /// first of `meta.xml`, `settings.xml` and `content.xml` that exists,
+    /// unchanged, or `1.1` when it declares none. A forced version does not
+    /// change it. `None` if validation stopped before it was read.
+    pub odf_version: Option<String>,
+    /// The package media type as read: the `mimetype` entry, or the
+    /// manifest's media type for `/` when there is no `mimetype` entry. Also
+    /// set when it is not an ODF media type. `None` if it was not read or is
+    /// not UTF-8.
+    pub mimetype: Option<String>,
+    /// The character data of the first `meta:generator` element of the root
+    /// `meta.xml`, with leading and trailing spaces, tabs, CRs and LFs
+    /// removed. `None` if there is no `meta.xml`, it is not well-formed, or
+    /// validation stopped before it was read.
+    pub generator: Option<String>,
+    /// The parts that were schema-validated, in the order they were.
+    pub parts: Vec<PartVerdict>,
+    /// Every finding in the order it was made. When the status is
+    /// undetermined, the one reason why.
+    pub diagnostics: Vec<ConformanceDiagnostic>,
+}
+
+impl ConformanceReport {
+    /// An undetermined report with `ODF_VALIDATOR_FAILURE` and the given
+    /// cause, for a front end that must answer without validating (a bad
+    /// argument, a call from the wrong thread, a caught panic).
+    #[must_use]
+    pub fn validator_failure(cause: &str) -> Self {
+        let mut diagnostic = new_diagnostic("ODF_VALIDATOR_FAILURE", Region::Other, None);
+        diagnostic.cause = Some(cause.to_owned());
+        Self::undetermined(UndeterminedKind::Other, diagnostic, Metadata::default())
+    }
+
+    fn undetermined(
+        kind: UndeterminedKind,
+        diagnostic: ConformanceDiagnostic,
+        metadata: Metadata,
+    ) -> Self {
+        Self {
+            status: Status::Undetermined,
+            undetermined_kind: Some(kind),
+            odf_version: metadata.odf_version,
+            mimetype: metadata.mimetype,
+            generator: metadata.generator,
+            parts: Vec::new(),
+            diagnostics: vec![diagnostic],
+        }
+    }
+}
+
+/// Checks the ODF package at `path`.
+///
+/// A path that cannot be opened, or is not a regular file, gives an
+/// undetermined report with `ODF_VALIDATOR_FAILURE` and cause
+/// `SOURCE_OPEN_FAILED`, `SOURCE_STAT_FAILED` or `SOURCE_NOT_REGULAR_FILE`.
+/// Resource limits are the fixed `default-v1` profile. `canceller` can stop
+/// the call from another thread.
+#[must_use]
+pub fn conformance_report(
+    path: &Path,
+    options: &ConformanceOptions,
+    canceller: &Canceller,
+) -> ConformanceReport {
+    let control = ExecutionControl::new(options.deadline);
+    let _registration = canceller.register(&control);
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(_) => return ConformanceReport::validator_failure("SOURCE_OPEN_FAILED"),
+    };
+    match file.metadata() {
+        Ok(metadata) if metadata.is_file() => {}
+        Ok(_) => return ConformanceReport::validator_failure("SOURCE_NOT_REGULAR_FILE"),
+        Err(_) => return ConformanceReport::validator_failure("SOURCE_STAT_FAILED"),
+    }
+    report_from_reader(&mut BufReader::new(file), options, &control)
+}
+
+/// Steps 1 to 12 on an open source.
+pub(crate) fn report_from_reader<R: Read + Seek>(
+    reader: &mut R,
+    options: &ConformanceOptions,
+    control: &ExecutionControl,
+) -> ConformanceReport {
+    let mut run = Run {
+        reader,
+        options: *options,
+        control,
+        limits: ResourceLimits::default(),
+        metadata: Metadata::default(),
+        diagnostics: Vec::new(),
+        parts: Vec::new(),
+        schema_invalid: false,
+    };
+    match run.run() {
+        Err(abort) => ConformanceReport::undetermined(abort.kind, abort.diagnostic, run.metadata),
+        Ok(()) => {
+            let has_error = run
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.severity == Severity::Error);
+            let status = if has_error || run.schema_invalid {
+                Status::Invalid
+            } else {
+                Status::Valid
+            };
+            ConformanceReport {
+                status,
+                undetermined_kind: None,
+                odf_version: run.metadata.odf_version,
+                mimetype: run.metadata.mimetype,
+                generator: run.metadata.generator,
+                parts: run.parts,
+                diagnostics: run.diagnostics,
+            }
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Metadata {
+    odf_version: Option<String>,
+    mimetype: Option<String>,
+    generator: Option<String>,
+}
+
+/// Validation stops: the report is undetermined with this diagnostic.
+#[derive(Debug)]
+struct Abort {
+    kind: UndeterminedKind,
+    diagnostic: ConformanceDiagnostic,
+}
+
+fn new_diagnostic(code: &str, region: Region, part: Option<&str>) -> ConformanceDiagnostic {
+    ConformanceDiagnostic {
+        code: code.to_owned(),
+        severity: Severity::Error,
+        region,
+        part: part.map(str::to_owned),
+        line: None,
+        column: None,
+        message: disposition(code).message.to_owned(),
+        cause: None,
+    }
+}
+
+/// A stop the report decides itself.
+fn stop(code: &str, part: Option<&str>) -> Abort {
+    let not_odf = matches!(disposition(code).action, Action::Stop { not_odf: true });
+    let region = if not_odf {
+        Region::Mimetype
+    } else {
+        Region::Other
+    };
+    Abort {
+        kind: if not_odf {
+            UndeterminedKind::NotOdf
+        } else {
+            UndeterminedKind::Other
+        },
+        diagnostic: new_diagnostic(code, region, part),
+    }
+}
+
+/// A piece's error where nothing can continue: whatever its row, it stops.
+fn stop_for(error: PackageError, part: Option<&str>) -> Abort {
+    let source = error.into_diagnostic();
+    let part = part.map(str::to_owned).or(source.part);
+    let mut abort = stop(&source.code, part.as_deref());
+    abort.diagnostic.cause = source.detail;
+    abort
+}
+
+/// A piece's error inside one part, as the table says: `Err` if it stops
+/// validation, otherwise the error and whether the part is still
+/// schema-validated.
+fn classify(
+    error: PackageError,
+    part: &str,
+    region: Region,
+) -> Result<(ConformanceDiagnostic, bool), Abort> {
+    let validate_part = match disposition(&error.diagnostic().code).action {
+        Action::ErrorPartNotValidated => false,
+        Action::Error => true,
+        // A version-dependent code is the report's own; a piece that
+        // returned one is unexpected, so it stops like an unknown code.
+        Action::Stop { .. } | Action::ErrorFrom1_2 { .. } => {
+            return Err(stop_for(error, Some(part)));
+        }
+    };
+    let source = error.into_diagnostic();
+    let mut diagnostic = new_diagnostic(&source.code, region, Some(part));
+    diagnostic.cause = source.detail;
+    Ok((diagnostic, validate_part))
+}
+
+/// What step 5 and step 6 read of the manifest.
+struct ManifestRead {
+    bytes: Vec<u8>,
+    /// The preflight's error; `None` if it passed.
+    preflight: Option<PackageError>,
+    /// The manifest reader's result; `None` if the preflight failed.
+    model: Option<Result<ManifestReport, PackageError>>,
+}
+
+/// A root part as step 7 read it.
+struct RootPart {
+    xml_part: XmlPart,
+    name: &'static str,
+    bytes: Vec<u8>,
+    /// It passed the preflight, so it is schema-validated.
+    well_formed: bool,
+}
+
+struct Run<'a, R> {
+    reader: &'a mut R,
+    options: ConformanceOptions,
+    control: &'a ExecutionControl,
+    limits: ResourceLimits,
+    metadata: Metadata,
+    diagnostics: Vec<ConformanceDiagnostic>,
+    parts: Vec<PartVerdict>,
+    schema_invalid: bool,
+}
+
+impl<R: Read + Seek> Run<'_, R> {
+    fn check(&self) -> Result<(), Abort> {
+        self.control.check().map_err(|error| stop_for(error, None))
+    }
+
+    /// An error of the report's own checks.
+    fn error(&mut self, code: &str, region: Region, part: Option<&str>) {
+        self.diagnostics.push(new_diagnostic(code, region, part));
+    }
+
+    /// A version-dependent finding (rows 24 to 26) for `version`.
+    fn by_version(&mut self, code: &str, region: Region, version: OdfVersion, part: Option<&str>) {
+        let Action::ErrorFrom1_2 { older } = disposition(code).action else {
+            unreachable!("{code} is not version-dependent");
+        };
+        let severity = if version >= OdfVersion::V1_2 {
+            Severity::Error
+        } else {
+            match older {
+                Some(OlderSeverity::Warning) => Severity::Warning,
+                None => return,
+            }
+        };
+        let mut diagnostic = new_diagnostic(code, region, part);
+        diagnostic.severity = severity;
+        self.diagnostics.push(diagnostic);
+    }
+
+    /// A piece's error inside one part: records it and returns whether the
+    /// part is still schema-validated, or stops.
+    fn part_error(
+        &mut self,
+        error: PackageError,
+        part: &str,
+        region: Region,
+    ) -> Result<bool, Abort> {
+        let (diagnostic, validate_part) = classify(error, part, region)?;
+        self.diagnostics.push(diagnostic);
+        Ok(validate_part)
+    }
+
+    fn run(&mut self) -> Result<(), Abort> {
+        // 1. The source size limit.
+        self.check()?;
+        let source_bytes = self
+            .reader
+            .seek(SeekFrom::End(0))
+            .map_err(|_| stop("SOURCE_IO_ERROR", None))?;
+        if source_bytes > self.limits.max_source_bytes {
+            return Err(stop("LIMIT_SOURCE_SIZE_EXCEEDED", None));
+        }
+
+        // 2. The raw ZIP structure.
+        let raw = read_raw_zip_with_control(self.reader, self.control)
+            .map_err(|error| stop_for(error, None))?;
+
+        // 3. Limits on what the central directory declares.
+        if raw.entry_count > self.limits.max_entries {
+            return Err(stop("LIMIT_ENTRY_COUNT_EXCEEDED", None));
+        }
+        let mut total = 0_u64;
+        for entry in &raw.entries {
+            let name = Some(entry.name.as_str());
+            if entry.uncompressed_bytes > self.limits.max_entry_uncompressed_bytes {
+                return Err(stop("LIMIT_ENTRY_SIZE_EXCEEDED", name));
+            }
+            total = total
+                .checked_add(entry.uncompressed_bytes)
+                .ok_or_else(|| stop("TOTAL_UNCOMPRESSED_SIZE_OVERFLOW", None))?;
+            if total > self.limits.max_total_uncompressed_bytes {
+                return Err(stop("LIMIT_TOTAL_SIZE_EXCEEDED", None));
+            }
+            if entry.uncompressed_bytes > 0
+                && (entry.compressed_bytes == 0
+                    || entry.uncompressed_bytes
+                        > entry
+                            .compressed_bytes
+                            .saturating_mul(self.limits.max_compression_ratio))
+            {
+                return Err(stop("LIMIT_COMPRESSION_RATIO_EXCEEDED", name));
+            }
+        }
+
+        // 4. Row 5: entry names, on metadata only.
+        let mut seen = BTreeSet::new();
+        for entry in &raw.entries {
+            if !is_safe_entry_name(&entry.name) {
+                return Err(stop("ZIP_ENTRY_PATH_INVALID", Some(&entry.name)));
+            }
+            if !seen.insert(entry.name.as_str()) {
+                return Err(stop("ZIP_ENTRY_EXACT_DUPLICATE", Some(&entry.name)));
+            }
+        }
+        let by_name = raw
+            .entries
+            .iter()
+            .map(|entry| (entry.name.as_str(), entry))
+            .collect::<BTreeMap<_, _>>();
+
+        // 5. Row 10: the package media type.
+        let mimetype_entry = by_name.get(MIMETYPE).copied();
+        let manifest_entry = by_name.get(MANIFEST).copied();
+        let mut manifest_read = None;
+        let media_type = match mimetype_entry {
+            Some(entry) => Some(self.read_entry(entry)?),
+            None => match manifest_entry {
+                None => None,
+                Some(entry) => {
+                    let read = self.read_manifest_entry(entry)?;
+                    let value = media_type_from_manifest(&read)?;
+                    manifest_read = Some(read);
+                    value
+                }
+            },
+        };
+        self.metadata.mimetype = media_type
+            .as_ref()
+            .and_then(|bytes| String::from_utf8(bytes.clone()).ok());
+        let is_odf = media_type.as_deref().is_some_and(|value| {
+            ODF_MEDIA_TYPES
+                .iter()
+                .any(|media_type| media_type.as_bytes() == value)
+        });
+        if !is_odf {
+            let part = match (mimetype_entry, &media_type) {
+                (Some(_), _) => Some(MIMETYPE),
+                (None, Some(_)) => Some(MANIFEST),
+                (None, None) => None,
+            };
+            return Err(stop("ODF_MIMETYPE_NOT_ODF", part));
+        }
+
+        // 6. The manifest.
+        let mut manifest_model = None;
+        let mut manifest_xml = None;
+        match manifest_entry {
+            None => self.error(
+                "ODF_MANIFEST_ENTRY_COUNT_INVALID",
+                Region::Manifest,
+                Some(MANIFEST),
+            ),
+            Some(entry) => {
+                let read = match manifest_read.take() {
+                    Some(read) => read,
+                    None => self.read_manifest_entry(entry)?,
+                };
+                match (read.preflight, read.model) {
+                    (Some(error), _) => {
+                        self.part_error(error, MANIFEST, Region::Manifest)?;
+                    }
+                    (None, Some(Ok(model))) => {
+                        manifest_model = Some(model);
+                        manifest_xml = Some(read.bytes);
+                    }
+                    (None, Some(Err(error))) => {
+                        if self.part_error(error, MANIFEST, Region::Manifest)? {
+                            manifest_xml = Some(read.bytes);
+                        }
+                    }
+                    (None, None) => {
+                        unreachable!("the manifest reader runs after a passing preflight")
+                    }
+                }
+            }
+        }
+
+        // 7. The root parts; row 15; row 16.
+        let mut root_parts = Vec::new();
+        for (xml_part, name, root_local_name) in ROOT_PARTS {
+            let Some(entry) = by_name.get(name).copied() else {
+                continue;
+            };
+            let bytes = self.read_entry(entry)?;
+            let well_formed = match preflight_xml_for_part(&bytes, name, self.control) {
+                Ok(_) => true,
+                Err(error) => {
+                    self.part_error(error, name, Region::Other)?;
+                    false
+                }
+            };
+            if well_formed && !has_office_root(&bytes, root_local_name) {
+                self.error("ODF_ROOT_ELEMENT_INVALID", Region::Other, Some(name));
+            }
+            root_parts.push(RootPart {
+                xml_part,
+                name,
+                bytes,
+                well_formed,
+            });
+        }
+        if !by_name.contains_key("content.xml") && !by_name.contains_key("styles.xml") {
+            self.error("ODF_DOCUMENT_PARTS_ABSENT", Region::Other, None);
+        }
+
+        // 8. The version.
+        let routing = VERSION_PARTS
+            .iter()
+            .find_map(|wanted| root_parts.iter().find(|part| part.xml_part == *wanted));
+        let declared = routing.and_then(|part| first_office_document_version(&part.bytes));
+        self.metadata.odf_version = Some(
+            declared
+                .clone()
+                .unwrap_or_else(|| OdfVersion::V1_1.as_str().to_owned()),
+        );
+        let version = match self.options.schema {
+            SchemaSelection::Force(version) => version,
+            SchemaSelection::Declared => match &declared {
+                None => OdfVersion::V1_1,
+                Some(value) => match parse_version(value) {
+                    Some(version) => version,
+                    None => {
+                        return Err(stop(
+                            "ODF_VERSION_UNSUPPORTED",
+                            routing.map(|part| part.name),
+                        ));
+                    }
+                },
+            },
+        };
+
+        // 9. Package rows.
+        // Row 17: every entry that must be read has been, so any other
+        // entry with another method is one the report does not read.
+        for entry in &raw.entries {
+            let must_read = entry.name == MIMETYPE
+                || entry.name == MANIFEST
+                || ROOT_PARTS.iter().any(|(_, name, _)| entry.name == *name);
+            if !must_read && !matches!(entry.compression_method, 0 | 8) {
+                self.diagnostics.push(ConformanceDiagnostic {
+                    message: "An entry is neither stored nor deflated".to_owned(),
+                    ..new_diagnostic(
+                        "ZIP_COMPRESSION_UNSUPPORTED",
+                        Region::Other,
+                        Some(&entry.name),
+                    )
+                });
+            }
+        }
+        match mimetype_entry {
+            Some(entry) => {
+                // Row 19.
+                if entry.compression_method != 0 {
+                    self.error("ODF_MIMETYPE_NOT_STORED", Region::Mimetype, Some(MIMETYPE));
+                }
+                if entry.local_extra_sha256 != EMPTY_SHA256
+                    || entry.central_extra_sha256 != EMPTY_SHA256
+                {
+                    self.error("ODF_MIMETYPE_EXTRA_FIELD", Region::Mimetype, Some(MIMETYPE));
+                }
+                // Row 25, second half.
+                if entry.local_order != 0 {
+                    self.by_version(
+                        "ODF_MIMETYPE_NOT_FIRST",
+                        Region::Mimetype,
+                        version,
+                        Some(MIMETYPE),
+                    );
+                }
+            }
+            // Row 25, first half: the media type came from the manifest.
+            None => self.by_version(
+                "ODF_MIMETYPE_ENTRY_COUNT_INVALID",
+                Region::Mimetype,
+                version,
+                Some(MIMETYPE),
+            ),
+        }
+        if let Some(model) = &manifest_model {
+            let roots = model
+                .file_entries
+                .iter()
+                .filter(|entry| entry.full_path == "/")
+                .collect::<Vec<_>>();
+            if let (Some(_), Some(value)) = (mimetype_entry, &media_type) {
+                // Row 20.
+                if roots
+                    .iter()
+                    .any(|root| root.media_type.as_bytes() != value.as_slice())
+                {
+                    self.error(
+                        "ODF_MANIFEST_ROOT_MEDIA_TYPE_MISMATCH",
+                        Region::Mimetype,
+                        Some(MIMETYPE),
+                    );
+                }
+                // Row 21.
+                if roots.is_empty() {
+                    self.error(
+                        "ODF_MANIFEST_ROOT_COUNT_INVALID",
+                        Region::Manifest,
+                        Some(MANIFEST),
+                    );
+                }
+            }
+            // Row 22.
+            for entry in &model.file_entries {
+                if !entry.full_path.ends_with('/')
+                    && !by_name.contains_key(entry.full_path.as_str())
+                {
+                    self.error(
+                        "ODF_MANIFEST_RESOURCE_MISSING",
+                        Region::Manifest,
+                        Some(&entry.full_path),
+                    );
+                }
+            }
+            // Row 24.
+            let listed = model
+                .file_entries
+                .iter()
+                .map(|entry| entry.full_path.as_str())
+                .collect::<BTreeSet<_>>();
+            for entry in &raw.entries {
+                let name = entry.name.as_str();
+                if name == MIMETYPE
+                    || name.starts_with("META-INF/")
+                    || name.ends_with('/')
+                    || listed.contains(name)
+                {
+                    continue;
+                }
+                self.by_version(
+                    "ODF_MANIFEST_ARCHIVE_RESOURCE_UNLISTED",
+                    Region::Manifest,
+                    version,
+                    Some(name),
+                );
+            }
+            // Row 26.
+            let mut counts = BTreeMap::<&str, usize>::new();
+            for entry in &model.file_entries {
+                if entry.full_path != "/" {
+                    *counts.entry(entry.full_path.as_str()).or_default() += 1;
+                }
+            }
+            for (path, count) in counts {
+                if count > 1 {
+                    self.by_version(
+                        "ODF_MANIFEST_DUPLICATE_PATH",
+                        Region::Manifest,
+                        version,
+                        Some(path),
+                    );
+                }
+            }
+        }
+
+        // 10. The generator.
+        self.metadata.generator = root_parts
+            .iter()
+            .find(|part| part.xml_part == XmlPart::Meta && part.well_formed)
+            .and_then(|part| generator(&part.bytes));
+
+        // 11. The schemas.
+        self.check()?;
+        let catalog = adapter(SchemaCatalog::embedded)?;
+        // Row 35: extended conformance always filters foreign content; strict
+        // conformance does too for ODF 1.1. The manifest never is.
+        let filters =
+            self.options.conformance == Conformance::Extended || version <= OdfVersion::V1_1;
+        if let Some(bytes) = &manifest_xml {
+            let schema = adapter(|| catalog.compile(version, SchemaRole::Manifest))?;
+            self.validate_part(&schema, XmlPart::Manifest, bytes, false)?;
+        }
+        if root_parts.iter().any(|part| part.well_formed) {
+            let schema = adapter(|| catalog.compile(version, SchemaRole::Document))?;
+            for part in root_parts.iter().filter(|part| part.well_formed) {
+                self.validate_part(&schema, part.xml_part, &part.bytes, filters)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads a part that must be read. A method other than stored or
+    /// deflate stops validation (row 9).
+    fn read_entry(&mut self, entry: &RawEntry) -> Result<Vec<u8>, Abort> {
+        if !matches!(entry.compression_method, 0 | 8) {
+            return Err(stop("ZIP_COMPRESSION_UNSUPPORTED", Some(&entry.name)));
+        }
+        self.inflate(entry)
+            .map_err(|error| stop_for(error, Some(&entry.name)))
+    }
+
+    /// The entry's bytes, read from the offsets the raw reader found and
+    /// checked against its size and CRC-32. The `zip` crate's archive reader
+    /// is not used: it refuses a whole archive when one entry has a method it
+    /// does not know, and row 17 needs the other entries.
+    fn inflate(&mut self, entry: &RawEntry) -> Result<Vec<u8>, PackageError> {
+        self.control.check()?;
+        self.reader
+            .seek(SeekFrom::Start(entry.data_start))
+            .map_err(|_| PackageError::code("SOURCE_IO_ERROR"))?;
+        let payload = (&mut *self.reader).take(entry.compressed_bytes);
+        if entry.compression_method == 8 {
+            read_payload(DeflateDecoder::new(payload), entry, self.control)
+        } else {
+            read_payload(payload, entry, self.control)
+        }
+    }
+
+    fn read_manifest_entry(&mut self, entry: &RawEntry) -> Result<ManifestRead, Abort> {
+        let bytes = self.read_entry(entry)?;
+        Ok(
+            match preflight_xml_for_part(&bytes, MANIFEST, self.control) {
+                Err(error) => ManifestRead {
+                    bytes,
+                    preflight: Some(error),
+                    model: None,
+                },
+                Ok(_) => {
+                    let model = read_manifest(bytes.as_slice(), self.limits.max_entries);
+                    ManifestRead {
+                        bytes,
+                        preflight: None,
+                        model: Some(model),
+                    }
+                }
+            },
+        )
+    }
+
+    /// Validates one well-formed part against `schema`, after filtering
+    /// foreign content if `filter`.
+    fn validate_part(
+        &mut self,
+        schema: &OdfSchema,
+        xml_part: XmlPart,
+        bytes: &[u8],
+        filter: bool,
+    ) -> Result<(), Abort> {
+        let name = xml_part.as_str();
+        self.check()?;
+        // The preflight accepts UTF-8 only.
+        let xml =
+            std::str::from_utf8(bytes).map_err(|_| stop("XML_ENCODING_UNSUPPORTED", Some(name)))?;
+        let filtered;
+        let xml = if filter {
+            let outcome = filter_foreign_content(xml, self.control)
+                .map_err(|error| stop_for(error, Some(name)))?;
+            match outcome.xml {
+                None => xml,
+                Some(text) => {
+                    filtered = text;
+                    filtered.as_str()
+                }
+            }
+        } else {
+            xml
+        };
+        let report = adapter(|| schema.validate(xml_part, xml))?;
+        self.check()?;
+        let region = if xml_part == XmlPart::Manifest {
+            Region::Manifest
+        } else {
+            Region::Other
+        };
+        for source in report.diagnostics {
+            let code = source.code.as_str();
+            match disposition(code).action {
+                Action::Error => {}
+                _ => {
+                    let mut abort = stop(code, Some(name));
+                    abort.diagnostic.line = source.line;
+                    abort.diagnostic.column = source.column;
+                    return Err(abort);
+                }
+            }
+            self.diagnostics.push(ConformanceDiagnostic {
+                code: code.to_owned(),
+                severity: Severity::Error,
+                region,
+                part: Some(name.to_owned()),
+                line: source.line,
+                column: source.column,
+                message: source.message,
+                cause: None,
+            });
+        }
+        self.schema_invalid |= !report.schema_valid;
+        self.parts.push(PartVerdict {
+            part: report.part,
+            schema_asset_id: report.schema_asset_id,
+            schema_valid: report.schema_valid,
+        });
+        Ok(())
+    }
+}
+
+/// Reads `source` to the end: exactly the entry's declared size, with its
+/// CRC-32.
+fn read_payload(
+    mut source: impl Read,
+    entry: &RawEntry,
+    control: &ExecutionControl,
+) -> Result<Vec<u8>, PackageError> {
+    let part_error = |code: &str| PackageError::new(Diagnostic::error(code).part(&entry.name));
+    let declared = entry.uncompressed_bytes;
+    let mut bytes = Vec::with_capacity(usize::try_from(declared).unwrap_or(0));
+    let mut crc = crc32fast::Hasher::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        control.check()?;
+        let count = source
+            .read(&mut buffer)
+            .map_err(|_| part_error("ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR"))?;
+        if count == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&buffer[..count]);
+        crc.update(&buffer[..count]);
+        // The declared size is within the limits (step 3); more than that
+        // is a mismatch, found without reading on.
+        if bytes.len() as u64 > declared {
+            return Err(part_error("ENTRY_ACTUAL_SIZE_MISMATCH"));
+        }
+    }
+    if bytes.len() as u64 != declared {
+        return Err(part_error("ENTRY_ACTUAL_SIZE_MISMATCH"));
+    }
+    if crc.finalize() != entry.crc32 {
+        return Err(part_error("ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR"));
+    }
+    Ok(bytes)
+}
+
+/// Runs an adapter call; an error or a panic stops validation (row 3).
+fn adapter<T>(action: impl FnOnce() -> Result<T, AdapterError>) -> Result<T, Abort> {
+    match catch_unwind(AssertUnwindSafe(action)) {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) => {
+            let source = error.into_diagnostic();
+            let part = (!source.part.is_empty()).then_some(source.part.as_str());
+            let mut abort = stop(source.code.as_str(), part);
+            abort.diagnostic.cause = source.schema_asset_id;
+            Err(abort)
+        }
+        Err(_) => {
+            let mut abort = stop("ODF_VALIDATOR_FAILURE", None);
+            abort.diagnostic.cause = Some("VALIDATOR_PANIC".to_owned());
+            Err(abort)
+        }
+    }
+}
+
+/// Step 5 without a `mimetype` entry: the manifest's media type for `/`.
+/// A manifest that cannot be read gives no value; a stop of another kind
+/// (a resource limit, an unknown code) still stops.
+fn media_type_from_manifest(read: &ManifestRead) -> Result<Option<Vec<u8>>, Abort> {
+    let error = match (&read.preflight, &read.model) {
+        (Some(error), _) | (None, Some(Err(error))) => error,
+        (None, Some(Ok(model))) => {
+            return Ok(model
+                .file_entries
+                .iter()
+                .find(|entry| entry.full_path == "/")
+                .map(|entry| entry.media_type.as_bytes().to_vec()));
+        }
+        (None, None) => return Ok(None),
+    };
+    if matches!(disposition(&error.diagnostic().code).row, 6 | 11 | 12 | 13) {
+        Ok(None)
+    } else {
+        Err(stop_for(error.clone(), Some(MANIFEST)))
+    }
+}
+
+/// The ODF Toolkit validator's test for an entry name it will load
+/// (`ZipHelper.isValidZipEntryFileName`): not empty; no `:` as the second
+/// character; no `\`; not starting with `/`; no path segment that is exactly
+/// `.` or `..`; no character below U+0020. Positions count UTF-16 code
+/// units, as Java does.
+fn is_safe_entry_name(name: &str) -> bool {
+    if name.is_empty() || name.starts_with('/') {
+        return false;
+    }
+    if name.encode_utf16().nth(1) == Some(u16::from(b':')) {
+        return false;
+    }
+    if name
+        .chars()
+        .any(|character| character == '\\' || character < '\u{20}')
+    {
+        return false;
+    }
+    !name
+        .split('/')
+        .any(|segment| segment == "." || segment == "..")
+}
+
+/// The accepted set is [`OdfVersion::ALL`]; the comparison is literal.
+fn parse_version(value: &str) -> Option<OdfVersion> {
+    OdfVersion::ALL
+        .iter()
+        .copied()
+        .find(|version| version.as_str() == value)
+}
+
+/// Whether the root element of a well-formed part is
+/// `{office}<local_name>`.
+fn has_office_root(bytes: &[u8], local_name: &[u8]) -> bool {
+    let mut reader = NsReader::from_reader(bytes);
+    let mut buffer = Vec::new();
+    loop {
+        let Ok((namespace, event)) = reader.read_resolved_event_into(&mut buffer) else {
+            return false;
+        };
+        match event {
+            Event::Start(start) | Event::Empty(start) => {
+                return in_namespace(&namespace, OFFICE_NS)
+                    && start.local_name().as_ref() == local_name;
+            }
+            Event::Eof => return false,
+            _ => buffer.clear(),
+        }
+    }
+}
+
+fn in_namespace(resolved: &ResolveResult<'_>, namespace: &[u8]) -> bool {
+    matches!(resolved, ResolveResult::Bound(Namespace(value)) if *value == namespace)
+}
+
+fn is_generator(resolved: &ResolveResult<'_>, start: &BytesStart<'_>) -> bool {
+    in_namespace(resolved, META_NS) && start.local_name().as_ref() == b"generator"
+}
+
+/// The character data of the first `meta:generator` element, including that
+/// of any child elements, with leading and trailing spaces, tabs, CRs and
+/// LFs removed.
+fn generator(bytes: &[u8]) -> Option<String> {
+    let mut reader = NsReader::from_reader(bytes);
+    let mut buffer = Vec::new();
+    // 0 outside the element, otherwise the depth inside it.
+    let mut depth = 0_usize;
+    let mut text = String::new();
+    loop {
+        let (namespace, event) = reader.read_resolved_event_into(&mut buffer).ok()?;
+        match event {
+            Event::Start(start) => {
+                if depth > 0 {
+                    depth += 1;
+                } else if is_generator(&namespace, &start) {
+                    depth = 1;
+                }
+            }
+            Event::Empty(start) if depth == 0 && is_generator(&namespace, &start) => {
+                return Some(String::new());
+            }
+            Event::End(_) if depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(text.trim_matches([' ', '\t', '\r', '\n']).to_owned());
+                }
+            }
+            Event::Text(content) if depth > 0 => text.push_str(&content.xml10_content().ok()?),
+            Event::CData(content) if depth > 0 => text.push_str(&content.xml10_content().ok()?),
+            Event::GeneralRef(reference) if depth > 0 => {
+                let character = match reference.resolve_char_ref().ok()? {
+                    Some(character) => character,
+                    None => match reference.decode().ok()?.as_ref() {
+                        "lt" => '<',
+                        "gt" => '>',
+                        "amp" => '&',
+                        "apos" => '\'',
+                        "quot" => '"',
+                        _ => return None,
+                    },
+                };
+                text.push(character);
+            }
+            Event::Eof => return None,
+            _ => {}
+        }
+        buffer.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests;

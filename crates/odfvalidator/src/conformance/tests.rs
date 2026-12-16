@@ -1,0 +1,1046 @@
+//! One test per row of the disposition table that the report implements,
+//! named `row_<n>_...`. A test of an undetermined row asserts the code, not
+//! only the status: a read failure is undetermined too.
+
+use super::*;
+use std::io::{Cursor, Write};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+
+// Fixtures and runners.
+
+fn fixture(relative: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures")
+        .join(relative)
+}
+
+fn options(conformance: Conformance, schema: SchemaSelection) -> ConformanceOptions {
+    ConformanceOptions {
+        conformance,
+        schema,
+        deadline: crate::default_deadline(),
+    }
+}
+
+fn strict() -> ConformanceOptions {
+    options(Conformance::Strict, SchemaSelection::Declared)
+}
+
+fn extended() -> ConformanceOptions {
+    options(Conformance::Extended, SchemaSelection::Declared)
+}
+
+fn file_report(relative: &str, options: ConformanceOptions) -> ConformanceReport {
+    conformance_report(&fixture(relative), &options, &Canceller::new())
+}
+
+fn package_report(entries: &[Entry], options: ConformanceOptions) -> ConformanceReport {
+    let control = ExecutionControl::new(options.deadline);
+    report_from_reader(&mut Cursor::new(zip(entries)), &options, &control)
+}
+
+fn json(report: &ConformanceReport) -> String {
+    serde_json::to_string_pretty(report).unwrap()
+}
+
+/// (code, severity, region, part) of every diagnostic.
+fn findings(report: &ConformanceReport) -> Vec<(&str, Severity, Region, Option<&str>)> {
+    report
+        .diagnostics
+        .iter()
+        .map(|diagnostic| {
+            (
+                diagnostic.code.as_str(),
+                diagnostic.severity,
+                diagnostic.region,
+                diagnostic.part.as_deref(),
+            )
+        })
+        .collect()
+}
+
+fn validated(report: &ConformanceReport) -> Vec<&str> {
+    report.parts.iter().map(|part| part.part.as_str()).collect()
+}
+
+/// Undetermined with exactly this one diagnostic code; returns it.
+fn assert_stopped<'a>(
+    report: &'a ConformanceReport,
+    kind: UndeterminedKind,
+    code: &str,
+) -> &'a ConformanceDiagnostic {
+    assert_eq!(report.status, Status::Undetermined, "{}", json(report));
+    assert_eq!(report.undetermined_kind, Some(kind), "{}", json(report));
+    assert_eq!(report.diagnostics.len(), 1, "{}", json(report));
+    assert!(report.parts.is_empty(), "{}", json(report));
+    let diagnostic = &report.diagnostics[0];
+    assert_eq!(diagnostic.code, code, "{}", json(report));
+    diagnostic
+}
+
+fn assert_status(report: &ConformanceReport, status: Status) {
+    assert_eq!(report.status, status, "{}", json(report));
+    assert_eq!(report.undetermined_kind, None, "{}", json(report));
+}
+
+/// Every error-severity diagnostic is in `region`, and there is one.
+fn assert_errors_in(report: &ConformanceReport, region: Region) {
+    let errors = report
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.severity == Severity::Error)
+        .collect::<Vec<_>>();
+    assert!(!errors.is_empty(), "{}", json(report));
+    assert!(
+        errors.iter().all(|diagnostic| diagnostic.region == region),
+        "{}",
+        json(report)
+    );
+}
+
+fn has_code(report: &ConformanceReport, code: &str) -> bool {
+    report
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == code)
+}
+
+// A ZIP writer that can produce what the tests need: any method value, local
+// extra fields, any entry order, duplicate names.
+
+#[derive(Debug, Clone)]
+struct Entry {
+    name: String,
+    payload: Vec<u8>,
+    method: u16,
+    crc32: u32,
+    size: u32,
+    local_extra: Vec<u8>,
+}
+
+impl Entry {
+    fn stored(name: &str, data: impl AsRef<[u8]>) -> Self {
+        let data = data.as_ref();
+        Self {
+            name: name.to_owned(),
+            payload: data.to_vec(),
+            method: 0,
+            crc32: crc32(data),
+            size: u32::try_from(data.len()).unwrap(),
+            local_extra: Vec::new(),
+        }
+    }
+
+    /// Deflated by the `zip` crate; the raw compressed bytes are copied.
+    fn deflated(name: &str, data: impl AsRef<[u8]>) -> Self {
+        let data = data.as_ref();
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut cursor);
+            writer
+                .start_file(
+                    "x",
+                    zip::write::SimpleFileOptions::default()
+                        .compression_method(zip::CompressionMethod::Deflated),
+                )
+                .unwrap();
+            writer.write_all(data).unwrap();
+            writer.finish().unwrap();
+        }
+        let mut archive = zip::ZipArchive::new(Cursor::new(cursor.into_inner())).unwrap();
+        let mut raw = archive.by_index_raw(0).unwrap();
+        let mut payload = Vec::new();
+        raw.read_to_end(&mut payload).unwrap();
+        Self {
+            payload,
+            method: 8,
+            ..Self::stored(name, data)
+        }
+    }
+
+    /// The method field in both headers; the payload stays as it is.
+    fn method(mut self, method: u16) -> Self {
+        self.method = method;
+        self
+    }
+
+    fn local_extra(mut self, extra: &[u8]) -> Self {
+        self.local_extra = extra.to_vec();
+        self
+    }
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffff_u32;
+    for byte in data {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xedb8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+fn zip(entries: &[Entry]) -> Vec<u8> {
+    let u16le = |value: usize| u16::try_from(value).unwrap().to_le_bytes();
+    let mut out = Vec::new();
+    let mut central = Vec::new();
+    for entry in entries {
+        let offset = u32::try_from(out.len()).unwrap();
+        let header = |signature: u32, out: &mut Vec<u8>| {
+            out.extend_from_slice(&signature.to_le_bytes());
+        };
+        // Local header.
+        header(0x0403_4b50, &mut out);
+        out.extend_from_slice(&20_u16.to_le_bytes()); // version needed
+        out.extend_from_slice(&0_u16.to_le_bytes()); // flags
+        out.extend_from_slice(&entry.method.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes()); // time
+        out.extend_from_slice(&0x21_u16.to_le_bytes()); // date: 1980-01-01
+        out.extend_from_slice(&entry.crc32.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(entry.payload.len()).unwrap().to_le_bytes());
+        out.extend_from_slice(&entry.size.to_le_bytes());
+        out.extend_from_slice(&u16le(entry.name.len()));
+        out.extend_from_slice(&u16le(entry.local_extra.len()));
+        out.extend_from_slice(entry.name.as_bytes());
+        out.extend_from_slice(&entry.local_extra);
+        out.extend_from_slice(&entry.payload);
+        // Central header.
+        header(0x0201_4b50, &mut central);
+        central.extend_from_slice(&20_u16.to_le_bytes()); // made by: MS-DOS
+        central.extend_from_slice(&20_u16.to_le_bytes());
+        central.extend_from_slice(&0_u16.to_le_bytes());
+        central.extend_from_slice(&entry.method.to_le_bytes());
+        central.extend_from_slice(&0_u16.to_le_bytes());
+        central.extend_from_slice(&0x21_u16.to_le_bytes());
+        central.extend_from_slice(&entry.crc32.to_le_bytes());
+        central.extend_from_slice(&u32::try_from(entry.payload.len()).unwrap().to_le_bytes());
+        central.extend_from_slice(&entry.size.to_le_bytes());
+        central.extend_from_slice(&u16le(entry.name.len()));
+        central.extend_from_slice(&0_u16.to_le_bytes()); // central extra
+        central.extend_from_slice(&0_u16.to_le_bytes()); // comment
+        central.extend_from_slice(&0_u16.to_le_bytes()); // disk
+        central.extend_from_slice(&0_u16.to_le_bytes()); // internal attributes
+        central.extend_from_slice(&0_u32.to_le_bytes()); // external attributes
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(entry.name.as_bytes());
+    }
+    let central_offset = u32::try_from(out.len()).unwrap();
+    out.extend_from_slice(&central);
+    out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+    out.extend_from_slice(&0_u16.to_le_bytes());
+    out.extend_from_slice(&0_u16.to_le_bytes());
+    out.extend_from_slice(&u16le(entries.len()));
+    out.extend_from_slice(&u16le(entries.len()));
+    out.extend_from_slice(&u32::try_from(central.len()).unwrap().to_le_bytes());
+    out.extend_from_slice(&central_offset.to_le_bytes());
+    out.extend_from_slice(&0_u16.to_le_bytes());
+    out
+}
+
+// Synthetic documents.
+
+const TEXT: &str = "application/vnd.oasis.opendocument.text";
+const DOCUMENT_NAMESPACES: &str = concat!(
+    r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" "#,
+    r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0""#
+);
+
+fn content(version: &str) -> String {
+    content_with(version, "<text:p>x</text:p>")
+}
+
+fn content_with(version: &str, body: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content {DOCUMENT_NAMESPACES} office:version="{version}"><office:body><office:text>{body}</office:text></office:body></office:document-content>"#
+    )
+}
+
+fn styles(version: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles {DOCUMENT_NAMESPACES} office:version="{version}"/>"#
+    )
+}
+
+fn meta(version: &str, generator: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" office:version="{version}"><office:meta><meta:generator>{generator}</meta:generator></office:meta></office:document-meta>"#
+    )
+}
+
+/// A manifest listing `/`, `content.xml`, `styles.xml` and `extra` (raw
+/// `file-entry` elements). ODF 1.1 has no `manifest:version`.
+fn manifest(version: &str, extra: &str) -> String {
+    let version_attribute = if version == "1.1" {
+        String::new()
+    } else {
+        format!(r#" manifest:version="{version}""#)
+    };
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+            r#"<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"{}>"#,
+            r#"<manifest:file-entry manifest:full-path="/" manifest:media-type="{}"/>"#,
+            r#"<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>"#,
+            r#"<manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>"#,
+            "{}</manifest:manifest>"
+        ),
+        version_attribute, TEXT, extra
+    )
+}
+
+fn file_entry(path: &str, media_type: &str) -> String {
+    format!(
+        r#"<manifest:file-entry manifest:full-path="{path}" manifest:media-type="{media_type}"/>"#
+    )
+}
+
+/// A valid text document of `version`: mimetype, content.xml, styles.xml,
+/// META-INF/manifest.xml.
+fn document(version: &str) -> Vec<Entry> {
+    vec![
+        Entry::stored(MIMETYPE, TEXT),
+        Entry::stored("content.xml", content(version)),
+        Entry::stored("styles.xml", styles(version)),
+        Entry::stored(MANIFEST, manifest(version, "")),
+    ]
+}
+
+/// `entries` with the entry named `name` replaced by `entry`, or `entry`
+/// appended if there is none.
+fn with(mut entries: Vec<Entry>, entry: Entry) -> Vec<Entry> {
+    match entries
+        .iter()
+        .position(|candidate| candidate.name == entry.name)
+    {
+        Some(index) => entries[index] = entry,
+        None => entries.push(entry),
+    }
+    entries
+}
+
+fn without(mut entries: Vec<Entry>, name: &str) -> Vec<Entry> {
+    entries.retain(|entry| entry.name != name);
+    entries
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n not really a picture";
+
+// The controls: the synthetic documents and the valid fixture are valid,
+// so a test that expects a finding cannot pass on a broken base.
+
+#[test]
+fn synthetic_documents_are_valid_in_every_version_and_mode() {
+    for version in ["1.1", "1.2", "1.3", "1.4"] {
+        for options in [strict(), extended()] {
+            let report = package_report(&document(version), options);
+            assert_status(&report, Status::Valid);
+            assert!(report.diagnostics.is_empty(), "{}", json(&report));
+            assert_eq!(report.odf_version.as_deref(), Some(version));
+            assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+            assert_eq!(
+                validated(&report),
+                [MANIFEST, "content.xml", "styles.xml"],
+                "{}",
+                json(&report)
+            );
+        }
+    }
+}
+
+#[test]
+fn valid_fixture_is_valid_with_its_metadata() {
+    for options in [strict(), extended()] {
+        let report = file_report("corpus/CORPUS-ODT-MIN.odt", options);
+        assert_status(&report, Status::Valid);
+        assert!(report.diagnostics.is_empty(), "{}", json(&report));
+        assert_eq!(report.odf_version.as_deref(), Some("1.4"));
+        assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+        assert_eq!(
+            validated(&report),
+            [
+                MANIFEST,
+                "content.xml",
+                "styles.xml",
+                "meta.xml",
+                "settings.xml"
+            ]
+        );
+    }
+}
+
+#[test]
+fn conformance_selects_foreign_content_filtering() {
+    let strict = file_report("extended-conformance/EXTENDED-FOREIGN.odt", strict());
+    let extended = file_report("extended-conformance/EXTENDED-FOREIGN.odt", extended());
+    assert_status(&strict, Status::Invalid);
+    assert!(has_code(&strict, "ODF_SCHEMA_INVALID"), "{}", json(&strict));
+    assert_status(&extended, Status::Valid);
+}
+
+#[test]
+fn the_same_input_gives_the_same_report() {
+    let first = json(&file_report("invalid/INVALID-SCHEMA-ODT.odt", strict()));
+    let second = json(&file_report("invalid/INVALID-SCHEMA-ODT.odt", strict()));
+    assert_eq!(first, second);
+}
+
+#[test]
+fn a_path_that_cannot_be_opened_is_a_tool_failure() {
+    for (path, cause) in [
+        ("absent/NO-SUCH-FILE.odt", "SOURCE_OPEN_FAILED"),
+        ("corpus", "SOURCE_NOT_REGULAR_FILE"),
+    ] {
+        let report = file_report(path, strict());
+        let diagnostic = assert_stopped(&report, UndeterminedKind::Other, "ODF_VALIDATOR_FAILURE");
+        assert_eq!(diagnostic.cause.as_deref(), Some(cause));
+    }
+}
+
+#[test]
+fn the_report_serializes_as_camel_case_json() {
+    let report = ConformanceReport::validator_failure("WRONG_THREAD");
+    assert_eq!(
+        serde_json::to_string(&report).unwrap(),
+        concat!(
+            r#"{"status":"undetermined","undeterminedKind":"other","odfVersion":null,"#,
+            r#""mimetype":null,"generator":null,"parts":[],"diagnostics":[{"code":"ODF_VALIDATOR_FAILURE","#,
+            r#""severity":"error","region":"other","part":null,"line":null,"column":null,"#,
+            r#""message":"The validator could not produce a trustworthy verdict","cause":"WRONG_THREAD"}]}"#
+        )
+    );
+}
+
+// The status rule.
+
+#[test]
+fn status_undetermined_beats_invalid() {
+    // Step 6 finds the manifest missing (an error); step 7 then stops on a
+    // DOCTYPE. The error found first does not survive.
+    let doctype = format!(
+        "<?xml version=\"1.0\"?><!DOCTYPE office:document-content>{}",
+        content("1.3").trim_start_matches(r#"<?xml version="1.0" encoding="UTF-8"?>"#)
+    );
+    let entries = with(
+        without(document("1.3"), MANIFEST),
+        Entry::stored("content.xml", doctype),
+    );
+    let report = package_report(&entries, strict());
+    assert_stopped(&report, UndeterminedKind::Other, "XML_DTD_FORBIDDEN");
+}
+
+// The rows.
+
+#[test]
+fn row_1_an_unreadable_package_is_undetermined() {
+    for (path, code) in [
+        (
+            "invalid/INVALID-CORRUPT-TRUNCATED-CENTRAL.odt",
+            "ZIP_EOCD_MISSING",
+        ),
+        (
+            "invalid/INVALID-CORRUPT-CRC.odt",
+            "ZIP_DATA_DESCRIPTOR_MISMATCH",
+        ),
+    ] {
+        let report = file_report(path, strict());
+        let diagnostic = assert_stopped(&report, UndeterminedKind::Other, code);
+        assert_eq!(diagnostic.region, Region::Other);
+        assert_eq!(disposition(code).row, 1);
+    }
+}
+
+#[test]
+fn row_2_the_deadline_and_a_cancel_stop_validation() {
+    let report = file_report(
+        "corpus/CORPUS-ODT-MIN.odt",
+        ConformanceOptions {
+            deadline: Duration::ZERO,
+            ..strict()
+        },
+    );
+    assert_stopped(&report, UndeterminedKind::Other, "DEADLINE_EXCEEDED");
+
+    let canceller = Arc::new(Canceller::new());
+    let done = Arc::new(AtomicBool::new(false));
+    let spinner = {
+        let (canceller, done) = (Arc::clone(&canceller), Arc::clone(&done));
+        thread::spawn(move || {
+            while !done.load(Ordering::Acquire) {
+                canceller.cancel();
+            }
+        })
+    };
+    let report = conformance_report(&fixture("corpus/CORPUS-LARGE.ods"), &strict(), &canceller);
+    done.store(true, Ordering::Release);
+    spinner.join().unwrap();
+    assert_stopped(&report, UndeterminedKind::Other, "CANCELLED");
+}
+
+#[test]
+fn row_3_a_panic_in_the_schema_adapter_is_undetermined() {
+    let abort =
+        adapter(|| -> Result<(), AdapterError> { panic!("controlled test panic") }).unwrap_err();
+    assert_eq!(abort.kind, UndeterminedKind::Other);
+    assert_eq!(abort.diagnostic.code, "ODF_VALIDATOR_FAILURE");
+    assert_eq!(abort.diagnostic.cause.as_deref(), Some("VALIDATOR_PANIC"));
+}
+
+#[test]
+fn row_5_unsafe_and_duplicate_entry_names_are_undetermined() {
+    for (path, code, part) in [
+        (
+            "invalid/INVALID-PATH-BACKSLASH.odt",
+            "ZIP_ENTRY_PATH_INVALID",
+            "bad\\name.bin",
+        ),
+        (
+            "invalid/INVALID-PATH-ABSOLUTE.odt",
+            "ZIP_ENTRY_PATH_INVALID",
+            "/absolute.bin",
+        ),
+        (
+            "invalid/INVALID-PATH-TRAVERSAL.odt",
+            "ZIP_ENTRY_PATH_INVALID",
+            "../escape.bin",
+        ),
+        (
+            "invalid/INVALID-PATH-EXACT-DUPLICATE.odt",
+            "ZIP_ENTRY_EXACT_DUPLICATE",
+            "duplicate.bin",
+        ),
+    ] {
+        let report = file_report(path, strict());
+        let diagnostic = assert_stopped(&report, UndeterminedKind::Other, code);
+        assert_eq!(diagnostic.part.as_deref(), Some(part), "{path}");
+    }
+}
+
+#[test]
+fn row_5_entry_names_follow_the_odf_toolkit_discriminant() {
+    for unsafe_name in [
+        "", "/a", "a\\b", "C:x", ".", "..", "./a", "a/../b", "a/.", "a/..", "a\u{1}b", "a\u{1f}",
+        "a:b",
+    ] {
+        assert!(!is_safe_entry_name(unsafe_name), "{unsafe_name:?}");
+    }
+    for safe_name in [
+        "a",
+        "Object 1/content.xml",
+        "...",
+        ".a/b",
+        "a./b",
+        "a//b",
+        "a/",
+        "ab:c",
+        "Pictures/é.png",
+    ] {
+        assert!(is_safe_entry_name(safe_name), "{safe_name:?}");
+    }
+}
+
+#[test]
+fn row_6_xml_the_preflight_does_not_read_is_undetermined() {
+    for path in ["DTD.odt", "XXE-INTERNAL.odt", "XXE-EXTERNAL.odt"] {
+        let report = file_report(&format!("resource-failures/fixtures/{path}"), strict());
+        assert_stopped(&report, UndeterminedKind::Other, "XML_DTD_FORBIDDEN");
+    }
+    let utf16 = std::iter::once(0xfeff_u16)
+        .chain(content("1.3").replace("UTF-8", "UTF-16").encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect::<Vec<_>>();
+    let report = package_report(
+        &with(document("1.3"), Entry::stored("content.xml", utf16)),
+        strict(),
+    );
+    let diagnostic = assert_stopped(&report, UndeterminedKind::Other, "XML_ENCODING_UNSUPPORTED");
+    assert_eq!(diagnostic.part.as_deref(), Some("content.xml"));
+}
+
+#[test]
+fn row_7_an_unsupported_declared_version_is_undetermined_unless_forced() {
+    for declared in ["1.0", "1.5"] {
+        let entries = vec![
+            Entry::stored(MIMETYPE, TEXT),
+            Entry::stored("content.xml", content(declared)),
+            Entry::stored("styles.xml", styles(declared)),
+            Entry::stored(MANIFEST, manifest("1.3", "")),
+        ];
+        let report = package_report(&entries, strict());
+        let diagnostic =
+            assert_stopped(&report, UndeterminedKind::Other, "ODF_VERSION_UNSUPPORTED");
+        assert_eq!(diagnostic.part.as_deref(), Some("content.xml"));
+        assert_eq!(report.odf_version.as_deref(), Some(declared));
+
+        let forced = package_report(
+            &entries,
+            options(
+                Conformance::Strict,
+                SchemaSelection::Force(OdfVersion::V1_3),
+            ),
+        );
+        assert_status(&forced, Status::Invalid);
+        assert!(has_code(&forced, "ODF_SCHEMA_INVALID"), "{}", json(&forced));
+        assert_eq!(forced.odf_version.as_deref(), Some(declared));
+    }
+}
+
+#[test]
+fn row_9_a_part_that_must_be_read_with_another_method_is_undetermined() {
+    let entries = with(
+        document("1.3"),
+        Entry::stored("content.xml", content("1.3")).method(99),
+    );
+    let report = package_report(&entries, strict());
+    let diagnostic = assert_stopped(
+        &report,
+        UndeterminedKind::Other,
+        "ZIP_COMPRESSION_UNSUPPORTED",
+    );
+    assert_eq!(diagnostic.part.as_deref(), Some("content.xml"));
+}
+
+#[test]
+fn row_10_a_media_type_that_is_not_odf_is_undetermined_not_odf() {
+    let epub = with(
+        document("1.3"),
+        Entry::stored(MIMETYPE, "application/epub+zip"),
+    );
+    let bare = vec![Entry::stored("content.xml", content("1.3"))];
+    let newline = with(
+        document("1.3"),
+        Entry::stored(MIMETYPE, format!("{TEXT}\n")),
+    );
+    for (entries, mimetype) in [
+        (epub, Some("application/epub+zip".to_owned())),
+        (bare, None),
+        (newline, Some(format!("{TEXT}\n"))),
+    ] {
+        let report = package_report(&entries, strict());
+        let diagnostic = assert_stopped(&report, UndeterminedKind::NotOdf, "ODF_MIMETYPE_NOT_ODF");
+        assert_eq!(diagnostic.region, Region::Mimetype);
+        assert_eq!(report.mimetype, mimetype);
+    }
+}
+
+#[test]
+fn row_11_a_part_that_is_not_well_formed_is_an_error_and_the_rest_is_validated() {
+    let report = file_report("resource-failures/fixtures/TRUNCATED-XML.odt", strict());
+    assert_status(&report, Status::Invalid);
+    assert_eq!(
+        findings(&report),
+        [(
+            "XML_MALFORMED",
+            Severity::Error,
+            Region::Other,
+            Some("content.xml")
+        )]
+    );
+    let parts = validated(&report);
+    assert!(parts.contains(&"styles.xml"), "{}", json(&report));
+    assert!(!parts.contains(&"content.xml"), "{}", json(&report));
+}
+
+#[test]
+fn row_12_a_manifest_that_cannot_be_read_is_an_error_and_the_rest_is_validated() {
+    let unclosed = manifest("1.3", "").replace("</manifest:manifest>", "");
+    let wrong_root = manifest("1.3", "")
+        .replace("<manifest:manifest ", "<manifest:files ")
+        .replace("</manifest:manifest>", "</manifest:files>");
+    for (bytes, code) in [
+        (unclosed, "XML_MALFORMED"),
+        (wrong_root, "ODF_MANIFEST_ROOT_INVALID"),
+    ] {
+        let report = package_report(
+            &with(document("1.3"), Entry::stored(MANIFEST, bytes)),
+            strict(),
+        );
+        assert_status(&report, Status::Invalid);
+        assert_errors_in(&report, Region::Manifest);
+        assert_eq!(
+            findings(&report),
+            [(code, Severity::Error, Region::Manifest, Some(MANIFEST))]
+        );
+        assert_eq!(validated(&report), ["content.xml", "styles.xml"]);
+    }
+}
+
+#[test]
+fn row_13_a_file_entry_without_an_attribute_is_an_error_and_the_manifest_is_still_validated() {
+    let report = file_report(
+        "validation/mutations/VALIDATION-ODT-1.3-MANIFEST-MISSING-MEDIA-TYPE.odt",
+        strict(),
+    );
+    assert_status(&report, Status::Invalid);
+    assert_errors_in(&report, Region::Manifest);
+    assert!(
+        has_code(&report, "ODF_MANIFEST_MEDIA_TYPE_MISSING"),
+        "{}",
+        json(&report)
+    );
+    assert!(
+        report
+            .parts
+            .iter()
+            .any(|part| part.part == MANIFEST && !part.schema_valid),
+        "{}",
+        json(&report)
+    );
+}
+
+#[test]
+fn row_14_a_schema_error_counts_against_its_part() {
+    let report = file_report("invalid/INVALID-SCHEMA-ODT.odt", strict());
+    assert_status(&report, Status::Invalid);
+    assert_errors_in(&report, Region::Other);
+    assert!(has_code(&report, "ODF_SCHEMA_INVALID"), "{}", json(&report));
+
+    let no_version = manifest("1.3", "").replace(r#" manifest:version="1.3""#, "");
+    let report = package_report(
+        &with(document("1.3"), Entry::stored(MANIFEST, no_version)),
+        strict(),
+    );
+    assert_status(&report, Status::Invalid);
+    assert_errors_in(&report, Region::Manifest);
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.code == "ODF_SCHEMA_INVALID"),
+        "{}",
+        json(&report)
+    );
+}
+
+#[test]
+fn row_15_a_root_element_that_does_not_match_its_part_is_an_error() {
+    let report = package_report(
+        &with(document("1.3"), Entry::stored("content.xml", styles("1.3"))),
+        strict(),
+    );
+    assert_status(&report, Status::Invalid);
+    assert!(
+        findings(&report).contains(&(
+            "ODF_ROOT_ELEMENT_INVALID",
+            Severity::Error,
+            Region::Other,
+            Some("content.xml")
+        )),
+        "{}",
+        json(&report)
+    );
+    assert!(validated(&report).contains(&"content.xml"));
+}
+
+#[test]
+fn row_16_a_package_without_content_and_styles_is_an_error() {
+    let report = file_report(
+        "extended-conformance/EXTENDED-BOTH-PARTS-ABSENT.odt",
+        strict(),
+    );
+    assert_status(&report, Status::Invalid);
+    assert!(
+        findings(&report).contains(&(
+            "ODF_DOCUMENT_PARTS_ABSENT",
+            Severity::Error,
+            Region::Other,
+            None
+        )),
+        "{}",
+        json(&report)
+    );
+}
+
+#[test]
+fn row_17_another_method_on_an_entry_that_is_not_read_is_an_error() {
+    let entries = with(
+        with(
+            document("1.3"),
+            Entry::stored(
+                MANIFEST,
+                manifest("1.3", &file_entry("Pictures/a.png", "image/png")),
+            ),
+        ),
+        Entry::stored("Pictures/a.png", PNG).method(99),
+    );
+    let report = package_report(&entries, strict());
+    assert_status(&report, Status::Invalid);
+    assert_eq!(
+        findings(&report),
+        [(
+            "ZIP_COMPRESSION_UNSUPPORTED",
+            Severity::Error,
+            Region::Other,
+            Some("Pictures/a.png")
+        )]
+    );
+    assert_eq!(validated(&report), [MANIFEST, "content.xml", "styles.xml"]);
+}
+
+#[test]
+fn row_18_a_package_without_a_manifest_is_an_error() {
+    let report = package_report(&without(document("1.3"), MANIFEST), strict());
+    assert_status(&report, Status::Invalid);
+    assert_eq!(
+        findings(&report),
+        [(
+            "ODF_MANIFEST_ENTRY_COUNT_INVALID",
+            Severity::Error,
+            Region::Manifest,
+            Some(MANIFEST)
+        )]
+    );
+    assert_eq!(validated(&report), ["content.xml", "styles.xml"]);
+}
+
+#[test]
+fn row_19_a_compressed_mimetype_and_one_with_an_extra_field_are_errors() {
+    let deflated = with(document("1.3"), Entry::deflated(MIMETYPE, TEXT));
+    let extra = with(
+        document("1.3"),
+        Entry::stored(MIMETYPE, TEXT).local_extra(&[0xfe, 0xca, 0, 0]),
+    );
+    for (entries, code) in [
+        (deflated, "ODF_MIMETYPE_NOT_STORED"),
+        (extra, "ODF_MIMETYPE_EXTRA_FIELD"),
+    ] {
+        let report = package_report(&entries, strict());
+        assert_status(&report, Status::Invalid);
+        assert_eq!(
+            findings(&report),
+            [(code, Severity::Error, Region::Mimetype, Some(MIMETYPE))]
+        );
+    }
+}
+
+#[test]
+fn row_20_a_mimetype_that_differs_from_the_manifest_is_an_error() {
+    let report = file_report("invalid/INVALID-MANIFEST-ROOT-MIME-CONFLICT.odt", strict());
+    assert_status(&report, Status::Invalid);
+    assert_errors_in(&report, Region::Mimetype);
+    assert!(
+        has_code(&report, "ODF_MANIFEST_ROOT_MEDIA_TYPE_MISMATCH"),
+        "{}",
+        json(&report)
+    );
+}
+
+#[test]
+fn row_21_a_manifest_without_a_root_entry_is_an_error() {
+    let report = file_report("invalid/INVALID-MANIFEST-ROOT-MISSING.odt", strict());
+    assert_status(&report, Status::Invalid);
+    assert_errors_in(&report, Region::Manifest);
+    assert!(
+        has_code(&report, "ODF_MANIFEST_ROOT_COUNT_INVALID"),
+        "{}",
+        json(&report)
+    );
+}
+
+#[test]
+fn row_22_a_manifest_that_lists_a_missing_file_is_an_error() {
+    let report = file_report("invalid/INVALID-MANIFEST-MISSING-RESOURCE.odt", strict());
+    assert_status(&report, Status::Invalid);
+    assert_errors_in(&report, Region::Manifest);
+    assert!(
+        has_code(&report, "ODF_MANIFEST_RESOURCE_MISSING"),
+        "{}",
+        json(&report)
+    );
+}
+
+#[test]
+fn row_24_an_unlisted_file_is_an_error_from_odf_1_2_and_a_warning_before() {
+    let report = file_report("invalid/INVALID-PATH-SYMLINK.odt", strict());
+    assert_status(&report, Status::Invalid);
+    assert_errors_in(&report, Region::Manifest);
+    assert!(
+        findings(&report).contains(&(
+            "ODF_MANIFEST_ARCHIVE_RESOURCE_UNLISTED",
+            Severity::Error,
+            Region::Manifest,
+            Some("link.bin")
+        )),
+        "{}",
+        json(&report)
+    );
+
+    let report = package_report(
+        &with(document("1.1"), Entry::stored("Pictures/a.png", PNG)),
+        strict(),
+    );
+    assert_status(&report, Status::Valid);
+    assert_eq!(
+        findings(&report),
+        [(
+            "ODF_MANIFEST_ARCHIVE_RESOURCE_UNLISTED",
+            Severity::Warning,
+            Region::Manifest,
+            Some("Pictures/a.png")
+        )]
+    );
+}
+
+#[test]
+fn row_25_a_missing_or_late_mimetype_is_an_error_from_odf_1_2_and_a_warning_before() {
+    for (version, status, severity) in [
+        ("1.3", Status::Invalid, Severity::Error),
+        ("1.1", Status::Valid, Severity::Warning),
+    ] {
+        let missing = without(document(version), MIMETYPE);
+        let mut late = document(version);
+        late.swap(0, 1);
+        for (entries, code) in [
+            (missing, "ODF_MIMETYPE_ENTRY_COUNT_INVALID"),
+            (late, "ODF_MIMETYPE_NOT_FIRST"),
+        ] {
+            let report = package_report(&entries, strict());
+            assert_status(&report, status);
+            assert_eq!(
+                findings(&report),
+                [(code, severity, Region::Mimetype, Some(MIMETYPE))]
+            );
+            assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+        }
+    }
+}
+
+#[test]
+fn row_26_a_file_listed_twice_is_an_error_from_odf_1_2_and_nothing_before() {
+    for (version, expected) in [
+        (
+            "1.3",
+            vec![(
+                "ODF_MANIFEST_DUPLICATE_PATH",
+                Severity::Error,
+                Region::Manifest,
+                Some("Pictures/a.png"),
+            )],
+        ),
+        ("1.1", Vec::new()),
+    ] {
+        let twice = format!("{0}{0}", file_entry("Pictures/a.png", "image/png"));
+        let entries = with(
+            with(
+                document(version),
+                Entry::stored(MANIFEST, manifest(version, &twice)),
+            ),
+            Entry::stored("Pictures/a.png", PNG),
+        );
+        let report = package_report(&entries, strict());
+        assert_status(
+            &report,
+            if expected.is_empty() {
+                Status::Valid
+            } else {
+                Status::Invalid
+            },
+        );
+        assert_eq!(findings(&report), expected);
+    }
+}
+
+#[test]
+fn row_32_a_forced_version_only_selects_the_schemas() {
+    let entries = with(document("1.3"), Entry::stored("styles.xml", styles("1.2")));
+    let report = package_report(&entries, strict());
+    assert_status(&report, Status::Invalid);
+    assert!(!report.diagnostics.is_empty());
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.code == "ODF_SCHEMA_INVALID"
+                && diagnostic.part.as_deref() == Some("styles.xml")),
+        "{}",
+        json(&report)
+    );
+
+    let report = package_report(
+        &document("1.3"),
+        options(
+            Conformance::Strict,
+            SchemaSelection::Force(OdfVersion::V1_2),
+        ),
+    );
+    assert_status(&report, Status::Invalid);
+    assert_eq!(report.odf_version.as_deref(), Some("1.3"));
+}
+
+#[test]
+fn row_33_checks_without_a_shall_report_nothing() {
+    let report = file_report("extended-conformance/EXTENDED-DANGLING-REF.odt", strict());
+    assert_status(&report, Status::Valid);
+    assert!(report.diagnostics.is_empty(), "{}", json(&report));
+}
+
+#[test]
+fn row_34_inspect_checks_without_a_rule_report_nothing() {
+    let report = file_report("invalid/INVALID-MANIFEST-DUPLICATE-PATH.odt", strict());
+    assert_status(&report, Status::Valid);
+    assert!(report.diagnostics.is_empty(), "{}", json(&report));
+
+    let report = file_report("invalid/INVALID-PATH-NFC-COLLISION.odt", strict());
+    assert_status(&report, Status::Invalid);
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.code == "ODF_MANIFEST_ARCHIVE_RESOURCE_UNLISTED"),
+        "{}",
+        json(&report)
+    );
+}
+
+#[test]
+fn row_35_strict_filters_foreign_content_for_odf_1_1_only() {
+    let foreign = r#"<text:p xmlns:foo="urn:example:foreign" foo:bar="1">x</text:p>"#;
+    for (version, options, status) in [
+        ("1.1", strict(), Status::Valid),
+        ("1.3", strict(), Status::Invalid),
+        ("1.3", extended(), Status::Valid),
+    ] {
+        let entries = with(
+            document(version),
+            Entry::stored("content.xml", content_with(version, foreign)),
+        );
+        let report = package_report(&entries, options);
+        assert_status(&report, status);
+    }
+}
+
+#[test]
+fn generator_is_the_trimmed_text_of_the_first_meta_generator() {
+    let report = file_report("corpus/CORPUS-ODT-MIN.odt", strict());
+    assert_eq!(
+        report.generator.as_deref(),
+        Some("LibreOffice/26.2.4.2$Linux_X86_64 LibreOffice_project/620$Build-2")
+    );
+
+    let entries = with(
+        with(
+            document("1.3"),
+            Entry::stored(
+                MANIFEST,
+                manifest("1.3", &file_entry("meta.xml", "text/xml")),
+            ),
+        ),
+        Entry::stored(
+            "meta.xml",
+            meta("1.3", "\n \tGen/1.0 A &amp; B build 7\t\r\n"),
+        ),
+    );
+    let report = package_report(&entries, strict());
+    assert_status(&report, Status::Valid);
+    assert_eq!(report.generator.as_deref(), Some("Gen/1.0 A & B build 7"));
+
+    let report = package_report(&document("1.3"), strict());
+    assert_eq!(report.generator, None);
+}

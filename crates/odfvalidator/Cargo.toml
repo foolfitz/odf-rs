@@ -8,9 +8,24 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+crc32fast = "1.5"
+# The features `zip` already enables for it.
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 odf-package = { path = "../odf-package" }
+odf-relaxng = { path = "../odf-relaxng" }
 odf-validation = { path = "../odf-validation" }
+odf-xml = { path = "../odf-xml" }
+quick-xml = { version = "=0.41.0", default-features = false }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[dev-dependencies]
+zip = { version = "=8.6.0", default-features = false, features = ["deflate"] }
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[lints.clippy]
+# Error types carry structured diagnostics and are public API; boxing them
+# to shrink `Result` is a deliberate non-goal.
+result_large_err = "allow"

@@ -375,9 +375,16 @@ dependencies = [
 name = "odfvalidator"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
+ "flate2",
  "odf-package",
+ "odf-relaxng",
  "odf-validation",
+ "odf-xml",
+ "quick-xml",
+ "serde",
  "serde_json",
+ "zip",
 ]
 
 [[package]]
