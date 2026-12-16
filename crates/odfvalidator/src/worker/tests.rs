@@ -587,3 +587,57 @@ fn a_host_hook_can_validate_with_a_fresh_validator() {
         assert!(stdout.contains(HOOK_RETURNED), "{child}: {stdout}");
     }
 }
+
+#[test]
+fn child_a_relative_path_names_the_file_it_named_at_entry() {
+    if !in_child() {
+        return;
+    }
+    // Two directories with a different `same.odt` each: a valid document
+    // in `a`, an invalid one in `b`.
+    let base = std::env::temp_dir().join(format!("odfvalidator-cwd-{}", std::process::id()));
+    let (a, b) = (base.join("a"), base.join("b"));
+    for (directory, source) in [
+        (&a, "corpus/CORPUS-ODT-MIN.odt"),
+        (&b, "invalid/INVALID-SCHEMA-ODT.odt"),
+    ] {
+        std::fs::create_dir_all(directory).unwrap();
+        std::fs::copy(fixture(source), directory.join("same.odt")).unwrap();
+    }
+    std::env::set_current_dir(&a).unwrap();
+    let validator = Validator::new().unwrap();
+    let release = hold(&validator);
+    let report = thread::scope(|scope| {
+        let call = scope.spawn(|| validator.validate(Path::new("same.odt"), &strict()));
+        validator.probe.wait_queued(1);
+        // The working directory changes while the job waits.
+        std::env::set_current_dir(&b).unwrap();
+        release.send(()).unwrap();
+        call.join().unwrap()
+    });
+    let meant = conformance_report(&a.join("same.odt"), &strict(), &Canceller::new());
+    assert_eq!(meant.status, Status::Valid, "{}", to_json(&meant));
+    assert_eq!(to_json(&report), to_json(&meant));
+    std::fs::remove_dir_all(&base).unwrap();
+    println!("relative path: the file named at entry");
+}
+
+#[test]
+fn a_relative_path_names_the_file_it_named_at_entry() {
+    let child = "worker::tests::child_a_relative_path_names_the_file_it_named_at_entry";
+    let stdout = run_child(child, Duration::from_secs(60));
+    assert!(
+        stdout.contains("relative path: the file named at entry"),
+        "{stdout}"
+    );
+    // A path that cannot be made absolute gets the report of a path that
+    // cannot be opened, as the free function gives it.
+    let validator = Validator::new().unwrap();
+    let empty = validator.validate(Path::new(""), &strict());
+    let free = conformance_report(Path::new(""), &strict(), &Canceller::new());
+    assert_eq!(to_json(&empty), to_json(&free));
+    assert_eq!(
+        empty.diagnostics[0].cause.as_deref(),
+        Some("SOURCE_OPEN_FAILED")
+    );
+}

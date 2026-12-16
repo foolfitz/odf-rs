@@ -34,6 +34,9 @@ const WORKER_NAME: &str = "odfvalidator";
 /// gets when the validator's worker thread is gone.
 pub const CAUSE_WORKER_UNAVAILABLE: &str = "WORKER_UNAVAILABLE";
 
+/// The cause [`crate::conformance_report`] gives a path it cannot open.
+const CAUSE_SOURCE_OPEN_FAILED: &str = "SOURCE_OPEN_FAILED";
+
 /// The cause of the undetermined report (`ODF_VALIDATOR_FAILURE`) for a
 /// panic the worker caught; the same cause the report gives a panic in the
 /// schema engine.
@@ -235,9 +238,17 @@ impl Validator {
     #[must_use]
     pub fn validate(&self, path: &Path, options: &ConformanceOptions) -> ConformanceReport {
         let control = ExecutionControl::new(options.deadline);
+        // A relative path names a file in the calling thread's working
+        // directory as it is now, so it is made absolute here and not on
+        // the worker later. Only the working directory is read. A path
+        // that cannot be made absolute gets what a path that cannot be
+        // opened gets.
+        let Ok(path) = std::path::absolute(path) else {
+            return ConformanceReport::validator_failure(CAUSE_SOURCE_OPEN_FAILED);
+        };
         let reply = Arc::new(Reply::default());
         let job = Job {
-            path: path.to_path_buf(),
+            path,
             options: *options,
             control,
             reply: ReplySender(Arc::clone(&reply)),
