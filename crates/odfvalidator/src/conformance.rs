@@ -225,9 +225,10 @@ pub struct ConformanceReport {
     /// The version the root document declares: the `office:version` of the
     /// first of `meta.xml`, `settings.xml` and `content.xml` that exists,
     /// unchanged. `None` if it declares none, or if validation stopped
-    /// before it was read. A document that declares none is validated with
-    /// the ODF 1.1 schemas, which `parts[].schema_asset_id` shows. A forced
-    /// version does not change it.
+    /// before it was read. Without a forced version, a document that
+    /// declares none is validated with the ODF 1.1 schemas, which
+    /// `parts[].schema_asset_id` shows. A forced version does not change
+    /// this field.
     pub odf_version: Option<String>,
     /// The package media type as read: the `mimetype` entry, or the
     /// manifest's media type for `/` when there is no `mimetype` entry. Also
@@ -286,9 +287,11 @@ impl ConformanceReport {
 ///
 /// Sizes, CRC-32 and deflate completeness are checked only for the entries
 /// the report reads: `mimetype`, the manifest, the root document's four
-/// parts and those of the sub-documents it validates. Of every other entry
-/// only the headers are read. A valid report does not mean that every entry
-/// can be decoded.
+/// parts and those of the sub-documents it validates. The other entries are
+/// not decoded or checked against their sizes and CRC-32, but the raw ZIP
+/// pass may still read their bytes, and a failure to read them stops
+/// validation. A valid report does not mean that every entry can be
+/// decoded.
 #[must_use]
 pub fn conformance_report(
     path: &Path,

@@ -519,9 +519,10 @@ pub unsafe extern "C" fn odfv_report_undetermined_kind(report: *const Report) ->
     )
 }
 
-/// The ODF version the root document declares, for example `1.3`, or `1.1`
-/// when it declares none; `force_version` does not change it. NULL if
-/// validation stopped before it was read. Borrowed from the report.
+/// The ODF version the root document declares, for example `1.3`;
+/// `force_version` does not change it. NULL if the document declares none,
+/// or if validation stopped before the declaration was read. Borrowed from
+/// the report.
 ///
 /// # Safety
 ///

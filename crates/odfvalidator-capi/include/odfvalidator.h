@@ -107,8 +107,10 @@ void odfv_validator_free(odfv_validator *validator);
  * Sizes, CRC-32 and deflate completeness are checked only for the entries
  * the report reads: mimetype, the manifest, the root document's content,
  * styles, meta and settings, and those of the sub-documents it validates.
- * Of every other entry only the headers are read, so a valid report does not
- * mean that every entry can be decoded.
+ * The other entries are not decoded or checked against their sizes and
+ * CRC-32, but the raw ZIP pass may still read their bytes, and a failure to
+ * read them stops validation. A valid report does not mean that every entry
+ * can be decoded.
  *
  * conformance:   ODFV_CONFORMANCE_STRICT or ODFV_CONFORMANCE_EXTENDED.
  * force_version: ODFV_FORCE_VERSION_*. ODFV_FORCE_VERSION_1_1 to _1_4
@@ -144,8 +146,9 @@ int odfv_report_undetermined_kind(const odfv_report *report);
 /*
  * The ODF version the root document declares, for example "1.3";
  * force_version does not change it. NULL if the document declares none, or
- * if validation stopped before the declaration was read. A document that
- * declares none is validated against the ODF 1.1 schemas.
+ * if validation stopped before the declaration was read. Unless
+ * force_version forces a version, a document that declares none is
+ * validated against the ODF 1.1 schemas.
  */
 const char *odfv_report_odf_version(const odfv_report *report);
 
