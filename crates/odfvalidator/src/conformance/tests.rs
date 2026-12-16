@@ -1814,6 +1814,42 @@ fn row_14_a_schema_error_carries_the_engine_text() {
 }
 
 #[test]
+fn row_14_a_manifest_the_adapter_refuses_before_the_engine_has_the_fixed_message() {
+    // An ODF 1.4 manifest of 262,144 bytes or more is planned before the
+    // engine runs, and a direct child the grammar does not allow is refused
+    // there, with no engine text.
+    let fixed = disposition("ODF_SCHEMA_INVALID").message;
+    let padding = format!("<!--{}-->", "x".repeat(262_144));
+    let schema_findings = |extra: &str| {
+        let report = package_report(
+            &with(
+                document("1.4"),
+                Entry::stored(MANIFEST, manifest("1.4", extra)),
+            ),
+            strict(),
+        );
+        assert_status(&report, Status::Invalid);
+        report
+            .diagnostics
+            .into_iter()
+            .filter(|diagnostic| diagnostic.code == "ODF_SCHEMA_INVALID")
+            .map(|diagnostic| (diagnostic.region, diagnostic.message))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        schema_findings(&format!("{padding}<manifest:unknown/>")),
+        [(Region::Manifest, fixed.to_owned())]
+    );
+    // Control: a smaller manifest goes to the engine, which gives its text.
+    let engine = schema_findings("<manifest:unknown/>");
+    assert!(!engine.is_empty());
+    for (region, message) in engine {
+        assert_eq!(region, Region::Manifest);
+        assert_ne!(message, fixed);
+    }
+}
+
+#[test]
 fn row_14_a_schema_error_counts_against_its_part() {
     let report = file_report("invalid/INVALID-SCHEMA-ODT.odt", strict());
     assert_status(&report, Status::Invalid);
