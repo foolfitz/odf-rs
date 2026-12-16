@@ -850,6 +850,28 @@ fn row_2_a_pending_cancel_wins_at_every_entry_read_and_in_the_sub_document_selec
 }
 
 #[test]
+fn row_2_a_pending_cancel_wins_in_the_structure_check_and_the_manifest_recovery() {
+    let code = |error: PackageError| error.diagnostic().code.clone();
+    let control = ExecutionControl::new(crate::default_deadline());
+    // A row 6 condition, and a manifest row 13 recovers a value from.
+    let reference = content("1.3").replacen("xmlns:office:1.0", "xmlns:office:1.&#48;", 1);
+    let missing = manifest(
+        "1.3",
+        r#"<manifest:file-entry manifest:full-path="Pictures/a.png"/>"#,
+    );
+    // Controls: without the cancel.
+    let error = check_structure(reference.as_bytes(), "content.xml", &control).unwrap_err();
+    assert_eq!(code(error), "XML_NAMESPACE_REFERENCE_UNSUPPORTED");
+    let recovered = root_media_type(missing.as_bytes(), 100, &control).unwrap();
+    assert_eq!(recovered.as_deref(), Some(TEXT.as_bytes()));
+    control.cancellation_handle().store(true, Ordering::Release);
+    let error = check_structure(reference.as_bytes(), "content.xml", &control).unwrap_err();
+    assert_eq!(code(error), "CANCELLED");
+    let error = root_media_type(missing.as_bytes(), 100, &control).unwrap_err();
+    assert_eq!(code(error), "CANCELLED");
+}
+
+#[test]
 fn row_2_the_deadline_and_a_cancel_stop_validation() {
     let report = file_report(
         "corpus/CORPUS-ODT-MIN.odt",

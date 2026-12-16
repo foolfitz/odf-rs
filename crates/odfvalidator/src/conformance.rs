@@ -597,7 +597,8 @@ impl<R: Read + Seek> Run<'_, R> {
                 None => None,
                 Some(entry) => {
                     let read = self.read_manifest_entry(entry)?;
-                    let value = media_type_from_manifest(&read, self.limits.max_entries)?;
+                    let value =
+                        media_type_from_manifest(&read, self.limits.max_entries, self.control)?;
                     manifest_read = Some(read);
                     value
                 }
@@ -1055,7 +1056,7 @@ impl<R: Read + Seek> Run<'_, R> {
     /// shared preflight, then `check_structure`.
     fn preflight(&self, bytes: &[u8], part: &str) -> Result<(), PackageError> {
         preflight_xml_for_part(bytes, part, self.control)?;
-        check_structure(bytes, part)
+        check_structure(bytes, part, self.control)
     }
 
     fn read_manifest_entry(&mut self, entry: &RawEntry) -> Result<ManifestRead, Abort> {
@@ -1323,18 +1324,22 @@ fn is_signature_file(name: &str) -> bool {
 ///   (row 11, `XML_MALFORMED`).
 ///
 /// (a) is looked for in the whole part and wins over (b).
-fn check_structure(bytes: &[u8], part: &str) -> Result<(), PackageError> {
+fn check_structure(
+    bytes: &[u8],
+    part: &str,
+    control: &ExecutionControl,
+) -> Result<(), PackageError> {
     let error = |code: &str| PackageError::new(Diagnostic::error(code).part(part));
     let mut reader = quick_xml::Reader::from_reader(bytes);
     reader.config_mut().check_end_names = true;
-    let mut buffer = Vec::new();
     let mut depth = 0_usize;
     let mut roots = 0_usize;
     let mut outside = false;
     loop {
-        let event = reader
-            .read_event_into(&mut buffer)
-            .map_err(|_| error("XML_MALFORMED"))?;
+        // As in the shared preflight: a cancel or the deadline is looked
+        // for before each event (row 2).
+        control.check()?;
+        let event = reader.read_event().map_err(|_| error("XML_MALFORMED"))?;
         match &event {
             Event::Start(start) | Event::Empty(start) => {
                 for attribute in start.attributes().with_checks(false) {
@@ -1363,7 +1368,6 @@ fn check_structure(bytes: &[u8], part: &str) -> Result<(), PackageError> {
             Event::Eof => break,
             _ => {}
         }
-        buffer.clear();
     }
     if roots == 1 && !outside {
         Ok(())
@@ -1405,6 +1409,7 @@ fn adapter<T>(action: impl FnOnce() -> Result<T, AdapterError>) -> Result<T, Abo
 fn media_type_from_manifest(
     read: &ManifestRead,
     max_entries: u64,
+    control: &ExecutionControl,
 ) -> Result<Option<Vec<u8>>, Abort> {
     let error = match (&read.preflight, &read.model) {
         (Some(error), _) | (None, Some(Err(error))) => error,
@@ -1419,7 +1424,8 @@ fn media_type_from_manifest(
     };
     match disposition(&error.diagnostic().code).row {
         11 | 12 => Ok(None),
-        13 => Ok(root_media_type(&read.bytes, max_entries)),
+        13 => root_media_type(&read.bytes, max_entries, control)
+            .map_err(|error| stop_for(error, Some(MANIFEST))),
         _ => Err(stop_for(error.clone(), Some(MANIFEST))),
     }
 }
@@ -1436,8 +1442,13 @@ const MANIFEST_MAX_NAMESPACE_DECLARATIONS: usize = 64;
 /// with the reader's configuration and checks, passing over such entries.
 /// Anything else the reader would refuse gives no value, as under rows 11
 /// and 12: a comment with `--`, a second root, an unknown prefix, too deep,
-/// too many entries (every `file-entry` counts here), and so on.
-fn root_media_type(bytes: &[u8], max_entries: u64) -> Option<Vec<u8>> {
+/// too many entries (every `file-entry` counts here), and so on. Only a
+/// cancel or the deadline, looked for before each event, is an error.
+fn root_media_type(
+    bytes: &[u8],
+    max_entries: u64,
+    control: &ExecutionControl,
+) -> Result<Option<Vec<u8>>, PackageError> {
     let mut reader = NsReader::from_reader(bytes);
     reader.config_mut().check_comments = true;
     reader.config_mut().check_end_names = true;
@@ -1450,38 +1461,41 @@ fn root_media_type(bytes: &[u8], max_entries: u64) -> Option<Vec<u8>> {
     let mut root_closed = false;
     let mut depth = 0_u64;
     loop {
-        let (namespace, event) = reader.read_resolved_event().ok()?;
+        control.check()?;
+        let Ok((namespace, event)) = reader.read_resolved_event() else {
+            return Ok(None);
+        };
         if matches!(namespace, ResolveResult::Unknown(_)) {
-            return None;
+            return Ok(None);
         }
         let element = match &event {
             Event::Start(start) => {
                 if root_closed {
-                    return None;
+                    return Ok(None);
                 }
                 if !root_seen {
                     if !in_namespace(&namespace, MANIFEST_NS)
                         || start.local_name().as_ref() != b"manifest"
                     {
-                        return None;
+                        return Ok(None);
                     }
                     root_seen = true;
                 }
                 depth += 1;
                 if depth > MANIFEST_MAX_DEPTH {
-                    return None;
+                    return Ok(None);
                 }
                 Some(start)
             }
             Event::Empty(start) => {
                 if !root_seen || root_closed {
-                    return None;
+                    return Ok(None);
                 }
                 Some(start)
             }
             Event::End(_) => {
                 if depth == 0 {
-                    return None;
+                    return Ok(None);
                 }
                 depth -= 1;
                 if depth == 0 {
@@ -1489,7 +1503,7 @@ fn root_media_type(bytes: &[u8], max_entries: u64) -> Option<Vec<u8>> {
                 }
                 None
             }
-            Event::DocType(_) | Event::GeneralRef(_) => return None,
+            Event::DocType(_) | Event::GeneralRef(_) => return Ok(None),
             Event::Eof => break,
             _ => None,
         };
@@ -1501,23 +1515,25 @@ fn root_media_type(bytes: &[u8], max_entries: u64) -> Option<Vec<u8>> {
         }
         entries += 1;
         if entries > max_entries {
-            return None;
+            return Ok(None);
         }
         let mut full_path = None;
         let mut media_type = None;
         for attribute in start.attributes() {
-            let attribute = attribute.ok()?;
+            let Ok(attribute) = attribute else {
+                return Ok(None);
+            };
             let (namespace, local) = reader.resolver().resolve_attribute(attribute.key);
             if matches!(namespace, ResolveResult::Unknown(_)) {
-                return None;
+                return Ok(None);
             }
             if !in_namespace(&namespace, MANIFEST_NS) {
                 continue;
             }
-            let value = attribute
-                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                .ok()?
-                .into_owned();
+            let Ok(value) = attribute.normalized_value(quick_xml::XmlVersion::Implicit1_0) else {
+                return Ok(None);
+            };
+            let value = value.into_owned();
             match local.as_ref() {
                 b"full-path" => full_path = Some(value),
                 b"media-type" => media_type = Some(value),
@@ -1529,9 +1545,9 @@ fn root_media_type(bytes: &[u8], max_entries: u64) -> Option<Vec<u8>> {
         }
     }
     if !root_seen || !root_closed || depth != 0 {
-        return None;
+        return Ok(None);
     }
-    found.map(String::into_bytes)
+    Ok(found.map(String::into_bytes))
 }
 
 /// The ODF Toolkit validator's test for an entry name it will load
