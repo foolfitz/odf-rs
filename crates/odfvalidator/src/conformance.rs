@@ -1389,8 +1389,9 @@ fn is_signature_file(name: &str) -> bool {
 ///   about the same document. Validation stops (row 6,
 ///   `XML_NAMESPACE_REFERENCE_UNSUPPORTED`).
 /// - (b) not exactly one element at the top level, or text other than white
-///   space, CDATA or a reference outside it. The part is not well-formed
-///   (row 11, `XML_MALFORMED`).
+///   space, CDATA or a reference outside it; or a comment that holds `--`
+///   or ends in `-` (XML 1.0 §2.5). The part is not well-formed (row 11,
+///   `XML_MALFORMED`).
 ///
 /// (a) is looked for in the whole part and wins over (b).
 fn check_structure(
@@ -1404,6 +1405,7 @@ fn check_structure(
     let mut depth = 0_usize;
     let mut roots = 0_usize;
     let mut outside = false;
+    let mut bad_comment = false;
     loop {
         // As in the shared preflight: a cancel or the deadline is looked
         // for before each event (row 2).
@@ -1434,11 +1436,15 @@ fn check_structure(
                     .all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'));
             }
             Event::CData(_) | Event::GeneralRef(_) if depth == 0 => outside = true,
+            Event::Comment(comment) => {
+                bad_comment |=
+                    comment.windows(2).any(|pair| pair == b"--") || comment.ends_with(b"-");
+            }
             Event::Eof => break,
             _ => {}
         }
     }
-    if roots == 1 && !outside {
+    if roots == 1 && !outside && !bad_comment {
         Ok(())
     } else {
         Err(error("XML_MALFORMED"))

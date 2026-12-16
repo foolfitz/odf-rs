@@ -1328,12 +1328,14 @@ fn row_10_the_manifest_gives_no_media_type_through_xml_its_reader_refuses() {
         |inserted: &str| manifest("1.3", "").replacen(&root, &format!("{inserted}{root}"), 1);
     let after_root =
         |inserted: &str| manifest("1.3", "").replacen(&root, &format!("{root}{inserted}"), 1);
-    // Row 13 stops the reader before the comment; the comment would stop
-    // it under row 12.
+    // Row 13 would stop the reader before the comment, but the comment is
+    // not well-formed: the manifest is refused under row 11 before any
+    // reader runs.
     let missing = r#"<manifest:file-entry manifest:full-path="Pictures/a.png"/>"#;
     let refused = "<!-- a -- b -->";
-    // Another row 12 refusal the preflight takes: more than 64 namespace
-    // declarations on one element, which the reader's parser refuses.
+    // A row 12 refusal the preflight takes, so the recovery scan meets it:
+    // more than 64 namespace declarations on one element, which the
+    // reader's parser refuses.
     let declarations = (0..65)
         .map(|index| format!(r#" xmlns:p{index}="urn:p{index}""#))
         .collect::<String>();
@@ -1343,8 +1345,11 @@ fn row_10_the_manifest_gives_no_media_type_through_xml_its_reader_refuses() {
         before_root(&format!("{missing}{refused}")),
         // `/` first: the rest of the manifest is read all the same.
         after_root(&format!("{missing}{refused}")),
-        // Control: the comment alone gives no value (row 12).
+        // Control: the comment alone gives no value (row 11).
         before_root(refused),
+        // Through the recovery scan: row 13, a row 12 refusal, `/`; and
+        // `/` first.
+        before_root(&format!("{missing}{declared}")),
         after_root(&format!("{missing}{declared}")),
     ] {
         let report = package_report(&no_mimetype(broken.clone()), strict());
@@ -1665,6 +1670,71 @@ fn row_11_not_exactly_one_root_element_is_not_well_formed() {
         "{}",
         json(&report)
     );
+}
+
+#[test]
+fn row_11_a_comment_with_two_hyphens_or_ending_in_one_is_not_well_formed() {
+    // XML 1.0 §2.5. In the manifest, after a file entry without its media
+    // type: there the manifest reader stops (row 13) before it reaches the
+    // comment, so only this check sees it. The package has a `mimetype`.
+    let missing = r#"<manifest:file-entry manifest:full-path="Pictures/a.png"/>"#;
+    for comment in ["<!-- a -- b -->", "<!-- a --->"] {
+        let report = package_report(
+            &with(
+                document("1.3"),
+                Entry::stored(MANIFEST, manifest("1.3", &format!("{missing}{comment}"))),
+            ),
+            strict(),
+        );
+        assert_status(&report, Status::Invalid);
+        assert_eq!(
+            findings(&report),
+            [(
+                "XML_MALFORMED",
+                Severity::Error,
+                Region::Manifest,
+                Some(MANIFEST)
+            )],
+            "{comment}: {}",
+            json(&report)
+        );
+        assert_eq!(validated(&report), ["content.xml", "styles.xml"]);
+        let body = content_with("1.3", &format!("<text:p>x</text:p>{comment}"));
+        let report = package_report(
+            &with(document("1.3"), Entry::stored("content.xml", body)),
+            strict(),
+        );
+        assert_status(&report, Status::Invalid);
+        assert_eq!(
+            findings(&report),
+            [(
+                "XML_MALFORMED",
+                Severity::Error,
+                Region::Other,
+                Some("content.xml")
+            )],
+            "{comment}: {}",
+            json(&report)
+        );
+        assert_eq!(validated(&report), [MANIFEST, "styles.xml"]);
+    }
+    // Control: single hyphens, and an empty comment, are well-formed.
+    for comment in ["<!-- a - b -->", "<!---->"] {
+        let report = package_report(
+            &with(
+                document("1.3"),
+                Entry::stored(MANIFEST, manifest("1.3", comment)),
+            ),
+            strict(),
+        );
+        assert_status(&report, Status::Valid);
+        let body = content_with("1.3", &format!("<text:p>x</text:p>{comment}"));
+        let report = package_report(
+            &with(document("1.3"), Entry::stored("content.xml", body)),
+            strict(),
+        );
+        assert_status(&report, Status::Valid);
+    }
 }
 
 #[test]
