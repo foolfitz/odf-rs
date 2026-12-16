@@ -4,6 +4,7 @@
 use super::*;
 use crate::{Conformance, OdfVersion, SchemaSelection, Status, conformance_report, to_json};
 use std::io::Write;
+use std::process::{Command, Stdio};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -444,5 +445,94 @@ fn the_depth_and_attribute_limits_fit_on_the_worker_stack() {
         let report = validator.validate(&over.0, &strict());
         assert_eq!(report.status, Status::Undetermined, "{}", to_json(&report));
         assert_eq!(report.diagnostics[0].code, code, "{}", to_json(&report));
+    }
+}
+
+// Tests that change process-wide state run in a child process: this test
+// binary, with `ODFV_CHILD` set, running one test named `child_*`. Without
+// the variable a `child_*` test does nothing.
+
+const CHILD: &str = "ODFV_CHILD";
+
+fn in_child() -> bool {
+    std::env::var_os(CHILD).is_some()
+}
+
+/// Runs the test `name` alone in a child process and returns its stdout.
+/// Fails if the child fails, or has not ended within `timeout`; a hang
+/// fails rather than blocks.
+fn run_child(name: &str, timeout: Duration) -> String {
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([name, "--exact", "--nocapture", "--test-threads=1"])
+        .env(CHILD, "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed() > timeout {
+            child.kill().unwrap();
+            let output = child.wait_with_output().unwrap();
+            panic!(
+                "{name} did not end within {timeout:?}; its stdout:\n{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        output.status.success(),
+        "{name}: {}\n{stdout}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    stdout
+}
+
+const VALID_REPORT: &str = r#"report in the hook: {"status":"valid","#;
+const HOOK_RETURNED: &str = "the hook returned";
+
+/// A host panic hook that validates through a validator, then returns.
+fn hook_validates(make: impl Fn() -> std::sync::Arc<Validator> + Send + Sync + 'static) {
+    let valid = fixture("corpus/CORPUS-ODT-MIN.odt");
+    std::panic::set_hook(Box::new(move |_| {
+        let report = make().validate(&valid, &strict());
+        println!("report in the hook: {}", to_json(&report));
+    }));
+    // An unrelated host panic.
+    assert!(std::panic::catch_unwind(|| panic!("host panic")).is_err());
+    println!("{HOOK_RETURNED}");
+}
+
+#[test]
+fn child_a_hook_validates_with_a_validator_made_before_it() {
+    if !in_child() {
+        return;
+    }
+    // The review's sequence: a fresh validator, then the host's hook.
+    let validator = Arc::new(Validator::new().unwrap());
+    hook_validates(move || Arc::clone(&validator));
+}
+
+#[test]
+fn child_a_hook_validates_with_a_validator_made_inside_it() {
+    if !in_child() {
+        return;
+    }
+    hook_validates(|| Arc::new(Validator::new().unwrap()));
+}
+
+#[test]
+fn a_host_hook_can_validate_with_a_fresh_validator() {
+    for child in [
+        "worker::tests::child_a_hook_validates_with_a_validator_made_before_it",
+        "worker::tests::child_a_hook_validates_with_a_validator_made_inside_it",
+    ] {
+        let stdout = run_child(child, Duration::from_secs(60));
+        assert!(stdout.contains(VALID_REPORT), "{child}: {stdout}");
+        assert!(stdout.contains(HOOK_RETURNED), "{child}: {stdout}");
     }
 }

@@ -2,11 +2,16 @@
 //!
 //! [`catch_quietly`] runs a closure and catches a panic in it. The first
 //! call installs, once per process, a panic hook that wraps whatever hook
-//! was there before. It stays silent only while the panicking thread is
-//! inside a [`catch_quietly`] call and forwards every other panic to the
-//! previous hook. The C ABI's entry points and each validator's worker
-//! thread ([`crate::Validator`]) run inside it, so a panic either of them
+//! was there before; creating a [`crate::Validator`] installs it too, on
+//! the creating thread. The hook stays silent only while the panicking
+//! thread is inside a quiet scope and forwards every other panic to the
+//! previous hook. The C ABI's entry points and the jobs on each
+//! validator's worker thread run inside one, so a panic either of them
 //! catches never reaches the host's stderr.
+//!
+//! A worker never installs the hook: taking the process hook waits for
+//! any hook that is running, and a host hook may itself be waiting for
+//! that worker's report.
 
 use std::any::Any;
 use std::cell::Cell;
@@ -21,7 +26,14 @@ thread_local! {
 static QUIET_HOOK: Once = Once::new();
 
 /// Installs, once per process, a panic hook that wraps the previous one.
-fn install_quiet_hook() {
+///
+/// Does nothing on a thread that is panicking, for example inside a panic
+/// hook: the standard library refuses to change the hook there, and that
+/// refusal would be a second panic, which aborts.
+pub(crate) fn install_quiet_hook() {
+    if std::thread::panicking() {
+        return;
+    }
     QUIET_HOOK.call_once(|| {
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
@@ -57,8 +69,16 @@ impl Drop for QuietScope {
 /// The caller takes responsibility for unwind safety: state that `body`
 /// mutated before it panicked must be discarded or known to be consistent.
 pub fn catch_quietly<T>(body: impl FnOnce() -> T) -> Option<T> {
-    let outcome = catch_unwind(AssertUnwindSafe(|| {
+    catch_in_quiet_scope(|| {
         install_quiet_hook();
+        body()
+    })
+}
+
+/// [`catch_quietly`] without installing the hook: a caller that knows it
+/// is installed, or must not touch the process hook.
+pub(crate) fn catch_in_quiet_scope<T>(body: impl FnOnce() -> T) -> Option<T> {
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
         let _quiet = QuietScope::enter();
         body()
     }));

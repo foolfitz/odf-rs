@@ -12,7 +12,7 @@
 //! order they arrive.
 
 use crate::conformance::{SchemaCache, report_for_path};
-use crate::quiet::catch_quietly;
+use crate::quiet::{catch_in_quiet_scope, install_quiet_hook};
 use crate::{Canceller, ConformanceOptions, ConformanceReport};
 use odf_package::limits::ExecutionControl;
 use std::io;
@@ -147,6 +147,9 @@ impl Validator {
     }
 
     fn with_stack(stack_bytes: usize) -> io::Result<Self> {
+        // Here, on the creating thread, never on the worker: see
+        // [`crate::quiet`].
+        install_quiet_hook();
         let canceller = Arc::new(Canceller::new());
         let (requests, received) = mpsc::channel();
         let worker = {
@@ -230,8 +233,8 @@ fn serve(requests: &Receiver<Request>, canceller: &Canceller) {
     for request in requests {
         match request {
             Request::Validate(job) => {
-                let report =
-                    catch_quietly(|| job.run(canceller, &mut schemas)).unwrap_or_else(|| {
+                let report = catch_in_quiet_scope(|| job.run(canceller, &mut schemas))
+                    .unwrap_or_else(|| {
                         // The cache may hold whatever the panic left; the
                         // next job starts from nothing.
                         schemas = SchemaCache::default();
