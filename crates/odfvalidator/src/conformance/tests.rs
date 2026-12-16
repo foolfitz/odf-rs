@@ -1559,6 +1559,36 @@ fn row_26_a_file_listed_twice_is_an_error_from_odf_1_2_and_nothing_before() {
         );
         assert_eq!(findings(&report), expected);
     }
+
+    // Only files in the package count: a directory, a file under
+    // `META-INF/` and a listed file that is missing do not.
+    let twice = |path: &str| format!("{0}{0}", file_entry(path, "application/binary"));
+    let listed = [twice("Pictures/"), twice("META-INF/macrosignatures.xml")].concat();
+    let mut entries = with(
+        document("1.3"),
+        Entry::stored(MANIFEST, manifest("1.3", &listed)),
+    );
+    entries.push(Entry::stored("META-INF/macrosignatures.xml", "<x/>"));
+    let report = package_report(&entries, strict());
+    assert!(
+        !has_code(&report, "ODF_MANIFEST_DUPLICATE_PATH"),
+        "{}",
+        json(&report)
+    );
+    assert_status(&report, Status::Valid);
+    let missing = twice("Pictures/b.png");
+    let report = package_report(
+        &with(
+            document("1.3"),
+            Entry::stored(MANIFEST, manifest("1.3", &missing)),
+        ),
+        strict(),
+    );
+    assert!(
+        !has_code(&report, "ODF_MANIFEST_DUPLICATE_PATH"),
+        "{}",
+        json(&report)
+    );
 }
 
 #[test]

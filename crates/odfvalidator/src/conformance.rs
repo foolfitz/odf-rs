@@ -817,11 +817,19 @@ impl<R: Read + Seek> Run<'_, R> {
                     Some(name),
                 );
             }
-            // Row 26.
+            // Row 26: exactly one `file-entry` per file in the package
+            // (Pkg §3.2). A directory entry, `/` included, is not a file;
+            // `mimetype` and `META-INF/` are rows 23 and 24's business, and
+            // a listed file that is missing is row 22's.
             let mut counts = BTreeMap::<&str, usize>::new();
             for entry in &model.file_entries {
-                if entry.full_path != "/" {
-                    *counts.entry(entry.full_path.as_str()).or_default() += 1;
+                let path = entry.full_path.as_str();
+                if !path.ends_with('/')
+                    && path != MIMETYPE
+                    && !path.starts_with("META-INF/")
+                    && by_name.contains_key(path)
+                {
+                    *counts.entry(path).or_default() += 1;
                 }
             }
             for (path, count) in counts {
