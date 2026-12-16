@@ -729,8 +729,9 @@ fn a_relative_path_names_the_file_it_named_at_entry() {
 }
 
 /// The handle's report and the free function's, for one path from one
-/// caller: equal, or a line saying how they differ.
-fn same_as_free(validator: &Validator, path: &Path, expected: Status) -> Option<String> {
+/// caller: equal, and with the `expected` status if one is given, or a line
+/// saying how they differ. Prints the case it ran.
+fn same_as_free(validator: &Validator, path: &Path, expected: Option<Status>) -> Option<String> {
     let handle = validator.validate(path, &strict());
     let free = conformance_report(path, &strict(), &Canceller::new());
     let label = format!(
@@ -742,6 +743,10 @@ fn same_as_free(validator: &Validator, path: &Path, expected: Status) -> Option<
             .collect::<String>(),
         path.as_os_str().len()
     );
+    println!(
+        "case: {label}, expected {expected:?}, handle {:?}, free function {:?}",
+        handle.status, free.status
+    );
     if to_json(&handle) != to_json(&free) {
         return Some(format!(
             "{label}: handle {}, free function {}",
@@ -749,8 +754,9 @@ fn same_as_free(validator: &Validator, path: &Path, expected: Status) -> Option<
             to_json(&free)
         ));
     }
-    (free.status != expected)
-        .then(|| format!("{label}: both {:?}, expected {expected:?}", free.status))
+    expected
+        .filter(|expected| free.status != *expected)
+        .map(|expected| format!("{label}: both {:?}, expected {expected:?}", free.status))
 }
 
 #[test]
@@ -759,34 +765,45 @@ fn child_a_path_means_for_the_handle_what_it_means_for_the_free_function() {
         return;
     }
     let base = std::env::temp_dir().join(format!("odfvalidator-paths-{}", std::process::id()));
-    std::fs::create_dir_all(base.join("d")).unwrap();
-    std::fs::create_dir_all(base.join("gone")).unwrap();
+    std::fs::create_dir_all(&base).unwrap();
     std::fs::copy(fixture("corpus/CORPUS-ODT-MIN.odt"), base.join("same.odt")).unwrap();
     std::env::set_current_dir(&base).unwrap();
     let validator = Validator::new().unwrap();
     let mut differences = Vec::new();
-    // A final `/.` needs `same.odt` to be a directory: it cannot be opened,
-    // written relative or absolute. Control: the file itself.
+    // Every target: the two routes agree. On Unix a final `/.` needs
+    // `same.odt` to be a directory, so it cannot be opened, written relative
+    // or absolute. Control: the file itself.
+    let not_a_directory = cfg!(unix).then_some(Status::Undetermined);
     for (path, expected) in [
-        (PathBuf::from("same.odt/."), Status::Undetermined),
-        (base.join("same.odt/."), Status::Undetermined),
-        (PathBuf::from("same.odt"), Status::Valid),
+        (PathBuf::from("same.odt/."), not_a_directory),
+        (base.join("same.odt/."), not_a_directory),
+        (PathBuf::from("same.odt"), Some(Status::Valid)),
     ] {
         differences.extend(same_as_free(&validator, &path, expected));
     }
-    // A relative path longer with the working directory in front of it than
-    // the system takes, but not on its own.
-    let long = format!("{}same.odt", "d/../".repeat(814));
-    differences.extend(same_as_free(&validator, Path::new(&long), Status::Valid));
-    // A working directory that has been removed: `..` still leads out of it.
-    std::env::set_current_dir(base.join("gone")).unwrap();
-    std::fs::remove_dir(base.join("gone")).unwrap();
-    differences.extend(same_as_free(
-        &validator,
-        Path::new("../same.odt"),
-        Status::Valid,
-    ));
-    std::env::set_current_dir(&base).unwrap();
+    #[cfg(target_os = "linux")]
+    {
+        // A relative path longer with the working directory in front of it
+        // than the system takes, but not on its own.
+        std::fs::create_dir_all(base.join("d")).unwrap();
+        let long = format!("{}same.odt", "d/../".repeat(814));
+        differences.extend(same_as_free(
+            &validator,
+            Path::new(&long),
+            Some(Status::Valid),
+        ));
+        // A working directory that has been removed: `..` still leads out
+        // of it.
+        std::fs::create_dir_all(base.join("gone")).unwrap();
+        std::env::set_current_dir(base.join("gone")).unwrap();
+        std::fs::remove_dir(base.join("gone")).unwrap();
+        differences.extend(same_as_free(
+            &validator,
+            Path::new("../same.odt"),
+            Some(Status::Valid),
+        ));
+        std::env::set_current_dir(&base).unwrap();
+    }
     std::fs::remove_dir_all(&base).unwrap();
     assert!(differences.is_empty(), "{differences:#?}");
     println!("paths: the handle and the free function agree");
