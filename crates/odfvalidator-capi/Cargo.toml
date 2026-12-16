@@ -1,6 +1,6 @@
 [package]
 name = "odfvalidator-capi"
-version = "0.2.0"
+version = "0.3.0"
 description = "C ABI of the odfvalidator product: a static library and a hand-written header"
 edition.workspace = true
 rust-version.workspace = true
