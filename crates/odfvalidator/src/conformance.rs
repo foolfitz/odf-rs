@@ -21,9 +21,12 @@
 //!    read, preflight and `check_structure` (rows 6 and 11), root element
 //!    (row 15); then row 16. A formula's
 //!    `content.xml` is not read (row 28);
-//! 8. the version; then the sub-documents the manifest declares (rows 27 to
-//!    29), each one's parts as in step 7 and its own version; then the
-//!    source length again (row 1), as no entry is read after this;
+//! 8. the source length again (row 1), then the root document's version;
+//!    then the sub-documents the manifest declares (rows 27 to 29), each
+//!    one's parts as in step 7, the source length again, and its own
+//!    version. The length is checked after each document's reads and before
+//!    its version can stop validation, and no entry is read after the last
+//!    check;
 //! 9. the package rows that need the version or the manifest (17, 19 to
 //!    26); the signature warnings (row 31);
 //! 10. the generator;
