@@ -19,7 +19,9 @@ notices it, not left behind "just in case".
 - `licenses/oasis/` — the OASIS IPR Policy governing the OpenDocument
   RELAX NG schemas vendored under `schemas/odf/`. Referenced by path from
   `schemas/schema-lock.json` (`assets[].licenseText`); do not remove or move
-  without updating every one of those entries.
+  without updating every one of those entries. The schemas' own notices ship
+  with the `odfvalidator-capi` archive, in the OASIS section of its
+  `THIRD-PARTY-RUST.txt` that `scripts/build-capi-archive.sh` writes.
 
 - `licenses/crates/<name>-<version>/` — one directory per third-party Rust
   crate in the workspace's normal or build dependency graph **for any

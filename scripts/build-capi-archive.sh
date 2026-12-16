@@ -23,17 +23,29 @@
 #                              of the Rust standard library: the toolchain's
 #                              license files and, from the tree's
 #                              third-party/licenses/rust-std/<channel>/, the
-#                              crates the toolchain's notice does not list
+#                              crates the toolchain's notice does not list;
+#                              last, the OASIS OpenDocument schemas the
+#                              archive embeds
 #   THIRD-PARTY-RUST-STD.html  the toolchain's notice for the standard
 #                              library (share/doc/rust/COPYRIGHT-library.html)
 #   PROVENANCE.json            the commit, rustc, target, the system libraries
 #                              to link (rustc's native-static-libs), strip's
-#                              version, and the SHA-256 of the archive, the
-#                              header and the two notices
+#                              version, the SHA-256 of the archive, the
+#                              header and the two notices, the schema lock
+#                              revision, and the assetIds of the embedded
+#                              schemas
 #
 # Every standard library crate in the archive must be covered by one of: the
 # in-tree list below, the toolchain's notice, or rust-std/<channel>/; the
 # script fails and names any that is not.
+#
+# A schema of the tree's schemas/schema-lock.json counts as embedded when its
+# complete bytes occur in the archive. The OASIS section names each embedded
+# schema and reproduces the file's first XML comment unchanged. The script
+# fails unless the notice holds every embedded schema's SHA-256 and first
+# comment, and unless the archive holds exactly as many RELAX NG namespace
+# declarations as there are embedded schemas (which catches a schema that is
+# not in the lock).
 #
 # <git-ref> must hold this script as it is in the working tree, so that the
 # commit PROVENANCE.json names also pins how the archive was built.
@@ -312,6 +324,72 @@ EOF
     done <"$stage/std-added"
 } >>"$licenses"
 
+# The OASIS OpenDocument schemas embedded in the archive. The program below
+# runs twice: `notice` appends the section to THIRD-PARTY-RUST.txt and lists
+# the embedded assetIds; `check` reads both files back.
+cat >"$work/oasis.py" <<'OASIS'
+import json, os, re, sys
+
+mode, lock_path, src_root, archive_path, notice_path = sys.argv[1:6]
+lock = json.load(open(lock_path, encoding="utf-8"))
+archive = open(archive_path, "rb").read()
+rule = lambda char: char * 78
+embedded = []
+for asset in lock["assets"]:
+    data = open(os.path.join(src_root, asset["localPath"]), "rb").read()
+    if data not in archive:
+        continue
+    start = data.find(b"<!--")
+    end = data.find(b"-->", start + 4) if start >= 0 else -1
+    if end < 0:
+        sys.exit(f"{asset['assetId']} has no XML comment")
+    embedded.append((asset, data[start:end + 3].decode("utf-8")))
+
+if mode == "notice":
+    with open(notice_path, "a", encoding="utf-8") as notice:
+        notice.write(f"\n{rule('=')}\nOASIS OpenDocument schemas\n{rule('-')}\n")
+        notice.write(
+            "The OpenDocument RELAX NG schemas below are published by OASIS and\n"
+            "embedded in libodfvalidator_capi.a. Each is listed with its entry in\n"
+            f"schemas/schema-lock.json (lock revision {lock['lockRevision']}), then the\n"
+            "first XML comment of the schema file, reproduced unchanged.\n")
+        if not embedded:
+            notice.write("\nThe archive embeds none of them.\n")
+        for asset, comment in embedded:
+            notice.write(f"\n{rule('-')}\n")
+            for key in ("assetId", "odfVersion", "role", "sourceUrl", "sha256", "license"):
+                notice.write(f"{key}: {asset[key]}\n")
+            notice.write(f"\n{comment}\n")
+    with open(sys.argv[6], "w", encoding="utf-8") as ids:
+        ids.write("".join(asset["assetId"] + "\n" for asset, _ in embedded))
+elif mode == "check":
+    notice = open(notice_path, encoding="utf-8").read()
+    unnoticed = [asset["assetId"] for asset, comment in embedded
+                 if asset["sha256"] not in notice or comment not in notice]
+    declarations = len(re.findall(
+        rb'xmlns(?::[A-Za-z_][A-Za-z0-9._-]*)?="http://relaxng\.org/ns/structure/1\.0"',
+        archive))
+    print(f"embedded schemas: {len(embedded)}; RELAX NG namespace declarations: {declarations}")
+    failed = False
+    if unnoticed:
+        print("embedded schemas missing from the notice: " + ", ".join(unnoticed),
+              file=sys.stderr)
+        failed = True
+    if declarations != len(embedded):
+        print(f"the archive holds {declarations} RELAX NG namespace declarations "
+              f"but embeds {len(embedded)} locked schemas", file=sys.stderr)
+        failed = True
+    sys.exit(1 if failed else 0)
+else:
+    sys.exit(f"unknown mode: {mode}")
+OASIS
+python3 "$work/oasis.py" notice "$work/src/schemas/schema-lock.json" "$work/src" \
+    "$stage/stripped.a" "$licenses" "$stage/embedded-schemas"
+python3 "$work/oasis.py" check "$work/src/schemas/schema-lock.json" "$work/src" \
+    "$stage/stripped.a" "$licenses"
+lock_revision="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["lockRevision"])' \
+    "$work/src/schemas/schema-lock.json")"
+
 before="$(stat -c %s "$stage/unstripped.a")"
 after="$(stat -c %s "$stage/stripped.a")"
 mkdir -p "$out"
@@ -330,6 +408,8 @@ NOTICE_SHA="$(sha256sum "$out/THIRD-PARTY-RUST.txt" | cut -d' ' -f1)" \
 STD_NOTICE_SHA="$(sha256sum "$out/THIRD-PARTY-RUST-STD.html" | cut -d' ' -f1)" \
 STRIP="$(cat "$stage/strip-version")" \
 CRATE_COUNT="$(wc -l <<<"$crates")" \
+LOCK_REVISION="$lock_revision" \
+EMBEDDED_SCHEMAS="$(cat "$stage/embedded-schemas")" \
 python3 - "$out/PROVENANCE.json" <<'EOF'
 import json, os, sys
 e = os.environ
@@ -354,6 +434,8 @@ record = {
     "std_notice_sha256": e["STD_NOTICE_SHA"],
     "strip": e["STRIP"],
     "third_party_crates": int(e["CRATE_COUNT"]),
+    "schema_lock_revision": e["LOCK_REVISION"],
+    "embedded_schema_assets": e["EMBEDDED_SCHEMAS"].split(),
 }
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     json.dump(record, f, indent=2)
