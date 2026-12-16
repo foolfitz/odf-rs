@@ -1702,14 +1702,16 @@ fn row_26_a_file_listed_twice_is_an_error_from_odf_1_2_and_nothing_before() {
         assert_eq!(findings(&report), expected);
     }
 
-    // Only files in the package count: a directory, a file under
-    // `META-INF/` and a listed file that is missing do not.
+    // Only files in the package count: a directory (here with a ZIP entry
+    // of its own), `mimetype`, a file under `META-INF/` and a listed file
+    // that is missing do not.
     let twice = |path: &str| format!("{0}{0}", file_entry(path, "application/binary"));
     let listed = [twice("Pictures/"), twice("META-INF/macrosignatures.xml")].concat();
     let mut entries = with(
         document("1.3"),
         Entry::stored(MANIFEST, manifest("1.3", &listed)),
     );
+    entries.push(Entry::stored("Pictures/", ""));
     entries.push(Entry::stored("META-INF/macrosignatures.xml", "<x/>"));
     let report = package_report(&entries, strict());
     assert!(
@@ -1718,6 +1720,18 @@ fn row_26_a_file_listed_twice_is_an_error_from_odf_1_2_and_nothing_before() {
         json(&report)
     );
     assert_status(&report, Status::Valid);
+    let report = package_report(
+        &with(
+            document("1.3"),
+            Entry::stored(MANIFEST, manifest("1.3", &twice(MIMETYPE))),
+        ),
+        strict(),
+    );
+    assert!(
+        !has_code(&report, "ODF_MANIFEST_DUPLICATE_PATH"),
+        "{}",
+        json(&report)
+    );
     let missing = twice("Pictures/b.png");
     let report = package_report(
         &with(
@@ -2183,6 +2197,9 @@ fn row_35_the_manifest_is_never_filtered() {
     let entry = r#"manifest:full-path="content.xml" manifest:media-type="text/xml""#;
     let foreign = format!(r#"{entry} xmlns:foo="urn:example:foreign" foo:bar="1""#);
     for (version, options) in [("1.3", extended()), ("1.1", strict())] {
+        // The control: the same mode and version without it.
+        let report = package_report(&document(version), options);
+        assert_status(&report, Status::Valid);
         let entries = with(
             document(version),
             Entry::stored(MANIFEST, manifest(version, "").replacen(entry, &foreign, 1)),
