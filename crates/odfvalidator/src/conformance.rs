@@ -15,10 +15,11 @@
 //!    ratio;
 //! 4. unsafe and duplicate entry names (row 5); encrypted entries (row 8);
 //! 5. the package media type (row 10);
-//! 6. the manifest: presence (row 18), preflight, the manifest reader, its
-//!    encryption marker (row 8);
+//! 6. the manifest: presence (row 18), preflight and [`check_structure`],
+//!    the manifest reader, its encryption marker (row 8);
 //! 7. the root `content.xml`, `styles.xml`, `meta.xml` and `settings.xml`:
-//!    read, preflight, root element (row 15); then row 16. A formula's
+//!    read, preflight and [`check_structure`] (rows 6 and 11), root element
+//!    (row 15); then row 16. A formula's
 //!    `content.xml` is not read (row 28);
 //! 8. the version; then the sub-documents the manifest declares (rows 27 to
 //!    29), each one's parts as in step 7 and its own version;
@@ -895,7 +896,7 @@ impl<R: Read + Seek> Run<'_, R> {
                 continue;
             }
             let bytes = self.read_entry(entry)?;
-            let well_formed = match preflight_xml_for_part(&bytes, &name, self.control) {
+            let well_formed = match self.preflight(&bytes, &name) {
                 Ok(_) => true,
                 Err(error) => {
                     self.part_error(error, &name, Region::Other)?;
@@ -961,25 +962,30 @@ impl<R: Read + Seek> Run<'_, R> {
         }
     }
 
+    /// The checks a part passes before any other reader looks at it: the
+    /// shared preflight, then [`check_structure`].
+    fn preflight(&self, bytes: &[u8], part: &str) -> Result<(), PackageError> {
+        preflight_xml_for_part(bytes, part, self.control)?;
+        check_structure(bytes, part)
+    }
+
     fn read_manifest_entry(&mut self, entry: &RawEntry) -> Result<ManifestRead, Abort> {
         let bytes = self.read_entry(entry)?;
-        Ok(
-            match preflight_xml_for_part(&bytes, MANIFEST, self.control) {
-                Err(error) => ManifestRead {
-                    bytes,
-                    preflight: Some(error),
-                    model: None,
-                },
-                Ok(_) => {
-                    let model = read_manifest(bytes.as_slice(), self.limits.max_entries);
-                    ManifestRead {
-                        bytes,
-                        preflight: None,
-                        model: Some(model),
-                    }
-                }
+        Ok(match self.preflight(&bytes, MANIFEST) {
+            Err(error) => ManifestRead {
+                bytes,
+                preflight: Some(error),
+                model: None,
             },
-        )
+            Ok(_) => {
+                let model = read_manifest(bytes.as_slice(), self.limits.max_entries);
+                ManifestRead {
+                    bytes,
+                    preflight: None,
+                    model: Some(model),
+                }
+            }
+        })
     }
 
     /// Validates one well-formed part against `schema`, after filtering
@@ -1131,6 +1137,67 @@ fn is_signature_file(name: &str) -> bool {
     name.strip_prefix("META-INF/")
         .and_then(|rest| rest.rsplit('/').next())
         .is_some_and(|file| file.contains("signatures"))
+}
+
+/// What the shared preflight leaves unchecked, on a part that passed it:
+///
+/// - (a) a namespace declaration (`xmlns` or `xmlns:*`) whose value holds a
+///   character or entity reference. The readers here compare the value as
+///   written, while the schema run expands it, so the two would disagree
+///   about the same document. Validation stops (row 6,
+///   `XML_NAMESPACE_REFERENCE_UNSUPPORTED`).
+/// - (b) not exactly one element at the top level, or text other than white
+///   space, CDATA or a reference outside it. The part is not well-formed
+///   (row 11, `XML_MALFORMED`).
+///
+/// (a) is looked for in the whole part and wins over (b).
+fn check_structure(bytes: &[u8], part: &str) -> Result<(), PackageError> {
+    let error = |code: &str| PackageError::new(Diagnostic::error(code).part(part));
+    let mut reader = quick_xml::Reader::from_reader(bytes);
+    reader.config_mut().check_end_names = true;
+    let mut buffer = Vec::new();
+    let mut depth = 0_usize;
+    let mut roots = 0_usize;
+    let mut outside = false;
+    loop {
+        let event = reader
+            .read_event_into(&mut buffer)
+            .map_err(|_| error("XML_MALFORMED"))?;
+        match &event {
+            Event::Start(start) | Event::Empty(start) => {
+                for attribute in start.attributes().with_checks(false) {
+                    let attribute = attribute.map_err(|_| error("XML_MALFORMED"))?;
+                    let key = attribute.key.as_ref();
+                    if (key == b"xmlns" || key.starts_with(b"xmlns:"))
+                        && attribute.value.contains(&b'&')
+                    {
+                        return Err(error("XML_NAMESPACE_REFERENCE_UNSUPPORTED"));
+                    }
+                }
+                if depth == 0 {
+                    roots += 1;
+                }
+                if matches!(event, Event::Start(_)) {
+                    depth += 1;
+                }
+            }
+            Event::End(_) => depth = depth.saturating_sub(1),
+            Event::Text(text) if depth == 0 => {
+                outside |= !text
+                    .iter()
+                    .all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'));
+            }
+            Event::CData(_) | Event::GeneralRef(_) if depth == 0 => outside = true,
+            Event::Eof => break,
+            _ => {}
+        }
+        buffer.clear();
+    }
+    if roots == 1 && !outside {
+        Ok(())
+    } else {
+        Err(error("XML_MALFORMED"))
+    }
 }
 
 /// Runs an adapter call; an error or a panic stops validation (row 3).

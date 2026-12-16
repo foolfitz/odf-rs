@@ -178,6 +178,11 @@ pub fn disposition(code: &str) -> Disposition {
         | "XML_EXTERNAL_INPUT_FORBIDDEN"
         | "ODF_MANIFEST_DOCTYPE_FORBIDDEN"
         | "ODF_MANIFEST_ENTITY_REFERENCE_FORBIDDEN" => stop(6, UNREAD_XML),
+        "XML_NAMESPACE_REFERENCE_UNSUPPORTED" => stop(
+            6,
+            "A namespace declaration in the XML part holds a character or entity reference, \
+             which this validator does not read",
+        ),
 
         // Row 7: a declared version without a schema, and no forced version.
         "ODF_VERSION_UNSUPPORTED" => stop(

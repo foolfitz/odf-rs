@@ -630,6 +630,72 @@ fn row_6_xml_the_preflight_does_not_read_is_undetermined() {
 }
 
 #[test]
+fn row_6_a_reference_in_a_namespace_declaration_is_undetermined() {
+    let office = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
+    let office_ref = "urn:oasis:names:tc:opendocument:xmlns:office:1.&#48;";
+    let meta_ref = "urn:oasis:names:tc:opendocument:xmlns:meta:1.&#48;";
+    let manifest_ns = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
+    let manifest_ref = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.&#48;";
+    let with_meta = |meta: String| {
+        let mut entries = with(
+            document("1.3"),
+            Entry::stored(
+                MANIFEST,
+                manifest("1.3", &file_entry("meta.xml", "text/xml")),
+            ),
+        );
+        entries.push(Entry::stored("meta.xml", meta));
+        entries
+    };
+    let cases = [
+        (
+            with(
+                document("1.3"),
+                Entry::stored(
+                    "content.xml",
+                    content("1.3").replacen(office, office_ref, 1),
+                ),
+            ),
+            "content.xml",
+        ),
+        (
+            with_meta(meta("1.3", "Generator &amp; build").replacen(
+                "urn:oasis:names:tc:opendocument:xmlns:meta:1.0",
+                meta_ref,
+                1,
+            )),
+            "meta.xml",
+        ),
+        (
+            with(
+                document("1.3"),
+                Entry::stored(
+                    MANIFEST,
+                    manifest("1.3", "").replacen(manifest_ns, manifest_ref, 1),
+                ),
+            ),
+            MANIFEST,
+        ),
+    ];
+    for (entries, part) in cases {
+        for options in [strict(), extended()] {
+            let report = package_report(&entries, options);
+            let diagnostic = assert_stopped(
+                &report,
+                UndeterminedKind::Other,
+                "XML_NAMESPACE_REFERENCE_UNSUPPORTED",
+            );
+            assert_eq!(diagnostic.region, Region::Other);
+            assert_eq!(diagnostic.part.as_deref(), Some(part));
+        }
+    }
+    // The control: the same meta.xml without the reference.
+    let report = package_report(&with_meta(meta("1.3", "Generator &amp; build")), strict());
+    assert_status(&report, Status::Valid);
+    assert_eq!(report.generator.as_deref(), Some("Generator & build"));
+}
+
+#[test]
 fn row_7_an_unsupported_declared_version_is_undetermined_unless_forced() {
     for declared in ["1.0", "1.5"] {
         let entries = vec![
@@ -882,6 +948,94 @@ fn row_11_a_part_that_is_not_well_formed_is_an_error_and_the_rest_is_validated()
     let parts = validated(&report);
     assert!(parts.contains(&"styles.xml"), "{}", json(&report));
     assert!(!parts.contains(&"content.xml"), "{}", json(&report));
+}
+
+#[test]
+fn row_11_not_exactly_one_root_element_is_not_well_formed() {
+    let base = || {
+        let mut entries = with(
+            document("1.3"),
+            Entry::stored(
+                MANIFEST,
+                manifest("1.3", &file_entry("meta.xml", "text/xml")),
+            ),
+        );
+        entries.push(Entry::stored("meta.xml", meta("1.3", "test")));
+        entries
+    };
+    let declaration = r#"<?xml version="1.0" encoding="UTF-8"?>"#;
+    let body = content("1.3");
+    let element = body.strip_prefix(declaration).unwrap();
+    for broken in [
+        String::new(),
+        format!("{declaration}\n<!-- nothing else -->\n  \n"),
+        format!("{body}{element}"),
+        format!("{body}text after the root"),
+    ] {
+        for options in [strict(), extended()] {
+            let report = package_report(
+                &with(base(), Entry::stored("content.xml", &broken)),
+                options,
+            );
+            assert_status(&report, Status::Invalid);
+            assert_eq!(
+                findings(&report),
+                [(
+                    "XML_MALFORMED",
+                    Severity::Error,
+                    Region::Other,
+                    Some("content.xml")
+                )],
+                "{broken:?}: {}",
+                json(&report)
+            );
+            assert_eq!(
+                validated(&report),
+                [MANIFEST, "styles.xml", "meta.xml"],
+                "{}",
+                json(&report)
+            );
+        }
+    }
+    // The same check on the manifest and on a sub-document part.
+    let two_roots = format!(
+        "{}{}",
+        manifest("1.3", ""),
+        "<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\"/>"
+    );
+    let report = package_report(
+        &with(document("1.3"), Entry::stored(MANIFEST, two_roots)),
+        strict(),
+    );
+    assert_status(&report, Status::Invalid);
+    assert_eq!(
+        findings(&report),
+        [(
+            "XML_MALFORMED",
+            Severity::Error,
+            Region::Manifest,
+            Some(MANIFEST)
+        )],
+        "{}",
+        json(&report)
+    );
+    let object = format!("{body}{element}");
+    let report = package_report(
+        &with_object("1.3", TEXT, &[("content.xml", object.as_str())]),
+        strict(),
+    );
+    assert_status(&report, Status::Invalid);
+    assert_eq!(
+        findings(&report),
+        [(
+            "XML_MALFORMED",
+            Severity::Error,
+            Region::Other,
+            Some("Object 1/content.xml")
+        )],
+        "{}",
+        json(&report)
+    );
 }
 
 #[test]
