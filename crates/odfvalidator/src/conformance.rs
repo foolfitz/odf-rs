@@ -13,14 +13,15 @@
 //! 2. read the raw ZIP structure;
 //! 3. the limits on the entry count, the declared sizes and the compression
 //!    ratio;
-//! 4. unsafe and duplicate entry names (row 5);
+//! 4. unsafe and duplicate entry names (row 5); encrypted entries (row 8);
 //! 5. the package media type (row 10);
-//! 6. the manifest: presence (row 18), preflight, the manifest reader;
+//! 6. the manifest: presence (row 18), preflight, the manifest reader, its
+//!    encryption marker (row 8);
 //! 7. the root `content.xml`, `styles.xml`, `meta.xml` and `settings.xml`:
 //!    read, preflight, root element (row 15); then row 16;
 //! 8. the version;
 //! 9. the package rows that need the version or the manifest (17, 19 to 22,
-//!    24 to 26);
+//!    24 to 26); the signature warnings (row 31);
 //! 10. the generator;
 //! 11. the schemas, part by part, after foreign-content filtering where row
 //!     35 asks for it;
@@ -91,6 +92,13 @@ const ROOT_PARTS: [(XmlPart, &str, &[u8]); 4] = [
     (XmlPart::Meta, "meta.xml", b"document-meta"),
     (XmlPart::Settings, "settings.xml", b"document-settings"),
 ];
+
+/// The ZIP flags of an encrypted entry (row 8): bit 0 (encrypted), bit 6
+/// (strong encryption), bit 13 (encrypted central directory).
+const ENCRYPTION_FLAGS: u16 = 0x0001 | 0x0040 | 0x2000;
+
+/// The cause of a signature file's warning (row 31).
+const CAUSE_SIGNATURE: &str = "SIGNATURE";
 
 /// The parts whose `office:version` decides the version: the first of these
 /// that exists.
@@ -376,7 +384,7 @@ fn classify(
         Action::Error => true,
         // A version-dependent code is the report's own; a piece that
         // returned one is unexpected, so it stops like an unknown code.
-        Action::Stop { .. } | Action::ErrorFrom1_2 { .. } => {
+        Action::Stop { .. } | Action::ErrorFrom1_2 { .. } | Action::Warning => {
             return Err(stop_for(error, Some(part)));
         }
     };
@@ -423,6 +431,16 @@ impl<R: Read + Seek> Run<'_, R> {
     /// An error of the report's own checks.
     fn error(&mut self, code: &str, region: Region, part: Option<&str>) {
         self.diagnostics.push(new_diagnostic(code, region, part));
+    }
+
+    /// A warning of the report's own checks, about `part`, with `cause`.
+    fn warning(&mut self, code: &str, part: &str, cause: &str) {
+        debug_assert_eq!(disposition(code).action, Action::Warning, "{code}");
+        self.diagnostics.push(ConformanceDiagnostic {
+            severity: Severity::Warning,
+            cause: Some(cause.to_owned()),
+            ..new_diagnostic(code, Region::Other, Some(part))
+        });
     }
 
     /// A version-dependent finding (rows 24 to 26) for `version`.
@@ -498,7 +516,7 @@ impl<R: Read + Seek> Run<'_, R> {
             }
         }
 
-        // 4. Row 5: entry names, on metadata only.
+        // 4. Row 5 and row 8, on metadata only.
         let mut seen = BTreeSet::new();
         for entry in &raw.entries {
             if !is_safe_entry_name(&entry.name) {
@@ -506,6 +524,12 @@ impl<R: Read + Seek> Run<'_, R> {
             }
             if !seen.insert(entry.name.as_str()) {
                 return Err(stop("ZIP_ENTRY_EXACT_DUPLICATE", Some(&entry.name)));
+            }
+        }
+        // Row 8: an encrypted entry.
+        for entry in &raw.entries {
+            if entry.flags & ENCRYPTION_FLAGS != 0 {
+                return Err(stop("UNSUPPORTED_ENCRYPTED_ENTRY", Some(&entry.name)));
             }
         }
         let by_name = raw
@@ -566,6 +590,10 @@ impl<R: Read + Seek> Run<'_, R> {
                         self.part_error(error, MANIFEST, Region::Manifest)?;
                     }
                     (None, Some(Ok(model))) => {
+                        // Row 8.
+                        if model.encryption_marker {
+                            return Err(stop("UNSUPPORTED_ENCRYPTED_PACKAGE", Some(MANIFEST)));
+                        }
                         manifest_model = Some(model);
                         manifest_xml = Some(read.bytes);
                     }
@@ -761,6 +789,12 @@ impl<R: Read + Seek> Run<'_, R> {
                 }
             }
         }
+        // Row 31: a signature file is neither read nor rejected.
+        for entry in &raw.entries {
+            if is_signature_file(&entry.name) {
+                self.warning("ODF_PART_NOT_VALIDATED", &entry.name, CAUSE_SIGNATURE);
+            }
+        }
 
         // 10. The generator.
         self.metadata.generator = root_parts
@@ -938,6 +972,13 @@ fn read_payload(
         return Err(part_error("ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR"));
     }
     Ok(bytes)
+}
+
+/// A file under `META-INF/` whose name contains `signatures` (row 31).
+fn is_signature_file(name: &str) -> bool {
+    name.strip_prefix("META-INF/")
+        .and_then(|rest| rest.rsplit('/').next())
+        .is_some_and(|file| file.contains("signatures"))
 }
 
 /// Runs an adapter call; an error or a panic stops validation (row 3).

@@ -115,6 +115,7 @@ fn has_code(report: &ConformanceReport, code: &str) -> bool {
 struct Entry {
     name: String,
     payload: Vec<u8>,
+    flags: u16,
     method: u16,
     crc32: u32,
     size: u32,
@@ -127,6 +128,7 @@ impl Entry {
         Self {
             name: name.to_owned(),
             payload: data.to_vec(),
+            flags: 0,
             method: 0,
             crc32: crc32(data),
             size: u32::try_from(data.len()).unwrap(),
@@ -167,6 +169,12 @@ impl Entry {
         self
     }
 
+    /// The general-purpose flags in both headers.
+    fn flags(mut self, flags: u16) -> Self {
+        self.flags = flags;
+        self
+    }
+
     fn local_extra(mut self, extra: &[u8]) -> Self {
         self.local_extra = extra.to_vec();
         self
@@ -200,7 +208,7 @@ fn zip(entries: &[Entry]) -> Vec<u8> {
         // Local header.
         header(0x0403_4b50, &mut out);
         out.extend_from_slice(&20_u16.to_le_bytes()); // version needed
-        out.extend_from_slice(&0_u16.to_le_bytes()); // flags
+        out.extend_from_slice(&entry.flags.to_le_bytes());
         out.extend_from_slice(&entry.method.to_le_bytes());
         out.extend_from_slice(&0_u16.to_le_bytes()); // time
         out.extend_from_slice(&0x21_u16.to_le_bytes()); // date: 1980-01-01
@@ -216,7 +224,7 @@ fn zip(entries: &[Entry]) -> Vec<u8> {
         header(0x0201_4b50, &mut central);
         central.extend_from_slice(&20_u16.to_le_bytes()); // made by: MS-DOS
         central.extend_from_slice(&20_u16.to_le_bytes());
-        central.extend_from_slice(&0_u16.to_le_bytes());
+        central.extend_from_slice(&entry.flags.to_le_bytes());
         central.extend_from_slice(&entry.method.to_le_bytes());
         central.extend_from_slice(&0_u16.to_le_bytes());
         central.extend_from_slice(&0x21_u16.to_le_bytes());
@@ -278,6 +286,11 @@ fn meta(version: &str, generator: &str) -> String {
 /// A manifest listing `/`, `content.xml`, `styles.xml` and `extra` (raw
 /// `file-entry` elements). ODF 1.1 has no `manifest:version`.
 fn manifest(version: &str, extra: &str) -> String {
+    typed_manifest(version, TEXT, extra)
+}
+
+/// [`manifest`] with `media_type` for `/`.
+fn typed_manifest(version: &str, media_type: &str, extra: &str) -> String {
     let version_attribute = if version == "1.1" {
         String::new()
     } else {
@@ -292,7 +305,7 @@ fn manifest(version: &str, extra: &str) -> String {
             r#"<manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>"#,
             "{}</manifest:manifest>"
         ),
-        version_attribute, TEXT, extra
+        version_attribute, media_type, extra
     )
 }
 
@@ -593,6 +606,73 @@ fn row_7_an_unsupported_declared_version_is_undetermined_unless_forced() {
 }
 
 #[test]
+fn row_8_an_encrypted_entry_stops_validation() {
+    for flags in [0x0001, 0x0040, 0x2000] {
+        for name in ["content.xml", "Pictures/a.png"] {
+            let entries = with(
+                with(
+                    document("1.3"),
+                    Entry::stored(
+                        MANIFEST,
+                        manifest("1.3", &file_entry("Pictures/a.png", "image/png")),
+                    ),
+                ),
+                Entry::stored("Pictures/a.png", PNG),
+            );
+            let entries = entries
+                .into_iter()
+                .map(|entry| {
+                    if entry.name == name {
+                        entry.flags(flags)
+                    } else {
+                        entry
+                    }
+                })
+                .collect::<Vec<_>>();
+            let report = package_report(&entries, extended());
+            let diagnostic = assert_stopped(
+                &report,
+                UndeterminedKind::Other,
+                "UNSUPPORTED_ENCRYPTED_ENTRY",
+            );
+            assert_eq!(diagnostic.part.as_deref(), Some(name), "{flags:#06x}");
+        }
+    }
+    // The other flags the raw reader accepts do not stop validation.
+    let entries = document("1.3")
+        .into_iter()
+        .map(|entry| entry.flags(0x0002 | 0x0800))
+        .collect::<Vec<_>>();
+    assert_status(&package_report(&entries, extended()), Status::Valid);
+}
+
+#[test]
+fn row_8_a_manifest_encryption_marker_stops_validation() {
+    let encrypted = concat!(
+        r#"<manifest:file-entry manifest:full-path="Pictures/a.png" manifest:media-type="image/png">"#,
+        r#"<manifest:encryption-data manifest:checksum-type="SHA1/1K" manifest:checksum="AAAA">"#,
+        r#"<manifest:algorithm manifest:algorithm-name="Blowfish CFB" manifest:initialisation-vector="AAAA"/>"#,
+        r#"<manifest:key-derivation manifest:key-derivation-name="PBKDF2" manifest:iteration-count="1024" manifest:salt="AAAA"/>"#,
+        r#"</manifest:encryption-data></manifest:file-entry>"#
+    );
+    let entries = with(
+        with(
+            document("1.2"),
+            Entry::stored(MANIFEST, manifest("1.2", encrypted)),
+        ),
+        Entry::stored("Pictures/a.png", PNG),
+    );
+    let report = package_report(&entries, extended());
+    let diagnostic = assert_stopped(
+        &report,
+        UndeterminedKind::Other,
+        "UNSUPPORTED_ENCRYPTED_PACKAGE",
+    );
+    assert_eq!(diagnostic.part.as_deref(), Some(MANIFEST));
+    assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+}
+
+#[test]
 fn row_9_a_part_that_must_be_read_with_another_method_is_undetermined() {
     let entries = with(
         document("1.3"),
@@ -627,6 +707,23 @@ fn row_10_a_media_type_that_is_not_odf_is_undetermined_not_odf() {
         let diagnostic = assert_stopped(&report, UndeterminedKind::NotOdf, "ODF_MIMETYPE_NOT_ODF");
         assert_eq!(diagnostic.region, Region::Mimetype);
         assert_eq!(report.mimetype, mimetype);
+    }
+}
+
+#[test]
+fn row_10_the_other_odf_media_types_are_odf() {
+    for media_type in [
+        "application/vnd.oasis.opendocument.graphics",
+        "application/vnd.oasis.opendocument.text-template",
+    ] {
+        let entries = with(
+            with(document("1.3"), Entry::stored(MIMETYPE, media_type)),
+            Entry::stored(MANIFEST, typed_manifest("1.3", media_type, "")),
+        );
+        let report = package_report(&entries, strict());
+        assert_status(&report, Status::Valid);
+        assert!(report.diagnostics.is_empty(), "{}", json(&report));
+        assert_eq!(report.mimetype.as_deref(), Some(media_type));
     }
 }
 
@@ -944,6 +1041,81 @@ fn row_26_a_file_listed_twice_is_an_error_from_odf_1_2_and_nothing_before() {
             },
         );
         assert_eq!(findings(&report), expected);
+    }
+}
+
+#[test]
+fn row_30_macros_are_not_reported() {
+    for version in ["1.1", "1.3"] {
+        let basic = concat!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+            r#"<library:libraries xmlns:library="http://openoffice.org/2000/library"/>"#
+        );
+        let listed = [
+            file_entry("Basic/", "application/binary"),
+            file_entry("Basic/Standard/", "application/binary"),
+            file_entry("Basic/script-lc.xml", "text/xml"),
+            file_entry("Basic/Standard/Module1.xml", "text/xml"),
+        ]
+        .concat();
+        let mut entries = with(
+            document(version),
+            Entry::stored(MANIFEST, manifest(version, &listed)),
+        );
+        entries.push(Entry::stored("Basic/script-lc.xml", basic));
+        entries.push(Entry::stored(
+            "Basic/Standard/Module1.xml",
+            "Sub Main\nEnd Sub\n",
+        ));
+        for options in [strict(), extended()] {
+            let report = package_report(&entries, options);
+            assert_status(&report, Status::Valid);
+            assert!(report.diagnostics.is_empty(), "{}", json(&report));
+        }
+    }
+}
+
+#[test]
+fn row_31_a_signature_file_is_a_warning_and_is_not_read() {
+    for version in ["1.1", "1.3"] {
+        let mut entries = document(version);
+        // Not XML at all: the file is not read.
+        entries.push(Entry::stored("META-INF/documentsignatures.xml", "<not xml"));
+        entries.push(Entry::stored("META-INF/macrosignatures.xml", "<not xml"));
+        for options in [strict(), extended()] {
+            let report = package_report(&entries, options);
+            assert_status(&report, Status::Valid);
+            assert_eq!(
+                findings(&report),
+                [
+                    (
+                        "ODF_PART_NOT_VALIDATED",
+                        Severity::Warning,
+                        Region::Other,
+                        Some("META-INF/documentsignatures.xml")
+                    ),
+                    (
+                        "ODF_PART_NOT_VALIDATED",
+                        Severity::Warning,
+                        Region::Other,
+                        Some("META-INF/macrosignatures.xml")
+                    ),
+                ],
+                "{}",
+                json(&report)
+            );
+            assert!(
+                report
+                    .diagnostics
+                    .iter()
+                    .all(|diagnostic| diagnostic.cause.as_deref() == Some("SIGNATURE"))
+            );
+            assert!(
+                !validated(&report)
+                    .iter()
+                    .any(|part| part.contains("signatures"))
+            );
+        }
     }
 }
 

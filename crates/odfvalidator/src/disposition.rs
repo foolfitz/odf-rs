@@ -8,8 +8,8 @@
 //! not know stops validation (row 4): a new code must never turn into a
 //! verdict by default.
 //!
-//! The rows are those of the disposition table the report implements; rows 8,
-//! 23 and 27 onwards are not implemented yet.
+//! The rows are those of the disposition table the report implements; rows 23
+//! and 27 to 29 are not implemented yet.
 
 /// What a code does to the report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +33,8 @@ pub enum Action {
         /// What ODF 1.1 gets instead.
         older: Option<OlderSeverity>,
     },
+    /// A warning. Nothing else changes.
+    Warning,
 }
 
 /// What a version-dependent row reports for ODF 1.1.
@@ -77,6 +79,14 @@ const fn error_from_1_2(
     Disposition {
         row,
         action: Action::ErrorFrom1_2 { older },
+        message,
+    }
+}
+
+const fn warning(row: u8, message: &'static str) -> Disposition {
+    Disposition {
+        row,
+        action: Action::Warning,
         message,
     }
 }
@@ -176,6 +186,10 @@ pub fn disposition(code: &str) -> Disposition {
             "The declared ODF version is not 1.1, 1.2, 1.3 or 1.4, and no version was forced",
         ),
 
+        // Row 8: encryption, on a ZIP entry or in the manifest.
+        "UNSUPPORTED_ENCRYPTED_ENTRY" => stop(8, "A ZIP entry is encrypted"),
+        "UNSUPPORTED_ENCRYPTED_PACKAGE" => stop(8, "The manifest declares encrypted content"),
+
         // Row 9: a part that must be read cannot be. Row 17 reports the same
         // code, as an error, for an entry the report does not read.
         "ZIP_COMPRESSION_UNSUPPORTED" => {
@@ -270,6 +284,13 @@ pub fn disposition(code: &str) -> Disposition {
             26,
             None,
             "The manifest has more than one entry for the same file",
+        ),
+
+        // Row 31: a part the report neither reads nor rejects; the cause
+        // says what it is.
+        "ODF_PART_NOT_VALIDATED" => warning(
+            31,
+            "The part is not validated: this validator has no schema for it",
         ),
 
         // Row 4: anything else.
