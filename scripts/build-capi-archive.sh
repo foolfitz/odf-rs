@@ -43,9 +43,11 @@
 # complete bytes occur in the archive. The OASIS section names each embedded
 # schema and reproduces the file's first XML comment unchanged. The script
 # fails unless the notice holds every embedded schema's SHA-256 and first
-# comment, and unless the archive holds exactly as many RELAX NG namespace
-# declarations as there are embedded schemas (which catches a schema that is
-# not in the lock).
+# comment, and unless every RELAX NG namespace declaration in the archive
+# lies inside an occurrence of a locked schema's bytes (which catches an
+# uncompressed XML-syntax schema that is not in the lock). It does not see a
+# compressed schema or one in another syntax, so it is no guarantee that the
+# archive holds no other schema.
 #
 # <git-ref> must hold this script as it is in the working tree, so that the
 # commit PROVENANCE.json names also pins how the archive was built.
@@ -366,18 +368,34 @@ elif mode == "check":
     notice = open(notice_path, encoding="utf-8").read()
     unnoticed = [asset["assetId"] for asset, comment in embedded
                  if asset["sha256"] not in notice or comment not in notice]
-    declarations = len(re.findall(
-        rb'xmlns(?::[A-Za-z_][A-Za-z0-9._-]*)?="http://relaxng\.org/ns/structure/1\.0"',
+    # Every occurrence of every locked schema's bytes, as [start, end).
+    ranges = []
+    for asset in lock["assets"]:
+        data = open(os.path.join(src_root, asset["localPath"]), "rb").read()
+        at = archive.find(data)
+        while at >= 0:
+            ranges.append((at, at + len(data)))
+            at = archive.find(data, at + 1)
+    # A RELAX NG namespace declaration, quoted either way, with or without
+    # white space around the "=". Compressed schemas, and schemas in another
+    # syntax, are not seen.
+    declarations = list(re.finditer(
+        rb'xmlns(?::[A-Za-z_][A-Za-z0-9._-]*)?\s*=\s*["\']http://relaxng\.org/ns/structure/1\.0["\']',
         archive))
-    print(f"embedded schemas: {len(embedded)}; RELAX NG namespace declarations: {declarations}")
+    outside = [match for match in declarations
+               if not any(start <= match.start() and match.end() <= end for start, end in ranges)]
+    print(f"embedded schemas: {len(embedded)}; occurrences: {len(ranges)}; "
+          f"RELAX NG namespace declarations: {len(declarations)}, outside them: {len(outside)}")
     failed = False
     if unnoticed:
         print("embedded schemas missing from the notice: " + ", ".join(unnoticed),
               file=sys.stderr)
         failed = True
-    if declarations != len(embedded):
-        print(f"the archive holds {declarations} RELAX NG namespace declarations "
-              f"but embeds {len(embedded)} locked schemas", file=sys.stderr)
+    for match in outside:
+        before = archive[max(0, match.start() - 60):match.start()]
+        after = archive[match.end():match.end() + 60]
+        print(f"a RELAX NG namespace declaration at offset {match.start()} is outside "
+              f"every locked schema: {before!r} {match.group()!r} {after!r}", file=sys.stderr)
         failed = True
     sys.exit(1 if failed else 0)
 else:
