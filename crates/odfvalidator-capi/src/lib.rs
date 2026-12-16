@@ -10,17 +10,18 @@
 //!   [`guard`], which catches a panic and answers with a fixed fallback (an
 //!   undetermined report, NULL, or 0).
 //! - **Quiet panics without taking over the host's hook.** [`guard`] runs
-//!   its body in [`odfvalidator::quiet::catch_quietly`], whose hook wraps
-//!   whatever hook was there before and stays silent only while the
-//!   panicking thread is inside such a call. Each validator's worker thread
-//!   runs its jobs the same way.
+//!   its body in [`odfvalidator::quiet::catch_quietly`] and installs, on
+//!   the first guarded call, the hook of [`odfvalidator::quiet::install`],
+//!   which wraps whatever hook was there before and stays silent only while
+//!   the panicking thread is inside such a call. Each validator's worker
+//!   thread runs its jobs the same way.
 //! - **Validation on the validator's own thread.** A validator is an
 //!   [`odfvalidator::Validator`]: it owns one worker thread, with a fixed
 //!   stack, that runs every validation of the handle. Any thread may create,
 //!   use and free it; calls from several threads at the same time run one
 //!   after another on the worker.
 
-use odfvalidator::quiet::catch_quietly;
+use odfvalidator::quiet::{catch_quietly, install};
 use odfvalidator::{
     Conformance, ConformanceDiagnostic, ConformanceOptions, ConformanceReport, OdfVersion, Region,
     SchemaSelection, Severity, Status, UndeterminedKind,
@@ -188,7 +189,12 @@ impl Report {
 /// inside `fallback` itself, and every fallback in this crate is a fixed
 /// value or a fixed report.
 fn guard<T>(fallback: impl FnOnce() -> T, body: impl FnOnce() -> T) -> T {
-    catch_quietly(body).unwrap_or_else(fallback)
+    catch_quietly(|| {
+        // A C host cannot be inside a Rust panic hook here.
+        install();
+        body()
+    })
+    .unwrap_or_else(fallback)
 }
 
 /// Creates a validator and starts its worker thread. Returns NULL only if

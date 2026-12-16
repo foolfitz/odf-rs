@@ -1,17 +1,26 @@
 //! Panics that are caught without printing.
 //!
-//! [`catch_quietly`] runs a closure and catches a panic in it. The first
-//! call installs, once per process, a panic hook that wraps whatever hook
-//! was there before; creating a [`crate::Validator`] installs it too, on
-//! the creating thread. The hook stays silent only while the panicking
-//! thread is inside a quiet scope and forwards every other panic to the
-//! previous hook. The C ABI's entry points and the jobs on each
-//! validator's worker thread run inside one, so a panic either of them
-//! catches never reaches the host's stderr.
+//! [`catch_quietly`] runs a closure and catches a panic in it. [`install`]
+//! installs, once per process, a panic hook that wraps whatever hook was
+//! there before. The hook stays silent only while the panicking thread is
+//! inside [`catch_quietly`] and forwards every other panic to the previous
+//! hook. The C ABI's entry points and the jobs on each validator's worker
+//! thread run inside one, so while the hook is installed a panic either of
+//! them catches never reaches the host's stderr.
 //!
-//! A worker never installs the hook: taking the process hook waits for
-//! any hook that is running, and a host hook may itself be waiting for
-//! that worker's report.
+//! Nothing in this crate's Rust API installs the hook by itself: not
+//! [`catch_quietly`], not [`crate::Validator`] and not its worker. A Rust
+//! host that wants caught panics to print nothing calls [`install`] once at
+//! startup, outside any panic hook. Without it, a panic the validator
+//! catches is still caught and answered with an undetermined report (cause
+//! `VALIDATOR_PANIC`), but the process panic hook runs for it and may
+//! print. The C ABI installs the hook on its first guarded call; a C host
+//! cannot be inside a Rust panic hook.
+//!
+//! Taking the process hook waits for any hook that is running. Installing
+//! from a thread that a running hook waits for, for example a helper thread
+//! the hook joins, would therefore never end; this is why nothing installs
+//! the hook on its own.
 //!
 //! The hook is installed once. If Rust code later replaces the process
 //! panic hook (`std::panic::set_hook`), a panic caught afterwards reaches
@@ -30,12 +39,15 @@ thread_local! {
 
 static QUIET_HOOK: Once = Once::new();
 
-/// Installs, once per process, a panic hook that wraps the previous one.
+/// Installs, once per process, the panic hook that keeps caught panics
+/// quiet; see the [module docs](self). It wraps the previous hook. Later
+/// calls do nothing.
 ///
-/// Does nothing on a thread that is panicking, for example inside a panic
-/// hook: the standard library refuses to change the hook there, and that
-/// refusal would be a second panic, which aborts.
-pub(crate) fn install_quiet_hook() {
+/// Call it once at startup, from a thread that no running panic hook waits
+/// for. It does nothing on a thread that is panicking, for example inside a
+/// panic hook: the standard library refuses to change the hook there, and
+/// that refusal would be a second panic, which aborts.
+pub fn install() {
     if std::thread::panicking() {
         return;
     }
@@ -67,22 +79,14 @@ impl Drop for QuietScope {
     }
 }
 
-/// Runs `body`. Returns its value, or `None` if it panicked; the panic
-/// prints nothing. Nothing unwinds out of this function, not even a panic
-/// in the dropped panic payload.
+/// Runs `body`. Returns its value, or `None` if it panicked; while the hook
+/// of [`install`] is installed, the panic prints nothing. Nothing unwinds
+/// out of this function, not even a panic in the dropped panic payload.
+/// It does not install the hook.
 ///
 /// The caller takes responsibility for unwind safety: state that `body`
 /// mutated before it panicked must be discarded or known to be consistent.
 pub fn catch_quietly<T>(body: impl FnOnce() -> T) -> Option<T> {
-    catch_in_quiet_scope(|| {
-        install_quiet_hook();
-        body()
-    })
-}
-
-/// [`catch_quietly`] without installing the hook: a caller that knows it
-/// is installed, or must not touch the process hook.
-pub(crate) fn catch_in_quiet_scope<T>(body: impl FnOnce() -> T) -> Option<T> {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         let _quiet = QuietScope::enter();
         body()

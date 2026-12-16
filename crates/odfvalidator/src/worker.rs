@@ -14,7 +14,7 @@
 //! order they arrive.
 
 use crate::conformance::{SchemaCache, open_source, report_for_job};
-use crate::quiet::{catch_in_quiet_scope, install_quiet_hook};
+use crate::quiet::catch_quietly;
 use crate::{Canceller, ConformanceOptions, ConformanceReport};
 use odf_package::limits::ExecutionControl;
 use std::fs::File;
@@ -52,11 +52,13 @@ pub const PANIC_INJECTION_SUFFIX: &str = ".odfv-inject-panic";
 
 /// A validator and its worker thread.
 ///
-/// Creating the first validator installs the quiet panic hook
-/// ([`crate::quiet`]) on the creating thread; a panic the worker catches
-/// prints nothing while that hook stays installed. If Rust code later
-/// replaces the process panic hook, caught panics reach the new hook and
-/// may print.
+/// Creating or using a validator does not touch the process panic hook. A
+/// panic the worker catches is answered with an undetermined report (cause
+/// `VALIDATOR_PANIC`); it prints nothing only while the quiet hook
+/// is installed, which a host does once with [`crate::quiet::install`].
+/// Without it, the process panic hook runs for the caught panic and may
+/// print. If Rust code later replaces the process panic hook, caught panics
+/// reach the new hook and may print.
 #[derive(Debug)]
 pub struct Validator {
     /// `None` only while dropping.
@@ -230,9 +232,6 @@ impl Validator {
     }
 
     fn with_stack(stack_bytes: usize) -> io::Result<Self> {
-        // Here, on the creating thread, never on the worker: see
-        // [`crate::quiet`].
-        install_quiet_hook();
         let canceller = Arc::new(Canceller::new());
         let (requests, received) = mpsc::channel();
         let worker = {
@@ -349,8 +348,8 @@ fn serve(requests: &Receiver<Request>, canceller: &Canceller) {
     for request in requests {
         match request {
             Request::Validate(job) => {
-                let report = catch_in_quiet_scope(|| job.run(canceller, &mut schemas))
-                    .unwrap_or_else(|| {
+                let report =
+                    catch_quietly(|| job.run(canceller, &mut schemas)).unwrap_or_else(|| {
                         // The cache may hold whatever the panic left; the
                         // next job starts from nothing.
                         schemas = SchemaCache::default();

@@ -580,8 +580,35 @@ fn child_a_hook_validates_with_a_validator_made_inside_it() {
     hook_validates(|| Arc::new(Validator::new().unwrap()));
 }
 
+const HELPER_BUILT: &str = "the helper made a validator";
+
 #[test]
-fn a_host_hook_can_validate_with_a_fresh_validator() {
+fn child_a_hook_makes_a_validator_on_a_helper_thread_it_joins() {
+    if !in_child() {
+        return;
+    }
+    // The review's sequence: nothing has installed the quiet hook, and the
+    // host's hook waits for a thread that makes a validator.
+    std::panic::set_hook(Box::new(|_| {
+        let helper = thread::spawn(|| Validator::new().is_ok());
+        if helper.join().unwrap() {
+            println!("{HELPER_BUILT}");
+        }
+    }));
+    assert!(std::panic::catch_unwind(|| panic!("host panic")).is_err());
+    println!("{HOOK_RETURNED}");
+}
+
+#[test]
+fn a_host_hook_can_make_and_use_validators() {
+    let started = Instant::now();
+    let stdout = run_child(
+        "worker::tests::child_a_hook_makes_a_validator_on_a_helper_thread_it_joins",
+        Duration::from_secs(60),
+    );
+    assert!(stdout.contains(HELPER_BUILT), "{stdout}");
+    assert!(stdout.contains(HOOK_RETURNED), "{stdout}");
+    println!("helper-thread child ended after {:?}", started.elapsed());
     for child in [
         "worker::tests::child_a_hook_validates_with_a_validator_made_before_it",
         "worker::tests::child_a_hook_validates_with_a_validator_made_inside_it",
