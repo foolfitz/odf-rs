@@ -22,7 +22,8 @@
 //!    (row 15); then row 16. A formula's
 //!    `content.xml` is not read (row 28);
 //! 8. the version; then the sub-documents the manifest declares (rows 27 to
-//!    29), each one's parts as in step 7 and its own version;
+//!    29), each one's parts as in step 7 and its own version; then the
+//!    source length again (row 1), as no entry is read after this;
 //! 9. the package rows that need the version or the manifest (17, 19 to
 //!    26); the signature warnings (row 31);
 //! 10. the generator;
@@ -36,7 +37,7 @@
 
 use crate::disposition::{Action, OlderSeverity, disposition};
 use crate::{Canceller, Conformance};
-use flate2::read::DeflateDecoder;
+use flate2::{Decompress, FlushDecompress, Status as InflateStatus};
 use odf_package::diagnostic::{Diagnostic, PackageError};
 use odf_package::limits::{ExecutionControl, ResourceLimits};
 use odf_package::manifest::{ManifestReport, read_manifest};
@@ -598,6 +599,9 @@ impl<R: Read + Seek> Run<'_, R> {
                 (None, Some(_)) => Some(MANIFEST),
                 (None, None) => None,
             };
+            // A cancel or the deadline that arrived during the last read
+            // still wins over row 10.
+            self.check()?;
             return Err(stop("ODF_MIMETYPE_NOT_ODF", part));
         }
 
@@ -678,6 +682,16 @@ impl<R: Read + Seek> Run<'_, R> {
                 let version = self.selected_version(declared.as_deref(), routing)?;
                 documents.push(Document { parts, version });
             }
+        }
+        // That was the last entry read. A source whose length changed since
+        // step 1 is not the one the structure was read from (row 1). Only
+        // the length is compared again: other changes are not looked for.
+        let source_bytes_now = self
+            .reader
+            .seek(SeekFrom::End(0))
+            .map_err(|_| stop("SOURCE_IO_ERROR", None))?;
+        if source_bytes_now != source_bytes {
+            return Err(stop("SOURCE_CHANGED_DURING_INSPECTION", None));
         }
 
         // 9. Package rows.
@@ -946,20 +960,24 @@ impl<R: Read + Seek> Run<'_, R> {
     }
 
     /// The entry's bytes, read from the offsets the raw reader found and
-    /// checked against its size and CRC-32. The `zip` crate's archive reader
-    /// is not used: it refuses a whole archive when one entry has a method it
-    /// does not know, and row 17 needs the other entries.
+    /// checked against its size and CRC-32; a deflated entry must also end
+    /// its deflate stream exactly at the end of its compressed bytes. The
+    /// `zip` crate's archive reader is not used: it refuses a whole archive
+    /// when one entry has a method it does not know, and row 17 needs the
+    /// other entries.
     fn inflate(&mut self, entry: &RawEntry) -> Result<Vec<u8>, PackageError> {
         self.control.check()?;
         self.reader
             .seek(SeekFrom::Start(entry.data_start))
             .map_err(|_| PackageError::code("SOURCE_IO_ERROR"))?;
-        let payload = (&mut *self.reader).take(entry.compressed_bytes);
+        let mut payload = (&mut *self.reader).take(entry.compressed_bytes);
+        let mut sink = Payload::new(entry);
         if entry.compression_method == 8 {
-            read_payload(DeflateDecoder::new(payload), entry, self.control)
+            read_deflated(&mut payload, &mut sink, self.control)?;
         } else {
-            read_payload(payload, entry, self.control)
+            read_stored(&mut payload, &mut sink, self.control)?;
         }
+        sink.finish()
     }
 
     /// The checks a part passes before any other reader looks at it: the
@@ -1061,41 +1079,124 @@ impl<R: Read + Seek> Run<'_, R> {
     }
 }
 
-/// Reads `source` to the end: exactly the entry's declared size, with its
+const READ_CHUNK: usize = 64 * 1024;
+
+/// An entry's decoded bytes as they arrive, held to its declared size and
 /// CRC-32.
-fn read_payload(
-    mut source: impl Read,
-    entry: &RawEntry,
+struct Payload<'a> {
+    entry: &'a RawEntry,
+    bytes: Vec<u8>,
+    crc: crc32fast::Hasher,
+}
+
+impl<'a> Payload<'a> {
+    fn new(entry: &'a RawEntry) -> Self {
+        // The declared size is only a claim: start small and grow with what
+        // actually arrives.
+        let capacity = usize::try_from(entry.uncompressed_bytes)
+            .unwrap_or(usize::MAX)
+            .min(READ_CHUNK);
+        Self {
+            entry,
+            bytes: Vec::with_capacity(capacity),
+            crc: crc32fast::Hasher::new(),
+        }
+    }
+
+    fn error(&self, code: &str) -> PackageError {
+        PackageError::new(Diagnostic::error(code).part(&self.entry.name))
+    }
+
+    /// More than the declared size is a mismatch, found before it is kept.
+    fn push(&mut self, chunk: &[u8]) -> Result<(), PackageError> {
+        if (self.bytes.len() + chunk.len()) as u64 > self.entry.uncompressed_bytes {
+            return Err(self.error("ENTRY_ACTUAL_SIZE_MISMATCH"));
+        }
+        self.bytes.extend_from_slice(chunk);
+        self.crc.update(chunk);
+        Ok(())
+    }
+
+    fn finish(self) -> Result<Vec<u8>, PackageError> {
+        if self.bytes.len() as u64 != self.entry.uncompressed_bytes {
+            return Err(self.error("ENTRY_ACTUAL_SIZE_MISMATCH"));
+        }
+        if self.crc.clone().finalize() != self.entry.crc32 {
+            return Err(self.error("ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR"));
+        }
+        Ok(self.bytes)
+    }
+}
+
+/// A stored entry: its compressed bytes, as they are.
+fn read_stored(
+    source: &mut impl Read,
+    sink: &mut Payload<'_>,
     control: &ExecutionControl,
-) -> Result<Vec<u8>, PackageError> {
-    let part_error = |code: &str| PackageError::new(Diagnostic::error(code).part(&entry.name));
-    let declared = entry.uncompressed_bytes;
-    let mut bytes = Vec::with_capacity(usize::try_from(declared).unwrap_or(0));
-    let mut crc = crc32fast::Hasher::new();
-    let mut buffer = [0_u8; 64 * 1024];
+) -> Result<(), PackageError> {
+    let mut buffer = vec![0_u8; READ_CHUNK];
     loop {
         control.check()?;
         let count = source
             .read(&mut buffer)
-            .map_err(|_| part_error("ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR"))?;
+            .map_err(|_| sink.error("ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR"))?;
         if count == 0 {
+            return Ok(());
+        }
+        sink.push(&buffer[..count])?;
+    }
+}
+
+/// A deflated entry. The stream is complete only if the decoder reports its
+/// end and it used exactly the entry's compressed bytes: a stream that
+/// stops before its final block, or is followed by other bytes, is a read
+/// failure even when its output has the right size and CRC-32.
+fn read_deflated(
+    source: &mut impl Read,
+    sink: &mut Payload<'_>,
+    control: &ExecutionControl,
+) -> Result<(), PackageError> {
+    let mut decoder = Decompress::new(false);
+    let mut input = vec![0_u8; READ_CHUNK];
+    let mut output = vec![0_u8; READ_CHUNK];
+    let mut ended = false;
+    loop {
+        control.check()?;
+        let count = source
+            .read(&mut input)
+            .map_err(|_| sink.error("ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR"))?;
+        let mut chunk = &input[..count];
+        loop {
+            control.check()?;
+            let (read_before, written_before) = (decoder.total_in(), decoder.total_out());
+            let status = decoder
+                .decompress(chunk, &mut output, FlushDecompress::None)
+                .map_err(|_| sink.error("ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR"))?;
+            let consumed = (decoder.total_in() - read_before) as usize;
+            let produced = (decoder.total_out() - written_before) as usize;
+            chunk = &chunk[consumed..];
+            sink.push(&output[..produced])?;
+            if status == InflateStatus::StreamEnd {
+                ended = true;
+                break;
+            }
+            if consumed == 0 && produced == 0 {
+                // With room for output, the decoder makes progress on any
+                // input it has not ended on.
+                if !chunk.is_empty() {
+                    return Err(sink.error("ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR"));
+                }
+                break;
+            }
+        }
+        if ended || count == 0 {
             break;
         }
-        bytes.extend_from_slice(&buffer[..count]);
-        crc.update(&buffer[..count]);
-        // The declared size is within the limits (step 3); more than that
-        // is a mismatch, found without reading on.
-        if bytes.len() as u64 > declared {
-            return Err(part_error("ENTRY_ACTUAL_SIZE_MISMATCH"));
-        }
     }
-    if bytes.len() as u64 != declared {
-        return Err(part_error("ENTRY_ACTUAL_SIZE_MISMATCH"));
+    if !ended || decoder.total_in() != sink.entry.compressed_bytes {
+        return Err(sink.error("ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR"));
     }
-    if crc.finalize() != entry.crc32 {
-        return Err(part_error("ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR"));
-    }
-    Ok(bytes)
+    Ok(())
 }
 
 /// The sub-document media type `media_type` declares (row 27), or `None`.

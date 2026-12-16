@@ -3,7 +3,7 @@
 //! only the status: a read failure is undetermined too.
 
 use super::*;
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -169,6 +169,28 @@ impl Entry {
         self
     }
 
+    /// `data`, written as the deflate stream `payload` (which need not be
+    /// correct).
+    fn deflate_stream(name: &str, data: impl AsRef<[u8]>, payload: Vec<u8>) -> Self {
+        Self {
+            payload,
+            method: 8,
+            ..Self::stored(name, data)
+        }
+    }
+
+    /// The CRC-32 in both headers.
+    fn crc(mut self, crc32: u32) -> Self {
+        self.crc32 = crc32;
+        self
+    }
+
+    /// The uncompressed size in both headers.
+    fn size(mut self, size: u32) -> Self {
+        self.size = size;
+        self
+    }
+
     /// The general-purpose flags in both headers.
     fn flags(mut self, flags: u16) -> Self {
         self.flags = flags;
@@ -179,6 +201,15 @@ impl Entry {
         self.local_extra = extra.to_vec();
         self
     }
+}
+
+/// A raw deflate stream of `data`, ended as `flush` says.
+fn deflate_raw(data: &[u8], flush: flate2::FlushCompress) -> Vec<u8> {
+    let mut compress = flate2::Compress::new(flate2::Compression::default(), false);
+    let mut out = Vec::with_capacity(data.len() + 1024);
+    compress.compress_vec(data, &mut out, flush).unwrap();
+    assert_eq!(compress.total_in(), data.len() as u64);
+    out
 }
 
 fn crc32(data: &[u8]) -> u32 {
@@ -520,6 +551,155 @@ fn row_1_an_unreadable_package_is_undetermined() {
         assert_eq!(diagnostic.region, Region::Other);
         assert_eq!(disposition(code).row, 1);
     }
+}
+
+#[test]
+fn row_1_a_part_that_is_read_must_match_its_sizes_crc_and_deflate_stream() {
+    let body = content("1.3");
+    let finished = deflate_raw(body.as_bytes(), flate2::FlushCompress::Finish);
+    // The control: a complete stream reads.
+    let report = package_report(
+        &with(
+            document("1.3"),
+            Entry::deflate_stream("content.xml", &body, finished.clone()),
+        ),
+        strict(),
+    );
+    assert_status(&report, Status::Valid);
+
+    let wrong_crc = crc32(body.as_bytes()) ^ 1;
+    let unfinished = deflate_raw(body.as_bytes(), flate2::FlushCompress::Sync);
+    let mut trailing = finished.clone();
+    trailing.extend_from_slice(b"not part of the stream");
+    let size = u32::try_from(body.len()).unwrap();
+    for (entry, code) in [
+        // Both headers agree on the wrong CRC-32.
+        (
+            Entry::stored("content.xml", &body).crc(wrong_crc),
+            "ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR",
+        ),
+        (
+            Entry::deflate_stream("content.xml", &body, finished.clone()).crc(wrong_crc),
+            "ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR",
+        ),
+        // The whole output, but no final block.
+        (
+            Entry::deflate_stream("content.xml", &body, unfinished),
+            "ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR",
+        ),
+        // A complete stream, then other bytes inside the compressed size.
+        (
+            Entry::deflate_stream("content.xml", &body, trailing),
+            "ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR",
+        ),
+        // More, or less, than the declared size.
+        (
+            Entry::stored("content.xml", &body).size(size - 1),
+            "ENTRY_ACTUAL_SIZE_MISMATCH",
+        ),
+        (
+            Entry::deflate_stream("content.xml", &body, finished.clone()).size(size + 1),
+            "ENTRY_ACTUAL_SIZE_MISMATCH",
+        ),
+    ] {
+        let report = package_report(&with(document("1.3"), entry), strict());
+        let diagnostic = assert_stopped(&report, UndeterminedKind::Other, code);
+        assert_eq!(diagnostic.part.as_deref(), Some("content.xml"));
+        assert_eq!(disposition(code).row, 1);
+    }
+}
+
+/// A source that appends bytes to itself at the `nth` seek to `position`.
+struct GrowingSource {
+    inner: Cursor<Vec<u8>>,
+    position: u64,
+    nth: usize,
+    seen: usize,
+}
+
+impl Read for GrowingSource {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        self.inner.read(buffer)
+    }
+}
+
+impl Seek for GrowingSource {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        if to == SeekFrom::Start(self.position) {
+            self.seen += 1;
+            if self.seen == self.nth {
+                self.inner.get_mut().extend_from_slice(b"appended");
+            }
+        }
+        self.inner.seek(to)
+    }
+}
+
+#[test]
+fn row_1_a_source_whose_length_changes_while_it_is_read_is_undetermined() {
+    // The mimetype entry is first, so its data starts at 30 + 8. The raw
+    // reader seeks there once to hash it; the second seek is step 5 reading
+    // it, after the structure was read.
+    let mut source = GrowingSource {
+        inner: Cursor::new(zip(&document("1.3"))),
+        position: 38,
+        nth: 2,
+        seen: 0,
+    };
+    let control = ExecutionControl::new(crate::default_deadline());
+    let report = report_from_reader(&mut source, &strict(), &control);
+    assert_eq!(source.seen, 2, "the source never grew");
+    assert_stopped(
+        &report,
+        UndeterminedKind::Other,
+        "SOURCE_CHANGED_DURING_INSPECTION",
+    );
+}
+
+/// A source that cancels the run on the read of exactly the bytes `0..at`:
+/// for a package with one entry, the raw reader's last read, the hash of the
+/// local record. (Its first read, of the end record, takes the whole small
+/// file.)
+struct CancellingSource {
+    inner: Cursor<Vec<u8>>,
+    at: u64,
+    flag: Arc<AtomicBool>,
+}
+
+impl Read for CancellingSource {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let start = self.inner.position();
+        let count = self.inner.read(buffer)?;
+        if start == 0 && count as u64 == self.at {
+            self.flag.store(true, Ordering::Release);
+        }
+        Ok(count)
+    }
+}
+
+impl Seek for CancellingSource {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(to)
+    }
+}
+
+#[test]
+fn row_2_a_cancel_during_the_last_raw_read_wins_over_row_10() {
+    let control = ExecutionControl::new(crate::default_deadline());
+    let mut source = CancellingSource {
+        // One entry, no mimetype, no manifest: its local record is 30 + 5 +
+        // 5 bytes.
+        inner: Cursor::new(zip(&[Entry::stored("a.txt", "hello")])),
+        at: 40,
+        flag: control.cancellation_handle(),
+    };
+    let report = report_from_reader(&mut source, &strict(), &control);
+    assert!(
+        source.flag.load(Ordering::Acquire),
+        "the run was never cancelled"
+    );
+    let diagnostic = assert_stopped(&report, UndeterminedKind::Other, "CANCELLED");
+    assert_eq!(diagnostic.region, Region::Other);
 }
 
 #[test]
