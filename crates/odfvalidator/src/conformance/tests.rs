@@ -763,6 +763,93 @@ fn row_10_a_media_type_that_is_not_odf_is_undetermined_not_odf() {
 }
 
 #[test]
+fn row_10_without_a_mimetype_entry_the_manifest_gives_the_media_type() {
+    let no_mimetype = |manifest: Vec<u8>| {
+        with(
+            without(document("1.3"), MIMETYPE),
+            Entry::stored(MANIFEST, manifest),
+        )
+    };
+
+    // Row 6 stops under row 6, not as "not ODF".
+    let doctype = manifest("1.3", "").replacen(
+        "?>",
+        r#"?><!DOCTYPE manifest:manifest PUBLIC "-//OpenOffice.org//DTD Manifest 1.0//EN" "Manifest.dtd">"#,
+        1,
+    );
+    let utf16 = manifest("1.3", "").replacen("UTF-8", "UTF-16", 1);
+    let utf16 = [0xff_u8, 0xfe]
+        .into_iter()
+        .chain(utf16.encode_utf16().flat_map(u16::to_le_bytes))
+        .collect::<Vec<_>>();
+    for (bytes, code) in [
+        (doctype.into_bytes(), "XML_DTD_FORBIDDEN"),
+        (utf16, "XML_ENCODING_UNSUPPORTED"),
+    ] {
+        let report = package_report(&no_mimetype(bytes), strict());
+        let diagnostic = assert_stopped(&report, UndeterminedKind::Other, code);
+        assert_eq!(diagnostic.region, Region::Other);
+        assert_eq!(diagnostic.part.as_deref(), Some(MANIFEST));
+    }
+
+    // Rows 11 and 12: no reader gets a value.
+    for broken in [
+        manifest("1.3", "").replace("</manifest:manifest>", ""),
+        manifest("1.3", "").replace("manifest:manifest", "manifest:wrong-root"),
+    ] {
+        let report = package_report(&no_mimetype(broken.into_bytes()), strict());
+        assert_stopped(&report, UndeterminedKind::NotOdf, "ODF_MIMETYPE_NOT_ODF");
+    }
+
+    // Row 13 elsewhere in the manifest: `/` still gives the media type.
+    let missing = manifest(
+        "1.3",
+        r#"<manifest:file-entry manifest:full-path="Pictures/a.png"/>"#,
+    );
+    let mut entries = no_mimetype(missing.into_bytes());
+    entries.push(Entry::stored("Pictures/a.png", PNG));
+    let report = package_report(&entries, strict());
+    assert_status(&report, Status::Invalid);
+    assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+    for finding in [
+        (
+            "ODF_MANIFEST_MEDIA_TYPE_MISSING",
+            Severity::Error,
+            Region::Manifest,
+            Some(MANIFEST),
+        ),
+        (
+            "ODF_MIMETYPE_ENTRY_COUNT_INVALID",
+            Severity::Error,
+            Region::Mimetype,
+            Some(MIMETYPE),
+        ),
+    ] {
+        assert!(findings(&report).contains(&finding), "{}", json(&report));
+    }
+    assert_eq!(
+        validated(&report),
+        [MANIFEST, "content.xml", "styles.xml"],
+        "{}",
+        json(&report)
+    );
+
+    // The first entry for `/` that has a media type; none gives no value.
+    let root = format!(r#"manifest:full-path="/" manifest:media-type="{TEXT}""#);
+    let second = manifest("1.3", "").replacen(
+        &root,
+        &format!(r#"manifest:full-path="/"/><manifest:file-entry {root}"#),
+        1,
+    );
+    let report = package_report(&no_mimetype(second.into_bytes()), strict());
+    assert_status(&report, Status::Invalid);
+    assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+    let none = manifest("1.3", "").replacen(&root, r#"manifest:full-path="/""#, 1);
+    let report = package_report(&no_mimetype(none.into_bytes()), strict());
+    assert_stopped(&report, UndeterminedKind::NotOdf, "ODF_MIMETYPE_NOT_ODF");
+}
+
+#[test]
 fn row_10_the_other_odf_media_types_are_odf() {
     for media_type in [
         "application/vnd.oasis.opendocument.graphics",

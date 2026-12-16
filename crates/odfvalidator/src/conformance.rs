@@ -84,6 +84,7 @@ const MIMETYPE: &str = "mimetype";
 const MANIFEST: &str = "META-INF/manifest.xml";
 const OFFICE_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:office:1.0";
 const META_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
+const MANIFEST_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
 /// SHA-256 of zero bytes: the hash `RawEntry` gives an absent extra field.
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
@@ -1152,8 +1153,15 @@ fn adapter<T>(action: impl FnOnce() -> Result<T, AdapterError>) -> Result<T, Abo
 }
 
 /// Step 5 without a `mimetype` entry: the manifest's media type for `/`.
-/// A manifest that cannot be read gives no value; a stop of another kind
-/// (a resource limit, an unknown code) still stops.
+///
+/// - A manifest that is not well-formed (row 11) or that the manifest reader
+///   refuses (row 12) gives no value: no reader can get one.
+/// - A file entry without an attribute (row 13) leaves no manifest model,
+///   but the value is still there: the first `file-entry` for `/` that has
+///   a media type gives it.
+/// - Anything else stops, under its own row. That includes row 6: the
+///   manifest may well declare an ODF media type that this validator does
+///   not read, so the package is undetermined, not "not ODF".
 fn media_type_from_manifest(read: &ManifestRead) -> Result<Option<Vec<u8>>, Abort> {
     let error = match (&read.preflight, &read.model) {
         (Some(error), _) | (None, Some(Err(error))) => error,
@@ -1166,10 +1174,53 @@ fn media_type_from_manifest(read: &ManifestRead) -> Result<Option<Vec<u8>>, Abor
         }
         (None, None) => return Ok(None),
     };
-    if matches!(disposition(&error.diagnostic().code).row, 6 | 11 | 12 | 13) {
-        Ok(None)
-    } else {
-        Err(stop_for(error.clone(), Some(MANIFEST)))
+    match disposition(&error.diagnostic().code).row {
+        11 | 12 => Ok(None),
+        13 => Ok(root_media_type(&read.bytes)),
+        _ => Err(stop_for(error.clone(), Some(MANIFEST))),
+    }
+}
+
+/// The media type of the first `manifest:file-entry` whose
+/// `manifest:full-path` is `/` and that has a `manifest:media-type`, read
+/// the way the manifest reader reads attributes. For a manifest the reader
+/// refused under row 13 only, so it is well-formed.
+fn root_media_type(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut reader = NsReader::from_reader(bytes);
+    let mut buffer = Vec::new();
+    loop {
+        let (namespace, event) = reader.read_resolved_event_into(&mut buffer).ok()?;
+        let in_manifest = in_namespace(&namespace, MANIFEST_NS);
+        match event {
+            Event::Start(start) | Event::Empty(start)
+                if in_manifest && start.local_name().as_ref() == b"file-entry" =>
+            {
+                let mut full_path = None;
+                let mut media_type = None;
+                for attribute in start.attributes() {
+                    let attribute = attribute.ok()?;
+                    let (namespace, local) = reader.resolver().resolve_attribute(attribute.key);
+                    if !in_namespace(&namespace, MANIFEST_NS) {
+                        continue;
+                    }
+                    let value = attribute
+                        .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                        .ok()?
+                        .into_owned();
+                    match local.as_ref() {
+                        b"full-path" => full_path = Some(value),
+                        b"media-type" => media_type = Some(value),
+                        _ => {}
+                    }
+                }
+                if let (Some("/"), Some(media_type)) = (full_path.as_deref(), media_type) {
+                    return Some(media_type.into_bytes());
+                }
+            }
+            Event::Eof => return None,
+            _ => {}
+        }
+        buffer.clear();
     }
 }
 
