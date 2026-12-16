@@ -15,6 +15,45 @@ pub const SCHEMA_LOCK_SHA256: &str =
     "7e15ecc4a164bd00837c77d600357e562bc21a6f14f8c0785a204545af18ad56";
 const RNG_NAMESPACE: &[u8] = b"http://relaxng.org/ns/structure/1.0";
 
+/// The schema lock compiled into this executable, for [`SchemaCatalog::embedded`].
+const EMBEDDED_LOCK: &[u8] = include_bytes!("../../../schemas/schema-lock.json");
+/// The schema files the lock pins, keyed by their `localPath`, compiled into
+/// this executable for [`SchemaCatalog::embedded`].
+const EMBEDDED_ASSETS: &[(&str, &[u8])] = &[
+    (
+        "schemas/odf/1.1/OpenDocument-v1.1-schema.rng",
+        include_bytes!("../../../schemas/odf/1.1/OpenDocument-v1.1-schema.rng"),
+    ),
+    (
+        "schemas/odf/1.1/OpenDocument-v1.1-manifest-schema.rng",
+        include_bytes!("../../../schemas/odf/1.1/OpenDocument-v1.1-manifest-schema.rng"),
+    ),
+    (
+        "schemas/odf/1.2/OpenDocument-v1.2-schema.rng",
+        include_bytes!("../../../schemas/odf/1.2/OpenDocument-v1.2-schema.rng"),
+    ),
+    (
+        "schemas/odf/1.2/OpenDocument-v1.2-manifest-schema.rng",
+        include_bytes!("../../../schemas/odf/1.2/OpenDocument-v1.2-manifest-schema.rng"),
+    ),
+    (
+        "schemas/odf/1.3/OpenDocument-v1.3-schema.rng",
+        include_bytes!("../../../schemas/odf/1.3/OpenDocument-v1.3-schema.rng"),
+    ),
+    (
+        "schemas/odf/1.3/OpenDocument-v1.3-manifest-schema.rng",
+        include_bytes!("../../../schemas/odf/1.3/OpenDocument-v1.3-manifest-schema.rng"),
+    ),
+    (
+        "schemas/odf/1.4/OpenDocument-v1.4-schema.rng",
+        include_bytes!("../../../schemas/odf/1.4/OpenDocument-v1.4-schema.rng"),
+    ),
+    (
+        "schemas/odf/1.4/OpenDocument-v1.4-manifest-schema.rng",
+        include_bytes!("../../../schemas/odf/1.4/OpenDocument-v1.4-manifest-schema.rng"),
+    ),
+];
+
 /// A schema asset identity that carries no underlying engine types.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaAssetIdentity {
@@ -38,11 +77,21 @@ struct SchemaAsset {
     includes: Vec<String>,
 }
 
-/// A fixed catalog whose lock identity, six assets, and routing completeness
+/// Where a catalog's schema bytes come from.
+#[derive(Debug, Clone)]
+enum AssetSource {
+    /// Files under a repository root, re-read and re-verified on every read.
+    Repository(PathBuf),
+    /// The bytes compiled into this executable, verified once when the
+    /// catalog was built.
+    Embedded,
+}
+
+/// A fixed catalog whose lock identity, eight assets, and routing completeness
 /// have already been verified.
 #[derive(Debug, Clone)]
 pub struct SchemaCatalog {
-    repository_root: PathBuf,
+    source: AssetSource,
     assets: BTreeMap<(OdfVersion, SchemaRole), SchemaAsset>,
 }
 
@@ -62,11 +111,29 @@ impl SchemaCatalog {
         let lock_bytes = std::fs::read(&lock_path)
             .map_err(|_| AdapterError::tool_failure(DiagnosticCode::OdfSchemaAssetMissing, None))?;
         let lock = parse_fixed_lock(&lock_bytes)?;
-        let assets = validate_lock_assets(repository_root, lock)?;
-        Ok(Self {
-            repository_root: repository_root.to_path_buf(),
-            assets,
-        })
+        let source = AssetSource::Repository(repository_root.to_path_buf());
+        let assets = validate_lock_assets(&source, lock)?;
+        Ok(Self { source, assets })
+    }
+
+    /// Builds the catalog from the schema lock and schema files compiled into
+    /// this executable, so no file is read at run time.
+    ///
+    /// The bytes are checked once, here, against the same pins as
+    /// [`Self::load_from_repository_root`] checks the files on disk: the
+    /// lock's SHA-256, then each asset's length, SHA-256, and reference
+    /// policy.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed when the embedded lock or an embedded asset does not
+    /// match its pin, an asset the lock lists is not embedded, or routing is
+    /// incomplete.
+    pub fn embedded() -> Result<Self, AdapterError> {
+        let lock = parse_fixed_lock(EMBEDDED_LOCK)?;
+        let source = AssetSource::Embedded;
+        let assets = validate_lock_assets(&source, lock)?;
+        Ok(Self { source, assets })
     }
 
     /// Returns the pinned lock revision.
@@ -83,8 +150,11 @@ impl SchemaCatalog {
             .map(|asset| &asset.identity)
     }
 
-    /// Re-reads and re-verifies the given asset; schema bytes are never
-    /// cached without re-checking their hash.
+    /// Returns the given asset's verified text. A catalog loaded from a
+    /// repository root re-reads and re-verifies the file on every call, so
+    /// schema bytes read from disk are never cached without re-checking their
+    /// hash; an embedded catalog returns the bytes it verified when it was
+    /// built.
     ///
     /// # Errors
     ///
@@ -99,7 +169,12 @@ impl SchemaCatalog {
         let asset = self.assets.get(&(version, role)).ok_or_else(|| {
             AdapterError::tool_failure(DiagnosticCode::OdfSchemaAssetMissing, None)
         })?;
-        let bytes = read_and_verify_asset(&self.repository_root, asset)?;
+        let bytes = match &self.source {
+            AssetSource::Repository(repository_root) => {
+                read_and_verify_asset(repository_root, asset)?
+            }
+            AssetSource::Embedded => embedded_asset_bytes(asset)?.to_vec(),
+        };
         let text = String::from_utf8(bytes).map_err(|_| {
             AdapterError::tool_failure(
                 DiagnosticCode::OdfValidatorFailure,
@@ -173,7 +248,7 @@ fn parse_fixed_lock(bytes: &[u8]) -> Result<SchemaLock, AdapterError> {
 }
 
 fn validate_lock_assets(
-    repository_root: &Path,
+    source: &AssetSource,
     lock: SchemaLock,
 ) -> Result<BTreeMap<(OdfVersion, SchemaRole), SchemaAsset>, AdapterError> {
     let mut assets = BTreeMap::new();
@@ -224,9 +299,27 @@ fn validate_lock_assets(
         ));
     }
     for asset in assets.values() {
-        read_and_verify_asset(repository_root, asset)?;
+        match source {
+            AssetSource::Repository(repository_root) => {
+                read_and_verify_asset(repository_root, asset)?;
+            }
+            AssetSource::Embedded => verify_asset_bytes(asset, embedded_asset_bytes(asset)?)?,
+        }
     }
     Ok(assets)
+}
+
+fn embedded_asset_bytes(asset: &SchemaAsset) -> Result<&'static [u8], AdapterError> {
+    EMBEDDED_ASSETS
+        .iter()
+        .find(|(path, _)| Path::new(path) == asset.identity.local_path)
+        .map(|(_, bytes)| *bytes)
+        .ok_or_else(|| {
+            AdapterError::tool_failure(
+                DiagnosticCode::OdfSchemaAssetMissing,
+                Some(&asset.identity.asset_id),
+            )
+        })
 }
 
 fn read_and_verify_asset(
@@ -355,6 +448,38 @@ mod tests {
                 assert_eq!(text.len() as u64, asset.bytes);
             }
         }
+    }
+
+    #[test]
+    fn the_embedded_catalog_verifies_and_compiles_all_eight_schemas() {
+        let catalog = SchemaCatalog::embedded().unwrap();
+        assert_eq!(catalog.lock_revision(), SCHEMA_LOCK_REVISION);
+        let mut compiled = 0;
+        for version in OdfVersion::ALL.iter().copied() {
+            for role in [SchemaRole::Document, SchemaRole::Manifest] {
+                let schema = catalog.compile(version, role).unwrap();
+                assert_eq!(schema.identity().odf_version, version);
+                assert_eq!(schema.identity().role, role);
+                compiled += 1;
+            }
+        }
+        assert_eq!(compiled, 8);
+    }
+
+    #[test]
+    fn every_embedded_file_is_one_the_lock_pins() {
+        let lock = parse_fixed_lock(EMBEDDED_LOCK).unwrap();
+        let pinned: BTreeSet<PathBuf> = lock
+            .assets
+            .iter()
+            .map(|asset| asset.local_path.clone())
+            .collect();
+        let embedded: BTreeSet<PathBuf> = EMBEDDED_ASSETS
+            .iter()
+            .map(|(path, _)| PathBuf::from(path))
+            .collect();
+        assert_eq!(embedded.len(), EMBEDDED_ASSETS.len());
+        assert_eq!(embedded, pinned);
     }
 
     #[test]
