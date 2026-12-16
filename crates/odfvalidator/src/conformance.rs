@@ -18,13 +18,16 @@
 //! 6. the manifest: presence (row 18), preflight, the manifest reader, its
 //!    encryption marker (row 8);
 //! 7. the root `content.xml`, `styles.xml`, `meta.xml` and `settings.xml`:
-//!    read, preflight, root element (row 15); then row 16;
-//! 8. the version;
+//!    read, preflight, root element (row 15); then row 16. A formula's
+//!    `content.xml` is not read (row 28);
+//! 8. the version; then the sub-documents the manifest declares (rows 27 to
+//!    29), each one's parts as in step 7 and its own version;
 //! 9. the package rows that need the version or the manifest (17, 19 to 22,
 //!    24 to 26); the signature warnings (row 31);
 //! 10. the generator;
-//! 11. the schemas, part by part, after foreign-content filtering where row
-//!     35 asks for it;
+//! 11. the schemas, part by part, the root document's and then each
+//!     sub-document's with its own version, after foreign-content filtering
+//!     where row 35 asks for it;
 //! 12. the status.
 //!
 //! Anything that stops validation makes the report undetermined with that one
@@ -84,9 +87,9 @@ const META_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
 /// SHA-256 of zero bytes: the hash `RawEntry` gives an absent extra field.
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
-/// The root parts, with the local name of the `office:` element each must
-/// have as its root.
-const ROOT_PARTS: [(XmlPart, &str, &[u8]); 4] = [
+/// The parts of a document, the root document or a sub-document, with the
+/// local name of the `office:` element each must have as its root.
+const DOCUMENT_PARTS: [(XmlPart, &str, &[u8]); 4] = [
     (XmlPart::Content, "content.xml", b"document-content"),
     (XmlPart::Styles, "styles.xml", b"document-styles"),
     (XmlPart::Meta, "meta.xml", b"document-meta"),
@@ -99,6 +102,23 @@ const ENCRYPTION_FLAGS: u16 = 0x0001 | 0x0040 | 0x2000;
 
 /// The cause of a signature file's warning (row 31).
 const CAUSE_SIGNATURE: &str = "SIGNATURE";
+
+/// The cause of a formula `content.xml`'s warning (row 28).
+const CAUSE_MATHML: &str = "MATHML";
+
+const FORMULA: &str = "application/vnd.oasis.opendocument.formula";
+
+/// The media types that make a manifest directory entry a sub-document
+/// (row 27), after [`sub_document_media_type`] removes an old `x-`: the ODF
+/// Toolkit validator's list. Templates are not among them.
+const SUB_DOCUMENT_MEDIA_TYPES: [&str; 6] = [
+    "application/vnd.oasis.opendocument.text",
+    "application/vnd.oasis.opendocument.graphics",
+    "application/vnd.oasis.opendocument.spreadsheet",
+    "application/vnd.oasis.opendocument.presentation",
+    FORMULA,
+    "application/vnd.oasis.opendocument.chart",
+];
 
 /// The parts whose `office:version` decides the version: the first of these
 /// that exists.
@@ -403,13 +423,21 @@ struct ManifestRead {
     model: Option<Result<ManifestReport, PackageError>>,
 }
 
-/// A root part as step 7 read it.
-struct RootPart {
+/// A part of the root document or of a sub-document, as step 7 read it.
+struct Part {
     xml_part: XmlPart,
-    name: &'static str,
+    /// The entry name: the sub-document's directory, then the file name.
+    name: String,
     bytes: Vec<u8>,
     /// It passed the preflight, so it is schema-validated.
     well_formed: bool,
+}
+
+/// The root document or a sub-document (row 27).
+struct Document {
+    parts: Vec<Part>,
+    /// The version its schemas are selected for.
+    version: OdfVersion,
 }
 
 struct Run<'a, R> {
@@ -610,66 +638,57 @@ impl<R: Read + Seek> Run<'_, R> {
         }
 
         // 7. The root parts; row 15; row 16.
-        let mut root_parts = Vec::new();
-        for (xml_part, name, root_local_name) in ROOT_PARTS {
-            let Some(entry) = by_name.get(name).copied() else {
-                continue;
-            };
-            let bytes = self.read_entry(entry)?;
-            let well_formed = match preflight_xml_for_part(&bytes, name, self.control) {
-                Ok(_) => true,
-                Err(error) => {
-                    self.part_error(error, name, Region::Other)?;
-                    false
-                }
-            };
-            if well_formed && !has_office_root(&bytes, root_local_name) {
-                self.error("ODF_ROOT_ELEMENT_INVALID", Region::Other, Some(name));
-            }
-            root_parts.push(RootPart {
-                xml_part,
-                name,
-                bytes,
-                well_formed,
-            });
-        }
+        let root_formula = self.metadata.mimetype.as_deref() == Some(FORMULA);
+        let root_parts = self.read_parts(&by_name, "", root_formula)?;
         if !by_name.contains_key("content.xml") && !by_name.contains_key("styles.xml") {
             self.error("ODF_DOCUMENT_PARTS_ABSENT", Region::Other, None);
         }
 
         // 8. The version.
-        let routing = VERSION_PARTS
-            .iter()
-            .find_map(|wanted| root_parts.iter().find(|part| part.xml_part == *wanted));
-        let declared = routing.and_then(|part| first_office_document_version(&part.bytes));
+        let (routing, declared) = declared_version(&root_parts);
         self.metadata.odf_version = Some(
             declared
                 .clone()
                 .unwrap_or_else(|| OdfVersion::V1_1.as_str().to_owned()),
         );
-        let version = match self.options.schema {
-            SchemaSelection::Force(version) => version,
-            SchemaSelection::Declared => match &declared {
-                None => OdfVersion::V1_1,
-                Some(value) => match parse_version(value) {
-                    Some(version) => version,
-                    None => {
-                        return Err(stop(
-                            "ODF_VERSION_UNSUPPORTED",
-                            routing.map(|part| part.name),
-                        ));
-                    }
-                },
-            },
-        };
+        let version = self.selected_version(declared.as_deref(), routing)?;
+        // The sub-documents (rows 27 to 29): each one's parts as in step 7,
+        // then its own version as above.
+        let mut documents = vec![Document {
+            parts: root_parts,
+            version,
+        }];
+        if let Some(model) = &manifest_model {
+            let mut selected = BTreeSet::new();
+            for entry in &model.file_entries {
+                let directory = entry.full_path.as_str();
+                if directory == "/" || !directory.ends_with('/') {
+                    continue;
+                }
+                let Some(media_type) = sub_document_media_type(&entry.media_type) else {
+                    continue;
+                };
+                if !selected.insert(directory) {
+                    continue;
+                }
+                let parts = self.read_parts(&by_name, directory, media_type == FORMULA)?;
+                let (routing, declared) = declared_version(&parts);
+                let version = self.selected_version(declared.as_deref(), routing)?;
+                documents.push(Document { parts, version });
+            }
+        }
 
         // 9. Package rows.
         // Row 17: every entry that must be read has been, so any other
         // entry with another method is one the report does not read.
+        let read = documents
+            .iter()
+            .flat_map(|document| document.parts.iter().map(|part| part.name.as_str()))
+            .collect::<BTreeSet<_>>();
         for entry in &raw.entries {
             let must_read = entry.name == MIMETYPE
                 || entry.name == MANIFEST
-                || ROOT_PARTS.iter().any(|(_, name, _)| entry.name == *name);
+                || read.contains(entry.name.as_str());
             if !must_read && !matches!(entry.compression_method, 0 | 8) {
                 self.diagnostics.push(ConformanceDiagnostic {
                     message: "An entry is neither stored nor deflated".to_owned(),
@@ -797,7 +816,8 @@ impl<R: Read + Seek> Run<'_, R> {
         }
 
         // 10. The generator.
-        self.metadata.generator = root_parts
+        self.metadata.generator = documents[0]
+            .parts
             .iter()
             .find(|part| part.xml_part == XmlPart::Meta && part.well_formed)
             .and_then(|part| generator(&part.bytes));
@@ -805,21 +825,101 @@ impl<R: Read + Seek> Run<'_, R> {
         // 11. The schemas.
         self.check()?;
         let catalog = adapter(SchemaCatalog::embedded)?;
-        // Row 35: extended conformance always filters foreign content; strict
-        // conformance does too for ODF 1.1. The manifest never is.
-        let filters =
-            self.options.conformance == Conformance::Extended || version <= OdfVersion::V1_1;
         if let Some(bytes) = &manifest_xml {
             let schema = adapter(|| catalog.compile(version, SchemaRole::Manifest))?;
-            self.validate_part(&schema, XmlPart::Manifest, bytes, false)?;
+            self.validate_part(&schema, XmlPart::Manifest, MANIFEST, bytes, false)?;
         }
-        if root_parts.iter().any(|part| part.well_formed) {
-            let schema = adapter(|| catalog.compile(version, SchemaRole::Document))?;
-            for part in root_parts.iter().filter(|part| part.well_formed) {
-                self.validate_part(&schema, part.xml_part, &part.bytes, filters)?;
+        // One document schema per version, compiled when first needed.
+        let mut schemas = Vec::<(OdfVersion, OdfSchema)>::new();
+        for document in &documents {
+            // Row 35, for the version the document is validated with:
+            // extended conformance always filters foreign content; strict
+            // conformance does too for ODF 1.1. The manifest never is.
+            let filters = self.options.conformance == Conformance::Extended
+                || document.version <= OdfVersion::V1_1;
+            for part in document.parts.iter().filter(|part| part.well_formed) {
+                let index = match schemas
+                    .iter()
+                    .position(|(version, _)| *version == document.version)
+                {
+                    Some(index) => index,
+                    None => {
+                        let schema =
+                            adapter(|| catalog.compile(document.version, SchemaRole::Document))?;
+                        schemas.push((document.version, schema));
+                        schemas.len() - 1
+                    }
+                };
+                self.validate_part(
+                    &schemas[index].1,
+                    part.xml_part,
+                    &part.name,
+                    &part.bytes,
+                    filters,
+                )?;
             }
         }
         Ok(())
+    }
+
+    /// Reads the parts of the document in `directory` (empty for the root
+    /// document) that exist: read (row 9), preflight (rows 6 and 11), root
+    /// element (row 15). A formula's `content.xml` is not read at all: it
+    /// gets a warning instead (row 28).
+    fn read_parts(
+        &mut self,
+        by_name: &BTreeMap<&str, &RawEntry>,
+        directory: &str,
+        formula: bool,
+    ) -> Result<Vec<Part>, Abort> {
+        let mut parts = Vec::new();
+        for (xml_part, file, root_local_name) in DOCUMENT_PARTS {
+            let name = format!("{directory}{file}");
+            let Some(entry) = by_name.get(name.as_str()).copied() else {
+                continue;
+            };
+            if formula && xml_part == XmlPart::Content {
+                self.warning("ODF_PART_NOT_VALIDATED", &name, CAUSE_MATHML);
+                continue;
+            }
+            let bytes = self.read_entry(entry)?;
+            let well_formed = match preflight_xml_for_part(&bytes, &name, self.control) {
+                Ok(_) => true,
+                Err(error) => {
+                    self.part_error(error, &name, Region::Other)?;
+                    false
+                }
+            };
+            if well_formed && !has_office_root(&bytes, root_local_name) {
+                self.error("ODF_ROOT_ELEMENT_INVALID", Region::Other, Some(&name));
+            }
+            parts.push(Part {
+                xml_part,
+                name,
+                bytes,
+                well_formed,
+            });
+        }
+        Ok(parts)
+    }
+
+    /// The version a document's schemas are selected for: the forced one,
+    /// otherwise the declared one, otherwise 1.1. A declared version
+    /// without a schema stops validation (row 7).
+    fn selected_version(
+        &self,
+        declared: Option<&str>,
+        routing: Option<&str>,
+    ) -> Result<OdfVersion, Abort> {
+        match self.options.schema {
+            SchemaSelection::Force(version) => Ok(version),
+            SchemaSelection::Declared => match declared {
+                None => Ok(OdfVersion::V1_1),
+                Some(value) => {
+                    parse_version(value).ok_or_else(|| stop("ODF_VERSION_UNSUPPORTED", routing))
+                }
+            },
+        }
     }
 
     /// Reads a part that must be read. A method other than stored or
@@ -876,10 +976,10 @@ impl<R: Read + Seek> Run<'_, R> {
         &mut self,
         schema: &OdfSchema,
         xml_part: XmlPart,
+        name: &str,
         bytes: &[u8],
         filter: bool,
     ) -> Result<(), Abort> {
-        let name = xml_part.as_str();
         self.check()?;
         // The preflight accepts UTF-8 only.
         let xml =
@@ -898,7 +998,13 @@ impl<R: Read + Seek> Run<'_, R> {
         } else {
             xml
         };
-        let report = adapter(|| schema.validate(xml_part, xml))?;
+        // The adapter knows the part by its file name only.
+        let report = adapter(|| schema.validate(xml_part, xml)).map_err(|mut abort| {
+            if abort.diagnostic.part.is_some() {
+                abort.diagnostic.part = Some(name.to_owned());
+            }
+            abort
+        })?;
         self.check()?;
         let region = if xml_part == XmlPart::Manifest {
             Region::Manifest
@@ -929,7 +1035,7 @@ impl<R: Read + Seek> Run<'_, R> {
         }
         self.schema_invalid |= !report.schema_valid;
         self.parts.push(PartVerdict {
-            part: report.part,
+            part: name.to_owned(),
             schema_asset_id: report.schema_asset_id,
             schema_valid: report.schema_valid,
         });
@@ -972,6 +1078,35 @@ fn read_payload(
         return Err(part_error("ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR"));
     }
     Ok(bytes)
+}
+
+/// The sub-document media type `media_type` declares (row 27), or `None`.
+/// Like the ODF Toolkit validator, an `x-` at the 13th and 14th characters
+/// (`application/x-vnd...`) is removed first.
+fn sub_document_media_type(media_type: &str) -> Option<&'static str> {
+    let bytes = media_type.as_bytes();
+    let stripped;
+    let bytes = if bytes.len() > 14 && &bytes[12..14] == b"x-" {
+        stripped = [&bytes[..12], &bytes[14..]].concat();
+        stripped.as_slice()
+    } else {
+        bytes
+    };
+    SUB_DOCUMENT_MEDIA_TYPES
+        .into_iter()
+        .find(|candidate| candidate.as_bytes() == bytes)
+}
+
+/// The part whose `office:version` a document declares, and that value: the
+/// first of `meta.xml`, `settings.xml` and `content.xml` that was read.
+fn declared_version(parts: &[Part]) -> (Option<&str>, Option<String>) {
+    let routing = VERSION_PARTS
+        .iter()
+        .find_map(|wanted| parts.iter().find(|part| part.xml_part == *wanted));
+    (
+        routing.map(|part| part.name.as_str()),
+        routing.and_then(|part| first_office_document_version(&part.bytes)),
+    )
 }
 
 /// A file under `META-INF/` whose name contains `signatures` (row 31).

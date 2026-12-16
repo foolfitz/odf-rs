@@ -346,6 +346,58 @@ fn without(mut entries: Vec<Entry>, name: &str) -> Vec<Entry> {
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n not really a picture";
 
+const SPREADSHEET: &str = "application/vnd.oasis.opendocument.spreadsheet";
+const FORMULA_TYPE: &str = "application/vnd.oasis.opendocument.formula";
+
+/// A spreadsheet `content.xml` with one cell holding `cell`.
+fn spreadsheet_content(version: &str, cell: &str) -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content {} "#,
+            r#"xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" office:version="{}">"#,
+            r#"<office:body><office:spreadsheet><table:table table:name="S"><table:table-column/>"#,
+            r#"<table:table-row><table:table-cell>{}</table:table-cell></table:table-row>"#,
+            r#"</table:table></office:spreadsheet></office:body></office:document-content>"#
+        ),
+        DOCUMENT_NAMESPACES, version, cell
+    )
+}
+
+/// MathML as a formula object's `content.xml`: without a DOCTYPE, as
+/// LibreOffice writes it, or with one, as OpenOffice.org did.
+fn mathml(doctype: bool) -> &'static str {
+    if doctype {
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+            r#"<!DOCTYPE math:math PUBLIC "-//OpenOffice.org//DTD Modified W3C MathML 1.01//EN" "math.dtd">"#,
+            r#"<math:math xmlns:math="http://www.w3.org/1998/Math/MathML"><math:mi>x</math:mi></math:math>"#
+        )
+    } else {
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+            r#"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mi>x</mi>"#,
+            r#"<annotation encoding="StarMath 5.0">x</annotation></semantics></math>"#
+        )
+    }
+}
+
+/// `document(version)` with a sub-document of `media_type` in `Object 1/`
+/// holding `files`, all of them listed in the manifest.
+fn with_object(version: &str, media_type: &str, files: &[(&str, &str)]) -> Vec<Entry> {
+    let mut listed = file_entry("Object 1/", media_type);
+    for (file, _) in files {
+        listed.push_str(&file_entry(&format!("Object 1/{file}"), "text/xml"));
+    }
+    let mut entries = with(
+        document(version),
+        Entry::stored(MANIFEST, manifest(version, &listed)),
+    );
+    for (file, data) in files {
+        entries.push(Entry::stored(&format!("Object 1/{file}"), data));
+    }
+    entries
+}
+
 // The controls: the synthetic documents and the valid fixture are valid,
 // so a test that expects a finding cannot pass on a broken base.
 
@@ -1041,6 +1093,267 @@ fn row_26_a_file_listed_twice_is_an_error_from_odf_1_2_and_nothing_before() {
             },
         );
         assert_eq!(findings(&report), expected);
+    }
+}
+
+#[test]
+fn row_27_a_sub_document_is_validated_and_its_parts_are_named_by_directory() {
+    let cell = "<text:p>1</text:p>";
+    let error = "<text:p>1</text:p><text:no-such-element/>";
+    for version in ["1.2", "1.3"] {
+        for options in [strict(), extended()] {
+            // The control.
+            let good = spreadsheet_content(version, cell);
+            let good_styles = styles(version);
+            let files = [
+                ("content.xml", good.as_str()),
+                ("styles.xml", good_styles.as_str()),
+            ];
+            let report = package_report(&with_object(version, SPREADSHEET, &files), options);
+            assert_status(&report, Status::Valid);
+            assert!(report.diagnostics.is_empty(), "{}", json(&report));
+            assert_eq!(
+                validated(&report),
+                [
+                    MANIFEST,
+                    "content.xml",
+                    "styles.xml",
+                    "Object 1/content.xml",
+                    "Object 1/styles.xml"
+                ],
+                "{}",
+                json(&report)
+            );
+
+            // A schema error (row 14).
+            let bad = spreadsheet_content(version, error);
+            let files = [
+                ("content.xml", bad.as_str()),
+                ("styles.xml", good_styles.as_str()),
+            ];
+            let report = package_report(&with_object(version, SPREADSHEET, &files), options);
+            assert_status(&report, Status::Invalid);
+            assert_errors_in(&report, Region::Other);
+            assert!(
+                report.diagnostics.iter().all(|diagnostic| {
+                    diagnostic.code == "ODF_SCHEMA_INVALID"
+                        && diagnostic.part.as_deref() == Some("Object 1/content.xml")
+                }),
+                "{}",
+                json(&report)
+            );
+
+            // Rows 11 and 15 apply too.
+            let files = [
+                ("content.xml", "<office:document-content"),
+                ("styles.xml", good.as_str()),
+            ];
+            let report = package_report(&with_object(version, SPREADSHEET, &files), options);
+            assert_status(&report, Status::Invalid);
+            assert_eq!(
+                findings(&report)
+                    .into_iter()
+                    .filter(|finding| finding.0 != "ODF_SCHEMA_INVALID")
+                    .collect::<Vec<_>>(),
+                [
+                    (
+                        "XML_MALFORMED",
+                        Severity::Error,
+                        Region::Other,
+                        Some("Object 1/content.xml")
+                    ),
+                    (
+                        "ODF_ROOT_ELEMENT_INVALID",
+                        Severity::Error,
+                        Region::Other,
+                        Some("Object 1/styles.xml")
+                    ),
+                ],
+                "{}",
+                json(&report)
+            );
+            assert!(!validated(&report).contains(&"Object 1/content.xml"));
+            assert!(validated(&report).contains(&"Object 1/styles.xml"));
+        }
+    }
+}
+
+#[test]
+fn row_27_an_old_x_media_type_declares_a_sub_document_and_a_template_does_not() {
+    let bad = spreadsheet_content("1.3", "<text:no-such-element/>");
+    let files = [("content.xml", bad.as_str())];
+    for media_type in [
+        SPREADSHEET,
+        "application/x-vnd.oasis.opendocument.spreadsheet",
+    ] {
+        let report = package_report(&with_object("1.3", media_type, &files), strict());
+        assert_status(&report, Status::Invalid);
+        assert_errors_in(&report, Region::Other);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.part.as_deref() == Some("Object 1/content.xml")),
+            "{}",
+            json(&report)
+        );
+    }
+    for media_type in [
+        "application/vnd.oasis.opendocument.spreadsheet-template",
+        "application/vnd.oasis.opendocument.x-spreadsheet",
+        "application/x-vnd.oasis.opendocument.spreadsheet-template",
+    ] {
+        let report = package_report(&with_object("1.3", media_type, &files), strict());
+        assert_status(&report, Status::Valid);
+        assert!(report.diagnostics.is_empty(), "{}", json(&report));
+    }
+}
+
+#[test]
+fn row_27_a_sub_document_is_validated_with_its_own_version() {
+    // `text:drop-down` is new in ODF 1.3; it is on the second line.
+    let drop_down = |version: &str| {
+        content_with(
+            version,
+            "\n<text:p><text:drop-down text:name=\"d\"><text:label text:value=\"a\"/>a</text:drop-down></text:p>",
+        )
+    };
+    for options in [strict(), extended()] {
+        // Root 1.3, sub-document 1.2: the 1.2 schema does not know the
+        // element. With the root's version the error would be on the first
+        // line, at office:version.
+        let content = drop_down("1.2");
+        let report = package_report(
+            &with_object("1.3", TEXT, &[("content.xml", content.as_str())]),
+            options,
+        );
+        assert_status(&report, Status::Invalid);
+        assert!(
+            report.diagnostics.iter().all(|diagnostic| {
+                diagnostic.part.as_deref() == Some("Object 1/content.xml")
+                    && diagnostic.line == Some(2)
+            }),
+            "{}",
+            json(&report)
+        );
+        assert_eq!(report.odf_version.as_deref(), Some("1.3"));
+
+        // Root 1.2, sub-document 1.3: valid.
+        let content = drop_down("1.3");
+        let report = package_report(
+            &with_object("1.2", TEXT, &[("content.xml", content.as_str())]),
+            options,
+        );
+        assert_status(&report, Status::Valid);
+        assert!(report.diagnostics.is_empty(), "{}", json(&report));
+        assert_eq!(report.odf_version.as_deref(), Some("1.2"));
+    }
+
+    // Row 7: a sub-document version without a schema stops validation,
+    // unless a version is forced.
+    let content = content("1.5");
+    let entries = with_object("1.3", TEXT, &[("content.xml", content.as_str())]);
+    let report = package_report(&entries, strict());
+    let diagnostic = assert_stopped(&report, UndeterminedKind::Other, "ODF_VERSION_UNSUPPORTED");
+    assert_eq!(diagnostic.part.as_deref(), Some("Object 1/content.xml"));
+    assert_eq!(report.odf_version.as_deref(), Some("1.3"));
+    let forced = package_report(
+        &entries,
+        options(
+            Conformance::Strict,
+            SchemaSelection::Force(OdfVersion::V1_3),
+        ),
+    );
+    assert_status(&forced, Status::Invalid);
+    assert!(
+        forced
+            .diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.part.as_deref() == Some("Object 1/content.xml")),
+        "{}",
+        json(&forced)
+    );
+}
+
+#[test]
+fn row_28_a_formula_content_is_not_read_and_is_a_warning() {
+    let warning = |part| {
+        [(
+            "ODF_PART_NOT_VALIDATED",
+            Severity::Warning,
+            Region::Other,
+            Some(part),
+        )]
+    };
+    for doctype in [false, true] {
+        for media_type in [FORMULA_TYPE, "application/x-vnd.oasis.opendocument.formula"] {
+            for options in [strict(), extended()] {
+                let entries = with_object("1.3", media_type, &[("content.xml", mathml(doctype))]);
+                let report = package_report(&entries, options);
+                assert_status(&report, Status::Valid);
+                assert_eq!(
+                    findings(&report),
+                    warning("Object 1/content.xml"),
+                    "{}",
+                    json(&report)
+                );
+                assert_eq!(report.diagnostics[0].cause.as_deref(), Some("MATHML"));
+                assert!(!validated(&report).contains(&"Object 1/content.xml"));
+            }
+        }
+
+        // The root document is a formula: row 15 does not apply either. Its
+        // version comes from meta.xml, as content.xml is not read.
+        let listed = file_entry("meta.xml", "text/xml");
+        let entries = vec![
+            Entry::stored(MIMETYPE, FORMULA_TYPE),
+            Entry::stored("content.xml", mathml(doctype)),
+            Entry::stored("styles.xml", styles("1.3")),
+            Entry::stored("meta.xml", meta("1.3", "test")),
+            Entry::stored(MANIFEST, typed_manifest("1.3", FORMULA_TYPE, &listed)),
+        ];
+        for options in [strict(), extended()] {
+            let report = package_report(&entries, options);
+            assert_status(&report, Status::Valid);
+            assert_eq!(
+                findings(&report),
+                warning("content.xml"),
+                "{}",
+                json(&report)
+            );
+            assert_eq!(report.diagnostics[0].cause.as_deref(), Some("MATHML"));
+            assert_eq!(validated(&report), [MANIFEST, "styles.xml", "meta.xml"]);
+            assert_eq!(report.odf_version.as_deref(), Some("1.3"));
+        }
+    }
+}
+
+#[test]
+fn row_29_other_and_undeclared_directories_are_not_checked() {
+    for version in ["1.1", "1.3"] {
+        // Declared with another media type.
+        let entries = with_object(
+            version,
+            "application/vnd.sun.star.oleobject",
+            &[("content.xml", "<not xml")],
+        );
+        let report = package_report(&entries, strict());
+        assert_status(&report, Status::Valid);
+        assert!(report.diagnostics.is_empty(), "{}", json(&report));
+
+        // Not declared: only the file is listed.
+        let mut entries = with(
+            document(version),
+            Entry::stored(
+                MANIFEST,
+                manifest(version, &file_entry("Object 2/content.xml", "text/xml")),
+            ),
+        );
+        entries.push(Entry::stored("Object 2/content.xml", "<not xml"));
+        let report = package_report(&entries, strict());
+        assert_status(&report, Status::Valid);
+        assert!(report.diagnostics.is_empty(), "{}", json(&report));
+        assert_eq!(validated(&report), [MANIFEST, "content.xml", "styles.xml"]);
     }
 }
 

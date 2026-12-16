@@ -8,8 +8,8 @@
 //! not know stops validation (row 4): a new code must never turn into a
 //! verdict by default.
 //!
-//! The rows are those of the disposition table the report implements; rows 23
-//! and 27 to 29 are not implemented yet.
+//! The rows are those of the disposition table the report implements; row 23
+//! is not implemented yet.
 
 /// What a code does to the report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,10 +286,10 @@ pub fn disposition(code: &str) -> Disposition {
             "The manifest has more than one entry for the same file",
         ),
 
-        // Row 31: a part the report neither reads nor rejects; the cause
-        // says what it is.
+        // Rows 28 and 31: a part the report neither reads nor rejects; the
+        // cause says which (MATHML or SIGNATURE).
         "ODF_PART_NOT_VALIDATED" => warning(
-            31,
+            28,
             "The part is not validated: this validator has no schema for it",
         ),
 
