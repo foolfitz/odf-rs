@@ -1996,6 +1996,46 @@ fn row_35_strict_filters_foreign_content_for_odf_1_1_only() {
     }
 }
 
+/// A 1.1 text document whose root parts declare no version.
+fn undeclared() -> Vec<Entry> {
+    let strip = |xml: String| xml.replace(r#" office:version="1.1""#, "");
+    vec![
+        Entry::stored(MIMETYPE, TEXT),
+        Entry::stored("content.xml", strip(content("1.1"))),
+        Entry::stored("styles.xml", strip(styles("1.1"))),
+        Entry::stored("meta.xml", strip(meta("1.1", "test"))),
+        Entry::stored(
+            MANIFEST,
+            manifest("1.1", &file_entry("meta.xml", "text/xml")),
+        ),
+    ]
+}
+
+#[test]
+fn odf_version_is_the_declaration_and_none_without_one() {
+    let report = package_report(&undeclared(), strict());
+    assert_status(&report, Status::Valid);
+    assert_eq!(report.odf_version, None, "{}", json(&report));
+    assert!(
+        report
+            .parts
+            .iter()
+            .all(|part| part.schema_asset_id.starts_with("odf-1.1-")),
+        "{}",
+        json(&report)
+    );
+    // The control: the same document declaring 1.1.
+    let mut declared = document("1.1");
+    declared.push(Entry::stored("meta.xml", meta("1.1", "test")));
+    let report = package_report(&declared, strict());
+    assert_eq!(
+        report.odf_version.as_deref(),
+        Some("1.1"),
+        "{}",
+        json(&report)
+    );
+}
+
 #[test]
 fn generator_is_the_trimmed_text_of_the_first_meta_generator() {
     let report = file_report("corpus/CORPUS-ODT-MIN.odt", strict());

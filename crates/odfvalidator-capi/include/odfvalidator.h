@@ -133,9 +133,10 @@ int odfv_report_status(const odfv_report *report);
 int odfv_report_undetermined_kind(const odfv_report *report);
 
 /*
- * The ODF version the root document declares, for example "1.3", or "1.1"
- * if it declares none; force_version does not change it. NULL if it was not
- * established.
+ * The ODF version the root document declares, for example "1.3";
+ * force_version does not change it. NULL if the document declares none, or
+ * if validation stopped before the declaration was read. A document that
+ * declares none is validated against the ODF 1.1 schemas.
  */
 const char *odfv_report_odf_version(const odfv_report *report);
 

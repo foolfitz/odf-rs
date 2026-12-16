@@ -224,8 +224,10 @@ pub struct ConformanceReport {
     pub undetermined_kind: Option<UndeterminedKind>,
     /// The version the root document declares: the `office:version` of the
     /// first of `meta.xml`, `settings.xml` and `content.xml` that exists,
-    /// unchanged, or `1.1` when it declares none. A forced version does not
-    /// change it. `None` if validation stopped before it was read.
+    /// unchanged. `None` if it declares none, or if validation stopped
+    /// before it was read. A document that declares none is validated with
+    /// the ODF 1.1 schemas, which `parts[].schema_asset_id` shows. A forced
+    /// version does not change it.
     pub odf_version: Option<String>,
     /// The package media type as read: the `mimetype` entry, or the
     /// manifest's media type for `/` when there is no `mimetype` entry. Also
@@ -652,11 +654,7 @@ impl<R: Read + Seek> Run<'_, R> {
 
         // 8. The version.
         let (routing, declared) = declared_version(&root_parts);
-        self.metadata.odf_version = Some(
-            declared
-                .clone()
-                .unwrap_or_else(|| OdfVersion::V1_1.as_str().to_owned()),
-        );
+        self.metadata.odf_version.clone_from(&declared);
         let version = self.selected_version(declared.as_deref(), routing)?;
         // The sub-documents (rows 27 to 29): each one's parts as in step 7,
         // then its own version as above.

@@ -793,47 +793,53 @@ mod tests {
         }
     }
 
-    /// A ZIP archive of one stored entry.
-    fn stored_zip(name: &str, data: &[u8]) -> Vec<u8> {
-        let mut crc = 0xffff_ffff_u32;
-        for byte in data {
-            crc ^= u32::from(*byte);
-            for _ in 0..8 {
-                crc = if crc & 1 == 1 {
-                    (crc >> 1) ^ 0xedb8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        let crc = !crc;
-        let size = u32::try_from(data.len()).unwrap().to_le_bytes();
-        let name_len = u16::try_from(name.len()).unwrap().to_le_bytes();
+    /// A ZIP archive of stored entries, in order.
+    fn stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out = Vec::new();
-        out.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
-        out.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0x21, 0]);
-        out.extend_from_slice(&crc.to_le_bytes());
-        out.extend_from_slice(&size);
-        out.extend_from_slice(&size);
-        out.extend_from_slice(&name_len);
-        out.extend_from_slice(&[0, 0]);
-        out.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(data);
-        let central_offset = u32::try_from(out.len()).unwrap();
         let mut central = Vec::new();
-        central.extend_from_slice(&0x0201_4b50_u32.to_le_bytes());
-        central.extend_from_slice(&[20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0x21, 0]);
-        central.extend_from_slice(&crc.to_le_bytes());
-        central.extend_from_slice(&size);
-        central.extend_from_slice(&size);
-        central.extend_from_slice(&name_len);
-        central.extend_from_slice(&[0; 12]);
-        central.extend_from_slice(&0_u32.to_le_bytes());
-        central.extend_from_slice(name.as_bytes());
+        for (name, data) in entries {
+            let mut crc = 0xffff_ffff_u32;
+            for byte in *data {
+                crc ^= u32::from(*byte);
+                for _ in 0..8 {
+                    crc = if crc & 1 == 1 {
+                        (crc >> 1) ^ 0xedb8_8320
+                    } else {
+                        crc >> 1
+                    };
+                }
+            }
+            let crc = !crc;
+            let size = u32::try_from(data.len()).unwrap().to_le_bytes();
+            let name_len = u16::try_from(name.len()).unwrap().to_le_bytes();
+            let offset = u32::try_from(out.len()).unwrap();
+            out.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
+            out.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0x21, 0]);
+            out.extend_from_slice(&crc.to_le_bytes());
+            out.extend_from_slice(&size);
+            out.extend_from_slice(&size);
+            out.extend_from_slice(&name_len);
+            out.extend_from_slice(&[0, 0]);
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(data);
+            central.extend_from_slice(&0x0201_4b50_u32.to_le_bytes());
+            central.extend_from_slice(&[20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0x21, 0]);
+            central.extend_from_slice(&crc.to_le_bytes());
+            central.extend_from_slice(&size);
+            central.extend_from_slice(&size);
+            central.extend_from_slice(&name_len);
+            central.extend_from_slice(&[0; 12]);
+            central.extend_from_slice(&offset.to_le_bytes());
+            central.extend_from_slice(name.as_bytes());
+        }
+        let central_offset = u32::try_from(out.len()).unwrap();
         let central_len = u32::try_from(central.len()).unwrap();
+        let count = u16::try_from(entries.len()).unwrap().to_le_bytes();
         out.extend_from_slice(&central);
         out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
-        out.extend_from_slice(&[0, 0, 0, 0, 1, 0, 1, 0]);
+        out.extend_from_slice(&[0, 0, 0, 0]);
+        out.extend_from_slice(&count);
+        out.extend_from_slice(&count);
         out.extend_from_slice(&central_len.to_le_bytes());
         out.extend_from_slice(&central_offset.to_le_bytes());
         out.extend_from_slice(&[0, 0]);
@@ -920,7 +926,7 @@ mod tests {
             "odfvalidator-capi-{}-not-odf.odt",
             std::process::id()
         ));
-        std::fs::write(&path, stored_zip("mimetype", b"application/epub+zip")).unwrap();
+        std::fs::write(&path, stored_zip(&[("mimetype", b"application/epub+zip")])).unwrap();
         let c_path = CString::new(path.to_str().unwrap()).unwrap();
         let validator = validator();
         // SAFETY: live validator, valid C string.
@@ -952,6 +958,67 @@ mod tests {
         // SAFETY: created above on this thread.
         unsafe { odfv_validator_free(validator) };
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn odf_version_is_null_when_the_document_declares_none() {
+        let content = concat!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content "#,
+            r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" "#,
+            r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"{}>"#,
+            r#"<office:body><office:text><text:p>x</text:p></office:text></office:body>"#,
+            r#"</office:document-content>"#
+        );
+        let manifest = concat!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><manifest:manifest "#,
+            r#"xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">"#,
+            r#"<manifest:file-entry manifest:full-path="/" "#,
+            r#"manifest:media-type="application/vnd.oasis.opendocument.text"/>"#,
+            r#"<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>"#,
+            r#"</manifest:manifest>"#
+        );
+        let validator = validator();
+        for (declaration, expected) in [("", None), (r#" office:version="1.1""#, Some("1.1"))] {
+            let content = content.replace("{}", declaration);
+            let path = std::env::temp_dir().join(format!(
+                "odfvalidator-capi-{}-version-{}.odt",
+                std::process::id(),
+                expected.unwrap_or("none")
+            ));
+            std::fs::write(
+                &path,
+                stored_zip(&[
+                    ("mimetype", b"application/vnd.oasis.opendocument.text"),
+                    ("content.xml", content.as_bytes()),
+                    ("META-INF/manifest.xml", manifest.as_bytes()),
+                ]),
+            )
+            .unwrap();
+            let c_path = CString::new(path.to_str().unwrap()).unwrap();
+            // SAFETY: live validator, valid C string.
+            let report = unsafe {
+                odfv_validate_path(validator, c_path.as_ptr(), ODFV_CONFORMANCE_STRICT, 0, 0)
+            };
+            // SAFETY: live report.
+            unsafe {
+                assert_eq!(odfv_report_status(report), ODFV_STATUS_VALID);
+                assert_eq!(
+                    borrowed(odfv_report_odf_version(report)).as_deref(),
+                    expected
+                );
+                let text = odfv_report_to_json(report);
+                let json = borrowed(text).unwrap();
+                odfv_string_free(text);
+                assert!(
+                    json.contains(r#""schemaAssetId":"odf-1.1-document-rng""#),
+                    "{json}"
+                );
+                odfv_report_free(report);
+            }
+            std::fs::remove_file(&path).unwrap();
+        }
+        // SAFETY: created above on this thread.
+        unsafe { odfv_validator_free(validator) };
     }
 
     #[test]
