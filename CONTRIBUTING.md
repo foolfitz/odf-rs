@@ -67,14 +67,8 @@ libraries rustc reports (`--print native-static-libs`), and runs every case
 under `valgrind --error-exitcode=99 --leak-check=full`. A case passes only if
 it exits 0 and valgrind reports zero errors and no definitely lost bytes.
 
-`ODFVALIDATOR_DEV_SCHEMA_ROOT` is a **development-only** environment
-variable: until the validator embeds its schemas, `odfv_validator_new` reads
-it once to find the schemas, and it must be the absolute path of a checkout
-of this repository (the directory holding `schemas/`). Unset, empty, or
-relative means no schemas, and every validation is undetermined with
-`ODF_SCHEMA_ASSET_MISSING`; nothing falls back to the current directory. The
-smoke script sets it to the repository root. The variable is removed once
-the schemas are embedded; do not document it for end users.
+The validator reads no schema from disk: `odf-relaxng` embeds the locked
+schemas, so the static library needs no file beside it.
 
 ## The optional real-world corpus
 

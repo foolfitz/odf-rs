@@ -28,7 +28,6 @@ done
 
 step() { printf '\n==> %s\n' "$*"; }
 
-root="$(pwd -P)"
 crate=crates/odfvalidator-capi
 target_dir="$(cargo metadata --format-version 1 --no-deps --locked |
     python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')"
@@ -68,24 +67,24 @@ invalid=fixtures/invalid/INVALID-SCHEMA-ODT.odt
 non_ascii="$work/測試-ü.odt"
 cp "$valid" "$non_ascii"
 panic_path="$work/absent.odt.odfv-inject-panic"
+# A ZIP whose mimetype is not an ODF media type.
+not_odf="$work/not-odf.odt"
+python3 - "$not_odf" <<'EOF'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_STORED) as package:
+    package.writestr("mimetype", "application/epub+zip")
+EOF
 
 failed=0
 
-# run <label> <with-schemas|without-schemas> <binary> <arguments...>
+# run <label> <binary> <arguments...>
 run() {
-    local label="$1" schemas="$2" binary="$3" vlog status=0
-    shift 3
+    local label="$1" binary="$2" vlog status=0
+    shift 2
     vlog="$work/valgrind-$label.log"
     step "case $label"
-    if [[ "$schemas" == with-schemas ]]; then
-        ODFVALIDATOR_DEV_SCHEMA_ROOT="$root" \
-            valgrind --error-exitcode=99 --leak-check=full --log-file="$vlog" \
-            "$binary" "$@" || status=$?
-    else
-        env -u ODFVALIDATOR_DEV_SCHEMA_ROOT \
-            valgrind --error-exitcode=99 --leak-check=full --log-file="$vlog" \
-            "$binary" "$@" || status=$?
-    fi
+    valgrind --error-exitcode=99 --leak-check=full --log-file="$vlog" \
+        "$binary" "$@" || status=$?
     cat "$vlog"
     if [[ "$status" -ne 0 ]]; then
         echo "FAIL $label: exit status $status"
@@ -101,16 +100,15 @@ run() {
     fi
 }
 
-run valid with-schemas "$work/smoke-plain" expect valid "$valid"
-run invalid with-schemas "$work/smoke-plain" expect invalid "$invalid"
-run schema-root-unset without-schemas "$work/smoke-plain" \
-    expect undetermined "$valid" ODF_SCHEMA_ASSET_MISSING
-run non-ascii-path with-schemas "$work/smoke-plain" same "$valid" "$non_ascii"
-run api with-schemas "$work/smoke-plain" api "$valid"
+run valid "$work/smoke-plain" expect valid "$valid"
+run invalid "$work/smoke-plain" expect invalid "$invalid"
+run not-odf "$work/smoke-plain" expect not-odf "$not_odf" ODF_MIMETYPE_NOT_ODF
+run non-ascii-path "$work/smoke-plain" same "$valid" "$non_ascii"
+run api "$work/smoke-plain" api "$valid"
 # Without the feature the magic suffix is an ordinary, missing file.
-run no-injection-by-default with-schemas "$work/smoke-plain" \
+run no-injection-by-default "$work/smoke-plain" \
     expect undetermined "$panic_path" ODF_VALIDATOR_FAILURE
-run panic-injection with-schemas "$work/smoke-panic" \
+run panic-injection "$work/smoke-panic" \
     panic-then-valid "$panic_path" "$valid"
 
 if [[ "$failed" -ne 0 ]]; then

@@ -46,13 +46,13 @@ typedef struct odfv_report    odfv_report;
 /* odfv_report_undetermined_kind */
 #define ODFV_UNDETERMINED_NONE    0 /* the status is not ODFV_STATUS_UNDETERMINED */
 #define ODFV_UNDETERMINED_OTHER   1 /* any cause that has no value of its own below */
-#define ODFV_UNDETERMINED_NOT_ODF 2 /* the package's media type is not an ODF one; never produced in this version */
+#define ODFV_UNDETERMINED_NOT_ODF 2 /* the package's media type is not an ODF one */
 
 /* odfv_validate_path's conformance */
 #define ODFV_CONFORMANCE_STRICT   0 /* conforming document (the ODF Toolkit validator's -c, not its -s) */
 #define ODFV_CONFORMANCE_EXTENDED 1 /* extended conforming document (-e): foreign elements and attributes filtered out first */
 
-/* odfv_validate_path's force_version. Only ODFV_FORCE_VERSION_NONE is supported in this version. */
+/* odfv_validate_path's force_version */
 #define ODFV_FORCE_VERSION_NONE 0  /* validate against the version the document declares */
 #define ODFV_FORCE_VERSION_1_1  11
 #define ODFV_FORCE_VERSION_1_2  12
@@ -64,7 +64,7 @@ typedef struct odfv_report    odfv_report;
 #define ODFV_SEVERITY_WARNING 1
 
 /* odfv_diagnostic.region */
-#define ODFV_REGION_OTHER    0 /* neither of the two below; every diagnostic in this version */
+#define ODFV_REGION_OTHER    0 /* neither of the two below */
 #define ODFV_REGION_MANIFEST 1 /* META-INF/manifest.xml */
 #define ODFV_REGION_MIMETYPE 2 /* the mimetype entry */
 
@@ -84,15 +84,7 @@ typedef struct odfv_diagnostic {
 
 /*
  * Creates a validator bound to the calling thread. Returns NULL only if
- * creation itself fails.
- *
- * Development only, until the schemas are embedded: reads the environment
- * variable ODFVALIDATOR_DEV_SCHEMA_ROOT once, here. Its value must be the
- * absolute path of an odf-rs checkout (holding schemas/schema-lock.json and
- * schemas/odf/). Unset, empty or relative means no schemas: every
- * validation is then undetermined with ODF_SCHEMA_ASSET_MISSING (cause
- * SCHEMA_ROOT_UNSET). There is no fallback to the current directory or an
- * install directory.
+ * creation itself fails. The ODF schemas are built into the library.
  */
 odfv_validator *odfv_validator_new(void);
 
@@ -110,8 +102,9 @@ void odfv_validator_free(odfv_validator *validator);
  * WRONG_THREAD, PATH_NOT_UTF8, SOURCE_OPEN_FAILED or VALIDATOR_PANIC).
  *
  * conformance:   ODFV_CONFORMANCE_STRICT or ODFV_CONFORMANCE_EXTENDED.
- * force_version: ODFV_FORCE_VERSION_*. Only ODFV_FORCE_VERSION_NONE is
- *                supported in this version; any other value gives an
+ * force_version: ODFV_FORCE_VERSION_*. ODFV_FORCE_VERSION_1_1 to _1_4
+ *                select the schemas of that version, whatever the document
+ *                declares; any value other than the five gives an
  *                undetermined report, cause FORCE_VERSION_UNSUPPORTED.
  * deadline_ms:   time budget for this call in milliseconds, counted from
  *                entry; 0 means the fixed default (60 seconds). It is checked
@@ -140,21 +133,23 @@ int odfv_report_status(const odfv_report *report);
 int odfv_report_undetermined_kind(const odfv_report *report);
 
 /*
- * The ODF version the root document declares, as the validator resolved it,
- * for example "1.3"; force_version does not change it. NULL if it was not
- * established (in this version: whenever the report is undetermined).
+ * The ODF version the root document declares, for example "1.3", or "1.1"
+ * if it declares none; force_version does not change it. NULL if it was not
+ * established.
  */
 const char *odfv_report_odf_version(const odfv_report *report);
 
 /*
- * The package media type. NULL if it was not established (in this version:
- * whenever the report is undetermined).
+ * The package media type as read, also when the report is undetermined
+ * because it is not an ODF media type. NULL if it was not established or is
+ * not UTF-8.
  */
 const char *odfv_report_mimetype(const odfv_report *report);
 
 /*
- * The generator text from the root document's meta.xml, unchanged. NULL if
- * there is none or it was not established. Always NULL in this version.
+ * The generator text from the root document's meta.xml, with leading and
+ * trailing white space removed; otherwise unchanged. NULL if there is none
+ * or it was not established.
  */
 const char *odfv_report_generator(const odfv_report *report);
 
@@ -180,8 +175,9 @@ void odfv_report_free(odfv_report *report);
 void odfv_string_free(char *text);
 
 /*
- * "odfvalidator " ODFV_VERSION "; engine <engine>". Fields after the first
- * ';' are informational and can change. Static; do not free.
+ * "odfvalidator " ODFV_VERSION "; engine <engine>; schemas <lock revision>".
+ * Fields after the first ';' are informational and can change. Static; do
+ * not free.
  */
 const char *odfv_version(void);
 

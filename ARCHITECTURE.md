@@ -16,7 +16,7 @@ odf-tool
         └─> odf-package
 
 odfvalidator-capi
-  └─> odfvalidator ─> odf-validation, odf-package
+  └─> odfvalidator ─> odf-validation, odf-relaxng, odf-xml, odf-package
 ```
 
 Path dependencies point one way only, from the front end down to the
@@ -41,11 +41,14 @@ leaves (see each crate's `Cargo.toml`):
   re-exports) and adds its own top layer: a CLI (`main.rs`) and a fixed
   JSON protocol (`protocol.rs` and `protocol/engine.rs`, described in
   [`docs/protocol.md`](docs/protocol.md)).
-- `odfvalidator` depends on `odf-package` and `odf-validation` only. It is
-  the entry point of the odfvalidator product. For now it offers one
-  transitional function, `validate_path`, which runs
-  `odf_validation::validation::validate_package` on a file named by path
-  and reads the schemas from a caller-supplied repository root.
+- `odfvalidator` depends on `odf-package`, `odf-xml`, `odf-relaxng` and
+  `odf-validation`. It is the entry point of the odfvalidator product:
+  `conformance_report` checks a file named by path against the OpenDocument
+  specification with the schemas embedded by `odf-relaxng`. It does not call
+  `validate_package` or `inspect_package`; it assembles the raw ZIP reader,
+  the manifest reader, the XML preflight, the foreign-content filter and the
+  RELAX NG adapter itself, and its `disposition` module classifies every code
+  they can return.
 - `odfvalidator-capi` depends on `odfvalidator` only and holds no code that
   opens or reads a document. It is the product's C ABI: a static library
   plus the hand-written header `crates/odfvalidator-capi/include/odfvalidator.h`.

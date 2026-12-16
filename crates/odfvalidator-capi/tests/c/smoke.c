@@ -2,9 +2,10 @@
 /*
  * Smoke test of the odfvalidator C ABI, driven by scripts/capi-smoke.sh.
  *
- *   smoke expect <valid|invalid|undetermined> <path> [<code>]
- *       Validates <path> (strict) and checks the status. invalid needs at
- *       least one diagnostic; <code>, if given, must be the first
+ *   smoke expect <valid|invalid|undetermined|not-odf> <path> [<code>]
+ *       Validates <path> (strict) and checks the status; not-odf is an
+ *       undetermined status of kind ODFV_UNDETERMINED_NOT_ODF. invalid needs
+ *       at least one diagnostic; <code>, if given, must be the first
  *       diagnostic's code.
  *   smoke same <path-a> <path-b>
  *       Both paths get the same status and the same diagnostic codes.
@@ -13,7 +14,9 @@
  *       cause VALIDATOR_PANIC; the same validator then finds <valid-path>
  *       valid.
  *   smoke api <valid-path>
- *       Argument handling, NULL handling and the version string.
+ *       Argument handling, forced versions, NULL handling and the version
+ *       string. <valid-path> must be a valid ODF 1.4 document with a
+ *       generator.
  *
  * Exit status 0 means every check held.
  */
@@ -68,14 +71,12 @@ static void describe(const char *label, const odfv_report *report)
            label, status_name(status), or_null(odfv_report_odf_version(report)),
            or_null(odfv_report_mimetype(report)), or_null(odfv_report_generator(report)),
            count);
-    CHECK(odfv_report_generator(report) == NULL);
-    CHECK(odfv_report_undetermined_kind(report) ==
-          (status == ODFV_STATUS_UNDETERMINED ? ODFV_UNDETERMINED_OTHER : ODFV_UNDETERMINED_NONE));
     if (status == ODFV_STATUS_UNDETERMINED) {
-        CHECK(odfv_report_odf_version(report) == NULL);
-        CHECK(odfv_report_mimetype(report) == NULL);
+        int kind = odfv_report_undetermined_kind(report);
+        CHECK(kind == ODFV_UNDETERMINED_OTHER || kind == ODFV_UNDETERMINED_NOT_ODF);
         CHECK(count > 0);
     } else {
+        CHECK(odfv_report_undetermined_kind(report) == ODFV_UNDETERMINED_NONE);
         CHECK(odfv_report_odf_version(report) != NULL);
         CHECK(odfv_report_mimetype(report) != NULL);
     }
@@ -83,11 +84,13 @@ static void describe(const char *label, const odfv_report *report)
         odfv_diagnostic diagnostic;
         CHECK(odfv_report_diagnostic(report, i, &diagnostic) == 0);
         CHECK(diagnostic.code != NULL && diagnostic.message != NULL);
-        CHECK(diagnostic.region == ODFV_REGION_OTHER);
+        CHECK(diagnostic.region == ODFV_REGION_OTHER || diagnostic.region == ODFV_REGION_MANIFEST ||
+              diagnostic.region == ODFV_REGION_MIMETYPE);
         CHECK(diagnostic.severity == ODFV_SEVERITY_ERROR || diagnostic.severity == ODFV_SEVERITY_WARNING);
-        printf("  [%zu] %s part=%s line=%u column=%u cause=%s: %s\n", i, or_null(diagnostic.code),
-               or_null(diagnostic.part), (unsigned)diagnostic.line, (unsigned)diagnostic.column,
-               or_null(diagnostic.cause), or_null(diagnostic.message));
+        printf("  [%zu] %s region=%d part=%s line=%u column=%u cause=%s: %s\n", i,
+               or_null(diagnostic.code), diagnostic.region, or_null(diagnostic.part),
+               (unsigned)diagnostic.line, (unsigned)diagnostic.column, or_null(diagnostic.cause),
+               or_null(diagnostic.message));
     }
     CHECK(json != NULL);
     printf("  json: %s\n", or_null(json));
@@ -99,6 +102,7 @@ static int expect_status(const char *name)
     if (strcmp(name, "valid") == 0) return ODFV_STATUS_VALID;
     if (strcmp(name, "invalid") == 0) return ODFV_STATUS_INVALID;
     if (strcmp(name, "undetermined") == 0) return ODFV_STATUS_UNDETERMINED;
+    if (strcmp(name, "not-odf") == 0) return ODFV_STATUS_UNDETERMINED;
     return -1;
 }
 
@@ -127,6 +131,10 @@ static void run_expect(const char *expected, const char *path, const char *code)
     CHECK(report != NULL);
     describe(path, report);
     CHECK(odfv_report_status(report) == status);
+    if (status == ODFV_STATUS_UNDETERMINED)
+        CHECK(odfv_report_undetermined_kind(report) == (strcmp(expected, "not-odf") == 0
+                                                             ? ODFV_UNDETERMINED_NOT_ODF
+                                                             : ODFV_UNDETERMINED_OTHER));
     if (status == ODFV_STATUS_INVALID) CHECK(odfv_report_diagnostic_count(report) >= 1);
     if (code != NULL) CHECK(first_code_is(report, code));
     odfv_report_free(report);
@@ -186,12 +194,14 @@ static void run_api(const char *valid_path)
     CHECK(version != NULL &&
           strncmp(version, "odfvalidator " ODFV_VERSION ";", strlen("odfvalidator " ODFV_VERSION ";")) == 0);
     CHECK(strstr(version, "; engine ") != NULL);
+    CHECK(strstr(version, "; schemas ") != NULL);
 
     /* A cancel while idle is not remembered. */
     odfv_cancel(validator);
     report = odfv_validate_path(validator, valid_path, ODFV_CONFORMANCE_EXTENDED, ODFV_FORCE_VERSION_NONE, 0);
     describe("extended", report);
     CHECK(odfv_report_status(report) == ODFV_STATUS_VALID);
+    CHECK(odfv_report_generator(report) != NULL);
     memset(&untouched, 0, sizeof untouched);
     CHECK(odfv_report_diagnostic(report, 0, &untouched) == -1);
     CHECK(odfv_report_diagnostic(report, 0, NULL) == -1);
@@ -200,6 +210,18 @@ static void run_api(const char *valid_path)
 
     report = odfv_validate_path(validator, valid_path, ODFV_CONFORMANCE_STRICT, ODFV_FORCE_VERSION_1_4, 0);
     describe("force_version=14", report);
+    CHECK(odfv_report_status(report) == ODFV_STATUS_VALID);
+    odfv_report_free(report);
+
+    /* A forced version selects the schemas; the declared version is still reported. */
+    report = odfv_validate_path(validator, valid_path, ODFV_CONFORMANCE_STRICT, ODFV_FORCE_VERSION_1_2, 0);
+    describe("force_version=12", report);
+    CHECK(odfv_report_status(report) == ODFV_STATUS_INVALID);
+    CHECK(odfv_report_odf_version(report) != NULL && strcmp(odfv_report_odf_version(report), "1.4") == 0);
+    odfv_report_free(report);
+
+    report = odfv_validate_path(validator, valid_path, ODFV_CONFORMANCE_STRICT, 15, 0);
+    describe("force_version=15", report);
     CHECK(odfv_report_status(report) == ODFV_STATUS_UNDETERMINED);
     CHECK(first_cause_is(report, "FORCE_VERSION_UNSUPPORTED"));
     odfv_report_free(report);

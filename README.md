@@ -60,7 +60,7 @@ below.
 | [`odf-tool`](crates/odf-tool) | Command-line tool and JSON protocol front end for `odf-core`. Exposes the `inspect`, `validate`, `round-trip`, and `protocol` subcommands described below. |
 | [`odf-validation`](crates/odf-validation) | Package validation for ODF documents: schema-version and conformance-profile routing, foreign-content filtering for `extended-odf`, RELAX NG validation through `odf-relaxng`, and the public validation report types. |
 | [`odf-xml`](crates/odf-xml) | Bounded XML pre-scans and namespace-aware XML mutation and serialization for ODF parts. |
-| [`odfvalidator`](crates/odfvalidator) | Validation entry point for the odfvalidator product, behind its C ABI. Depends only on `odf-package` and `odf-validation`; for now it runs `odf-validation`'s package validation on a file named by path. |
+| [`odfvalidator`](crates/odfvalidator) | Validation entry point for the odfvalidator product, behind its C ABI: a conformance report that checks a package against the OpenDocument specification with embedded schemas, and classifies every finding through a disposition table. Depends on `odf-package`, `odf-xml`, `odf-relaxng` and `odf-validation`. |
 | [`odfvalidator-capi`](crates/odfvalidator-capi) | C ABI of the odfvalidator product: a static library and the hand-written header `include/odfvalidator.h`. Depends only on `odfvalidator`, and is the one crate without `unsafe_code = "forbid"`. |
 
 None of the crates are published to crates.io yet (`publish = false` in

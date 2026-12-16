@@ -18,14 +18,15 @@
 //!   [`odfv_cancel`], is refused without touching anything else.
 
 use odfvalidator::{
-    Canceller, Conformance, ValidationDiagnostic, ValidationResponse, ValidationSeverity, Verdict,
+    Canceller, Conformance, ConformanceDiagnostic, ConformanceOptions, ConformanceReport,
+    OdfVersion, Region, SchemaSelection, Severity, Status, UndeterminedKind,
 };
 use std::any::Any;
 use std::cell::Cell;
-use std::ffi::{CStr, CString, OsString, c_char, c_int};
+use std::ffi::{CStr, CString, c_char, c_int};
 use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Once, OnceLock};
@@ -39,13 +40,11 @@ pub const ODFV_STATUS_INVALID: c_int = 2;
 
 pub const ODFV_UNDETERMINED_NONE: c_int = 0;
 pub const ODFV_UNDETERMINED_OTHER: c_int = 1;
-/// Never produced in this version.
 pub const ODFV_UNDETERMINED_NOT_ODF: c_int = 2;
 
 pub const ODFV_CONFORMANCE_STRICT: c_int = 0;
 pub const ODFV_CONFORMANCE_EXTENDED: c_int = 1;
 
-/// The only `force_version` supported in this version.
 pub const ODFV_FORCE_VERSION_NONE: c_int = 0;
 pub const ODFV_FORCE_VERSION_1_1: c_int = 11;
 pub const ODFV_FORCE_VERSION_1_2: c_int = 12;
@@ -55,14 +54,9 @@ pub const ODFV_FORCE_VERSION_1_4: c_int = 14;
 pub const ODFV_SEVERITY_ERROR: c_int = 0;
 pub const ODFV_SEVERITY_WARNING: c_int = 1;
 
-/// Every diagnostic gets this region in this version.
 pub const ODFV_REGION_OTHER: c_int = 0;
 pub const ODFV_REGION_MANIFEST: c_int = 1;
 pub const ODFV_REGION_MIMETYPE: c_int = 2;
-
-/// Development-only: the repository root whose `schemas/` the transitional
-/// validator reads. Removed once the schemas are embedded.
-const SCHEMA_ROOT_VARIABLE: &str = "ODFVALIDATOR_DEV_SCHEMA_ROOT";
 
 /// Causes of the undetermined reports this crate produces itself, all with
 /// `ODF_VALIDATOR_FAILURE`.
@@ -81,7 +75,6 @@ const PANIC_INJECTION_SUFFIX: &str = ".odfv-inject-panic";
 /// `odfv_validator` in C.
 pub struct Validator {
     owner: u64,
-    schema_root: Option<PathBuf>,
     /// The only field another thread may touch (through [`odfv_cancel`]).
     /// It is `Sync`.
     canceller: Canceller,
@@ -90,13 +83,9 @@ pub struct Validator {
 }
 
 impl Validator {
-    /// Takes the value of `ODFVALIDATOR_DEV_SCHEMA_ROOT`. Only an absolute
-    /// path counts; an unset, empty, or relative value means no schema root,
-    /// so nothing ever resolves against the current directory.
-    fn from_schema_root_variable(value: Option<OsString>) -> Self {
+    fn new() -> Self {
         Self {
             owner: current_thread_token(),
-            schema_root: value.map(PathBuf::from).filter(|path| path.is_absolute()),
             canceller: Canceller::new(),
             _thread_bound: PhantomData,
         }
@@ -106,10 +95,12 @@ impl Validator {
 /// `odfv_report` in C. Plain owned data; the strings the getters hand out
 /// are borrowed from it.
 pub struct Report {
-    response: ValidationResponse,
+    report: ConformanceReport,
     status: c_int,
+    undetermined_kind: c_int,
     odf_version: Option<CString>,
     mimetype: Option<CString>,
+    generator: Option<CString>,
     diagnostics: Vec<DiagnosticText>,
 }
 
@@ -121,6 +112,7 @@ struct DiagnosticText {
     line: u32,
     column: u32,
     severity: c_int,
+    region: c_int,
 }
 
 /// `odfv_diagnostic` in C. Field order and types match the header.
@@ -144,17 +136,22 @@ fn c_string(text: &str) -> CString {
 }
 
 impl DiagnosticText {
-    fn new(diagnostic: &ValidationDiagnostic) -> Self {
+    fn new(diagnostic: &ConformanceDiagnostic) -> Self {
         Self {
-            code: c_string(diagnostic.code.as_str()),
+            code: c_string(&diagnostic.code),
             message: c_string(&diagnostic.message),
             part: diagnostic.part.as_deref().map(c_string),
             cause: diagnostic.cause.as_deref().map(c_string),
             line: diagnostic.line.unwrap_or(0),
             column: diagnostic.column.unwrap_or(0),
             severity: match diagnostic.severity {
-                ValidationSeverity::Error => ODFV_SEVERITY_ERROR,
-                ValidationSeverity::Warning => ODFV_SEVERITY_WARNING,
+                Severity::Error => ODFV_SEVERITY_ERROR,
+                Severity::Warning => ODFV_SEVERITY_WARNING,
+            },
+            region: match diagnostic.region {
+                Region::Other => ODFV_REGION_OTHER,
+                Region::Manifest => ODFV_REGION_MANIFEST,
+                Region::Mimetype => ODFV_REGION_MIMETYPE,
             },
         }
     }
@@ -168,8 +165,7 @@ impl DiagnosticText {
             line: self.line,
             column: self.column,
             severity: self.severity,
-            // The transitional validator does not classify diagnostics.
-            region: ODFV_REGION_OTHER,
+            region: self.region,
         }
     }
 }
@@ -179,26 +175,30 @@ fn optional_ptr(value: Option<&CString>) -> *const c_char {
 }
 
 impl Report {
-    fn new(response: ValidationResponse) -> Self {
-        let status = match odfvalidator::verdict(&response) {
-            Verdict::Valid => ODFV_STATUS_VALID,
-            Verdict::Invalid => ODFV_STATUS_INVALID,
-            Verdict::Undetermined => ODFV_STATUS_UNDETERMINED,
+    fn new(report: ConformanceReport) -> Self {
+        let status = match report.status {
+            Status::Valid => ODFV_STATUS_VALID,
+            Status::Invalid => ODFV_STATUS_INVALID,
+            Status::Undetermined => ODFV_STATUS_UNDETERMINED,
         };
-        let report = response.report.as_ref();
+        let undetermined_kind = match (report.status, report.undetermined_kind) {
+            (Status::Undetermined, Some(UndeterminedKind::NotOdf)) => ODFV_UNDETERMINED_NOT_ODF,
+            (Status::Undetermined, _) => ODFV_UNDETERMINED_OTHER,
+            _ => ODFV_UNDETERMINED_NONE,
+        };
         Self {
             status,
-            odf_version: report.map(|report| c_string(&report.odf_version)),
-            mimetype: report.map(|report| c_string(&report.package_media_type)),
-            diagnostics: odfvalidator::diagnostics(&response)
-                .map(DiagnosticText::new)
-                .collect(),
-            response,
+            undetermined_kind,
+            odf_version: report.odf_version.as_deref().map(c_string),
+            mimetype: report.mimetype.as_deref().map(c_string),
+            generator: report.generator.as_deref().map(c_string),
+            diagnostics: report.diagnostics.iter().map(DiagnosticText::new).collect(),
+            report,
         }
     }
 
-    fn boxed(response: ValidationResponse) -> *mut Report {
-        Box::into_raw(Box::new(Self::new(response)))
+    fn boxed(report: ConformanceReport) -> *mut Report {
+        Box::into_raw(Box::new(Self::new(report)))
     }
 }
 
@@ -288,17 +288,11 @@ unsafe fn on_owner_thread(validator: *const Validator) -> bool {
     owner == current_thread_token()
 }
 
-/// Creates a validator bound to the calling thread.
-///
-/// Reads `ODFVALIDATOR_DEV_SCHEMA_ROOT` once, here; see
-/// [`Validator::from_schema_root_variable`]. Returns NULL only if creation
-/// itself fails.
+/// Creates a validator bound to the calling thread. Returns NULL only if
+/// creation itself fails.
 #[unsafe(no_mangle)]
 pub extern "C" fn odfv_validator_new() -> *mut Validator {
-    guard(ptr::null_mut, || {
-        let variable = std::env::var_os(SCHEMA_ROOT_VARIABLE);
-        Box::into_raw(Box::new(Validator::from_schema_root_variable(variable)))
-    })
+    guard(ptr::null_mut, || Box::into_raw(Box::new(Validator::new())))
 }
 
 /// Frees `validator` if the calling thread owns it. Returns whether it did.
@@ -384,33 +378,38 @@ unsafe fn validate(
     conformance: c_int,
     force_version: c_int,
     deadline_ms: u32,
-) -> ValidationResponse {
+) -> ConformanceReport {
     if validator.is_null() {
-        return odfvalidator::validator_failure(CAUSE_VALIDATOR_NULL);
+        return ConformanceReport::validator_failure(CAUSE_VALIDATOR_NULL);
     }
     // SAFETY: non-null and live by the caller's contract.
     if !unsafe { on_owner_thread(validator) } {
-        return odfvalidator::validator_failure(CAUSE_WRONG_THREAD);
+        return ConformanceReport::validator_failure(CAUSE_WRONG_THREAD);
     }
     // SAFETY: live, and this is the owning thread. Only shared references
     // are formed; a concurrent `odfv_cancel` forms a shared reference to the
     // `Sync` canceller field.
     let validator = unsafe { &*validator };
     if utf8_path.is_null() {
-        return odfvalidator::validator_failure(CAUSE_PATH_NULL);
+        return ConformanceReport::validator_failure(CAUSE_PATH_NULL);
     }
     // SAFETY: non-null and NUL-terminated by the caller's contract.
     let Ok(path) = unsafe { CStr::from_ptr(utf8_path) }.to_str() else {
-        return odfvalidator::validator_failure(CAUSE_PATH_NOT_UTF8);
+        return ConformanceReport::validator_failure(CAUSE_PATH_NOT_UTF8);
     };
     let conformance = match conformance {
         ODFV_CONFORMANCE_STRICT => Conformance::Strict,
         ODFV_CONFORMANCE_EXTENDED => Conformance::Extended,
-        _ => return odfvalidator::validator_failure(CAUSE_CONFORMANCE_UNSUPPORTED),
+        _ => return ConformanceReport::validator_failure(CAUSE_CONFORMANCE_UNSUPPORTED),
     };
-    if force_version != ODFV_FORCE_VERSION_NONE {
-        return odfvalidator::validator_failure(CAUSE_FORCE_VERSION_UNSUPPORTED);
-    }
+    let schema = match force_version {
+        ODFV_FORCE_VERSION_NONE => SchemaSelection::Declared,
+        ODFV_FORCE_VERSION_1_1 => SchemaSelection::Force(OdfVersion::V1_1),
+        ODFV_FORCE_VERSION_1_2 => SchemaSelection::Force(OdfVersion::V1_2),
+        ODFV_FORCE_VERSION_1_3 => SchemaSelection::Force(OdfVersion::V1_3),
+        ODFV_FORCE_VERSION_1_4 => SchemaSelection::Force(OdfVersion::V1_4),
+        _ => return ConformanceReport::validator_failure(CAUSE_FORCE_VERSION_UNSUPPORTED),
+    };
     #[cfg(feature = "panic-injection")]
     if path.ends_with(PANIC_INJECTION_SUFFIX) {
         panic!("injected panic");
@@ -420,11 +419,13 @@ unsafe fn validate(
     } else {
         Duration::from_millis(u64::from(deadline_ms))
     };
-    odfvalidator::validate_path(
+    odfvalidator::conformance_report(
         Path::new(path),
-        validator.schema_root.as_deref(),
-        conformance,
-        deadline,
+        &ConformanceOptions {
+            conformance,
+            schema,
+            deadline,
+        },
         &validator.canceller,
     )
 }
@@ -433,9 +434,10 @@ unsafe fn validate(
 /// [`odfv_report_free`]); every failure, including a caught panic, is an
 /// undetermined report whose diagnostics say why.
 ///
-/// `conformance` is `ODFV_CONFORMANCE_STRICT` or `_EXTENDED`. Only
-/// `ODFV_FORCE_VERSION_NONE` is supported for `force_version`; any other
-/// value is answered with an undetermined report, cause
+/// `conformance` is `ODFV_CONFORMANCE_STRICT` or `_EXTENDED`.
+/// `force_version` is `ODFV_FORCE_VERSION_NONE` or one of the
+/// `ODFV_FORCE_VERSION_1_*` values, which select the schemas of that version;
+/// any other value is answered with an undetermined report, cause
 /// `FORCE_VERSION_UNSUPPORTED`. `deadline_ms` is a time budget counted from
 /// entry, 0 meaning the fixed default; it is checked between steps, so the
 /// schema run on one XML part is not interrupted.
@@ -453,7 +455,7 @@ pub unsafe extern "C" fn odfv_validate_path(
     deadline_ms: u32,
 ) -> *mut Report {
     guard(
-        || Report::boxed(odfvalidator::validator_failure(CAUSE_PANIC)),
+        || Report::boxed(ConformanceReport::validator_failure(CAUSE_PANIC)),
         || {
             // SAFETY: forwarded from this function's contract.
             let response = unsafe {
@@ -497,10 +499,10 @@ pub unsafe extern "C" fn odfv_report_status(report: *const Report) -> c_int {
     )
 }
 
-/// `ODFV_UNDETERMINED_*`: `ODFV_UNDETERMINED_OTHER` whenever the status is
-/// undetermined (including NULL and a caught panic), otherwise
-/// `ODFV_UNDETERMINED_NONE`. Never `ODFV_UNDETERMINED_NOT_ODF` in this
-/// version.
+/// `ODFV_UNDETERMINED_*`: `ODFV_UNDETERMINED_NONE` when the status is not
+/// undetermined; `ODFV_UNDETERMINED_NOT_ODF` when the package's media type
+/// is not an ODF media type; otherwise `ODFV_UNDETERMINED_OTHER`, which NULL
+/// and a caught panic also give.
 ///
 /// # Safety
 ///
@@ -511,20 +513,15 @@ pub unsafe extern "C" fn odfv_report_undetermined_kind(report: *const Report) ->
         || ODFV_UNDETERMINED_OTHER,
         || {
             // SAFETY: forwarded from this function's contract.
-            let status = unsafe { report_ref(report) }
-                .map_or(ODFV_STATUS_UNDETERMINED, |report| report.status);
-            if status == ODFV_STATUS_UNDETERMINED {
-                ODFV_UNDETERMINED_OTHER
-            } else {
-                ODFV_UNDETERMINED_NONE
-            }
+            unsafe { report_ref(report) }
+                .map_or(ODFV_UNDETERMINED_OTHER, |report| report.undetermined_kind)
         },
     )
 }
 
-/// The ODF version the root document declares, as the validator resolved
-/// it, for example `1.3`. NULL if it was not established (in this version:
-/// whenever the report is undetermined). Borrowed from the report.
+/// The ODF version the root document declares, for example `1.3`, or `1.1`
+/// when it declares none; `force_version` does not change it. NULL if
+/// validation stopped before it was read. Borrowed from the report.
 ///
 /// # Safety
 ///
@@ -539,8 +536,9 @@ pub unsafe extern "C" fn odfv_report_odf_version(report: *const Report) -> *cons
     })
 }
 
-/// The package media type. NULL if it was not established (in this version:
-/// whenever the report is undetermined). Borrowed from the report.
+/// The package media type as read, also when the report is undetermined
+/// because it is not an ODF media type. NULL if it was not read or is not
+/// UTF-8. Borrowed from the report.
 ///
 /// # Safety
 ///
@@ -554,8 +552,9 @@ pub unsafe extern "C" fn odfv_report_mimetype(report: *const Report) -> *const c
     })
 }
 
-/// The generator text from the root document's `meta.xml`. **Always NULL in
-/// this version**: the transitional validator does not read it.
+/// The generator text from the root document's `meta.xml`, with leading and
+/// trailing white space removed; otherwise unchanged. NULL if there is none
+/// or it was not established. Borrowed from the report.
 ///
 /// # Safety
 ///
@@ -563,8 +562,10 @@ pub unsafe extern "C" fn odfv_report_mimetype(report: *const Report) -> *const c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn odfv_report_generator(report: *const Report) -> *const c_char {
     guard(ptr::null, || {
-        let _ = report;
-        ptr::null()
+        // SAFETY: forwarded from this function's contract.
+        unsafe { report_ref(report) }.map_or(ptr::null(), |report| {
+            optional_ptr(report.generator.as_ref())
+        })
     })
 }
 
@@ -630,7 +631,7 @@ pub unsafe extern "C" fn odfv_report_to_json(report: *const Report) -> *mut c_ch
     guard(ptr::null_mut, || {
         // SAFETY: forwarded from this function's contract.
         unsafe { report_ref(report) }.map_or(ptr::null_mut(), |report| {
-            c_string(&odfvalidator::to_json(&report.response)).into_raw()
+            c_string(&odfvalidator::to_json(&report.report)).into_raw()
         })
     })
 }
@@ -675,9 +676,9 @@ pub unsafe extern "C" fn odfv_string_free(text: *mut c_char) {
 
 static VERSION: OnceLock<CString> = OnceLock::new();
 
-/// `odfvalidator <version>; engine <engine>`. Only the first field is part of
-/// the interface; it matches the header's `ODFV_VERSION`. Static; never
-/// freed.
+/// `odfvalidator <version>; engine <engine>; schemas <schema lock
+/// revision>`. Only the first field is part of the interface; it matches the
+/// header's `ODFV_VERSION`. Static; never freed.
 #[unsafe(no_mangle)]
 pub extern "C" fn odfv_version() -> *const c_char {
     guard(
@@ -693,6 +694,7 @@ pub extern "C" fn odfv_version() -> *const c_char {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use std::thread;
 
     fn repository_root() -> PathBuf {
@@ -705,22 +707,34 @@ mod tests {
     }
 
     const VALID: &str = "corpus/CORPUS-ODT-MIN.odt";
+    const TEXT: &str = "application/vnd.oasis.opendocument.text";
 
-    fn validator(schema_root: Option<OsString>) -> *mut Validator {
-        Box::into_raw(Box::new(Validator::from_schema_root_variable(schema_root)))
+    fn validator() -> *mut Validator {
+        Box::into_raw(Box::new(Validator::new()))
     }
 
-    fn with_schemas() -> *mut Validator {
-        validator(Some(repository_root().into_os_string()))
+    /// What `check` reads back through the getters.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Checked {
+        status: c_int,
+        kind: c_int,
+        /// (code, cause, region) of every diagnostic.
+        diagnostics: Vec<(String, Option<String>, c_int)>,
     }
 
-    /// Validates and returns (status, every diagnostic's code and cause).
+    fn borrowed(text: *const c_char) -> Option<String> {
+        // SAFETY: NULL, or a NUL-terminated string borrowed from a live
+        // report.
+        (!text.is_null()).then(|| unsafe { CStr::from_ptr(text) }.to_str().unwrap().to_owned())
+    }
+
+    /// Validates and reads the report back through the getters.
     fn check(
         validator: *mut Validator,
         path: &CStr,
         conformance: c_int,
         force_version: c_int,
-    ) -> (c_int, Vec<(String, Option<String>)>) {
+    ) -> Checked {
         // SAFETY: test-owned live validator and a valid C string.
         let report =
             unsafe { odfv_validate_path(validator, path.as_ptr(), conformance, force_version, 0) };
@@ -729,12 +743,11 @@ mod tests {
         let status = unsafe { odfv_report_status(report) };
         // SAFETY: as above.
         let kind = unsafe { odfv_report_undetermined_kind(report) };
-        let expected_kind = if status == ODFV_STATUS_UNDETERMINED {
-            ODFV_UNDETERMINED_OTHER
-        } else {
-            ODFV_UNDETERMINED_NONE
-        };
-        assert_eq!(kind, expected_kind, "status {status}");
+        assert_eq!(
+            kind == ODFV_UNDETERMINED_NONE,
+            status != ODFV_STATUS_UNDETERMINED,
+            "status {status}, kind {kind}"
+        );
         // SAFETY: as above.
         let count = unsafe { odfv_report_diagnostic_count(report) };
         let mut diagnostics = Vec::new();
@@ -752,31 +765,79 @@ mod tests {
             // SAFETY: as above; `out` is a local.
             let filled = unsafe { odfv_report_diagnostic(report, index, &mut out) };
             assert_eq!(filled, 0);
-            assert_eq!(out.region, ODFV_REGION_OTHER);
-            // SAFETY: borrowed C strings of the live report.
-            let code = unsafe { CStr::from_ptr(out.code) }
-                .to_str()
-                .unwrap()
-                .to_owned();
-            let cause = (!out.cause.is_null()).then(|| {
-                // SAFETY: as above.
-                unsafe { CStr::from_ptr(out.cause) }
-                    .to_str()
-                    .unwrap()
-                    .to_owned()
-            });
-            diagnostics.push((code, cause));
+            assert!(borrowed(out.message).is_some());
+            diagnostics.push((borrowed(out.code).unwrap(), borrowed(out.cause), out.region));
         }
         // SAFETY: freed once.
         unsafe { odfv_report_free(report) };
-        (status, diagnostics)
+        Checked {
+            status,
+            kind,
+            diagnostics,
+        }
     }
 
-    fn undetermined_with(code: &str, cause: &str) -> (c_int, Vec<(String, Option<String>)>) {
-        (
-            ODFV_STATUS_UNDETERMINED,
-            vec![(code.to_owned(), Some(cause.to_owned()))],
-        )
+    fn undetermined_with(code: &str, cause: Option<&str>) -> Checked {
+        Checked {
+            status: ODFV_STATUS_UNDETERMINED,
+            kind: ODFV_UNDETERMINED_OTHER,
+            diagnostics: vec![(code.to_owned(), cause.map(str::to_owned), ODFV_REGION_OTHER)],
+        }
+    }
+
+    fn valid() -> Checked {
+        Checked {
+            status: ODFV_STATUS_VALID,
+            kind: ODFV_UNDETERMINED_NONE,
+            diagnostics: Vec::new(),
+        }
+    }
+
+    /// A ZIP archive of one stored entry.
+    fn stored_zip(name: &str, data: &[u8]) -> Vec<u8> {
+        let mut crc = 0xffff_ffff_u32;
+        for byte in data {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xedb8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        let crc = !crc;
+        let size = u32::try_from(data.len()).unwrap().to_le_bytes();
+        let name_len = u16::try_from(name.len()).unwrap().to_le_bytes();
+        let mut out = Vec::new();
+        out.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0x21, 0]);
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&size);
+        out.extend_from_slice(&size);
+        out.extend_from_slice(&name_len);
+        out.extend_from_slice(&[0, 0]);
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(data);
+        let central_offset = u32::try_from(out.len()).unwrap();
+        let mut central = Vec::new();
+        central.extend_from_slice(&0x0201_4b50_u32.to_le_bytes());
+        central.extend_from_slice(&[20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0x21, 0]);
+        central.extend_from_slice(&crc.to_le_bytes());
+        central.extend_from_slice(&size);
+        central.extend_from_slice(&size);
+        central.extend_from_slice(&name_len);
+        central.extend_from_slice(&[0; 12]);
+        central.extend_from_slice(&0_u32.to_le_bytes());
+        central.extend_from_slice(name.as_bytes());
+        let central_len = u32::try_from(central.len()).unwrap();
+        out.extend_from_slice(&central);
+        out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&[0, 0, 0, 0, 1, 0, 1, 0]);
+        out.extend_from_slice(&central_len.to_le_bytes());
+        out.extend_from_slice(&central_offset.to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        out
     }
 
     /// A validator pointer that a test hands to another thread on purpose.
@@ -785,23 +846,8 @@ mod tests {
     unsafe impl Send for Smuggled {}
 
     #[test]
-    fn missing_schema_root_variable_is_undetermined() {
-        // Unset, empty, and relative values all mean "no schema root".
-        for value in [None, Some(""), Some("relative/root")] {
-            let validator = validator(value.map(OsString::from));
-            assert_eq!(
-                check(validator, &fixture(VALID), ODFV_CONFORMANCE_STRICT, 0),
-                undetermined_with("ODF_SCHEMA_ASSET_MISSING", "SCHEMA_ROOT_UNSET"),
-                "{value:?}"
-            );
-            // SAFETY: created above on this thread.
-            unsafe { odfv_validator_free(validator) };
-        }
-    }
-
-    #[test]
     fn valid_fixture_is_valid_with_metadata() {
-        let validator = with_schemas();
+        let validator = validator();
         let path = fixture(VALID);
         // SAFETY: live validator, valid C string.
         let report =
@@ -809,19 +855,29 @@ mod tests {
         // SAFETY: live report.
         unsafe {
             assert_eq!(odfv_report_status(report), ODFV_STATUS_VALID);
-            assert_eq!(CStr::from_ptr(odfv_report_odf_version(report)), c"1.4");
             assert_eq!(
-                CStr::from_ptr(odfv_report_mimetype(report)),
-                c"application/vnd.oasis.opendocument.text"
+                odfv_report_undetermined_kind(report),
+                ODFV_UNDETERMINED_NONE
             );
-            assert!(odfv_report_generator(report).is_null());
+            assert_eq!(
+                borrowed(odfv_report_odf_version(report)).as_deref(),
+                Some("1.4")
+            );
+            assert_eq!(
+                borrowed(odfv_report_mimetype(report)).as_deref(),
+                Some(TEXT)
+            );
+            assert_eq!(
+                borrowed(odfv_report_generator(report)).as_deref(),
+                Some("LibreOffice/26.2.4.2$Linux_X86_64 LibreOffice_project/620$Build-2")
+            );
             assert_eq!(odfv_report_diagnostic_count(report), 0);
             let json = odfv_report_to_json(report);
             assert!(
                 CStr::from_ptr(json)
                     .to_str()
                     .unwrap()
-                    .starts_with(r#"{"protocolVersion":"validation-v1","ok":true,"#)
+                    .starts_with(r#"{"status":"valid","#)
             );
             odfv_string_free(json);
             odfv_report_free(report);
@@ -830,8 +886,112 @@ mod tests {
     }
 
     #[test]
+    fn regions_cross_the_boundary() {
+        let validator = validator();
+        for (path, region) in [
+            (
+                "invalid/INVALID-MANIFEST-ROOT-MIME-CONFLICT.odt",
+                ODFV_REGION_MIMETYPE,
+            ),
+            (
+                "invalid/INVALID-MANIFEST-ROOT-MISSING.odt",
+                ODFV_REGION_MANIFEST,
+            ),
+            ("invalid/INVALID-SCHEMA-ODT.odt", ODFV_REGION_OTHER),
+        ] {
+            let checked = check(validator, &fixture(path), ODFV_CONFORMANCE_STRICT, 0);
+            assert_eq!(checked.status, ODFV_STATUS_INVALID, "{path}");
+            assert!(
+                !checked.diagnostics.is_empty()
+                    && checked
+                        .diagnostics
+                        .iter()
+                        .all(|(_, _, candidate)| *candidate == region),
+                "{path}: {checked:?}"
+            );
+        }
+        // SAFETY: created above on this thread.
+        unsafe { odfv_validator_free(validator) };
+    }
+
+    #[test]
+    fn a_media_type_that_is_not_odf_is_undetermined_not_odf() {
+        let path = std::env::temp_dir().join(format!(
+            "odfvalidator-capi-{}-not-odf.odt",
+            std::process::id()
+        ));
+        std::fs::write(&path, stored_zip("mimetype", b"application/epub+zip")).unwrap();
+        let c_path = CString::new(path.to_str().unwrap()).unwrap();
+        let validator = validator();
+        // SAFETY: live validator, valid C string.
+        let report = unsafe {
+            odfv_validate_path(validator, c_path.as_ptr(), ODFV_CONFORMANCE_STRICT, 0, 0)
+        };
+        // SAFETY: live report.
+        unsafe {
+            assert_eq!(odfv_report_status(report), ODFV_STATUS_UNDETERMINED);
+            assert_eq!(
+                odfv_report_undetermined_kind(report),
+                ODFV_UNDETERMINED_NOT_ODF
+            );
+            assert_eq!(
+                borrowed(odfv_report_mimetype(report)).as_deref(),
+                Some("application/epub+zip")
+            );
+            assert!(odfv_report_odf_version(report).is_null());
+            odfv_report_free(report);
+        }
+        assert_eq!(
+            check(validator, &c_path, ODFV_CONFORMANCE_STRICT, 0).diagnostics,
+            [(
+                "ODF_MIMETYPE_NOT_ODF".to_owned(),
+                None,
+                ODFV_REGION_MIMETYPE
+            )]
+        );
+        // SAFETY: created above on this thread.
+        unsafe { odfv_validator_free(validator) };
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn force_version_selects_the_schemas_and_keeps_the_declared_version() {
+        let validator = validator();
+        let path = fixture(VALID);
+        assert_eq!(
+            check(
+                validator,
+                &path,
+                ODFV_CONFORMANCE_STRICT,
+                ODFV_FORCE_VERSION_1_4
+            ),
+            valid()
+        );
+        // SAFETY: live validator, valid C string.
+        let report = unsafe {
+            odfv_validate_path(
+                validator,
+                path.as_ptr(),
+                ODFV_CONFORMANCE_STRICT,
+                ODFV_FORCE_VERSION_1_2,
+                0,
+            )
+        };
+        // SAFETY: live report.
+        unsafe {
+            assert_eq!(odfv_report_status(report), ODFV_STATUS_INVALID);
+            assert_eq!(
+                borrowed(odfv_report_odf_version(report)).as_deref(),
+                Some("1.4")
+            );
+            odfv_report_free(report);
+            odfv_validator_free(validator);
+        }
+    }
+
+    #[test]
     fn call_from_another_thread_does_not_proceed() {
-        let validator = with_schemas();
+        let validator = validator();
         let smuggled = Smuggled(validator);
         let (foreign_check, foreign_free) = thread::spawn(move || {
             let smuggled = smuggled;
@@ -844,13 +1004,13 @@ mod tests {
         .unwrap();
         assert_eq!(
             foreign_check,
-            undetermined_with("ODF_VALIDATOR_FAILURE", "WRONG_THREAD")
+            undetermined_with("ODF_VALIDATOR_FAILURE", Some("WRONG_THREAD"))
         );
         assert!(!foreign_free);
         // Still alive and usable on its own thread.
         assert_eq!(
             check(validator, &fixture(VALID), ODFV_CONFORMANCE_STRICT, 0),
-            (ODFV_STATUS_VALID, Vec::new())
+            valid()
         );
         // SAFETY: owner thread, not yet freed.
         assert!(unsafe { release(validator) });
@@ -858,7 +1018,7 @@ mod tests {
 
     #[test]
     fn cancel_from_another_thread_while_idle_is_not_remembered() {
-        let validator = with_schemas();
+        let validator = validator();
         let smuggled = Smuggled(validator);
         thread::spawn(move || {
             let smuggled = smuggled;
@@ -869,7 +1029,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             check(validator, &fixture(VALID), ODFV_CONFORMANCE_STRICT, 0),
-            (ODFV_STATUS_VALID, Vec::new())
+            valid()
         );
         // SAFETY: owner thread, not yet freed.
         unsafe { odfv_validator_free(validator) };
@@ -879,7 +1039,7 @@ mod tests {
     fn cancel_from_another_thread_stops_a_running_validation() {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
-        let validator = with_schemas();
+        let validator = validator();
         let done = Arc::new(AtomicBool::new(false));
         let smuggled = Smuggled(validator);
         let spinner = {
@@ -900,34 +1060,29 @@ mod tests {
         );
         done.store(true, Ordering::Release);
         spinner.join().unwrap();
-        assert_eq!(
-            result,
-            undetermined_with("ODF_VALIDATION_RESOURCE_LIMIT", "CANCELLED")
-        );
+        assert_eq!(result, undetermined_with("CANCELLED", None));
         // SAFETY: owner thread; the cancelling thread has been joined.
         unsafe { odfv_validator_free(validator) };
     }
 
     #[test]
     fn unsupported_arguments_are_undetermined() {
-        let validator = with_schemas();
+        let validator = validator();
         let valid = fixture(VALID);
-        assert_eq!(
-            check(
-                validator,
-                &valid,
-                ODFV_CONFORMANCE_STRICT,
-                ODFV_FORCE_VERSION_1_3
-            ),
-            undetermined_with("ODF_VALIDATOR_FAILURE", "FORCE_VERSION_UNSUPPORTED")
-        );
+        for force_version in [10, 15, -1] {
+            assert_eq!(
+                check(validator, &valid, ODFV_CONFORMANCE_STRICT, force_version),
+                undetermined_with("ODF_VALIDATOR_FAILURE", Some("FORCE_VERSION_UNSUPPORTED")),
+                "{force_version}"
+            );
+        }
         assert_eq!(
             check(validator, &valid, 7, 0),
-            undetermined_with("ODF_VALIDATOR_FAILURE", "CONFORMANCE_UNSUPPORTED")
+            undetermined_with("ODF_VALIDATOR_FAILURE", Some("CONFORMANCE_UNSUPPORTED"))
         );
         assert_eq!(
             check(validator, c"\xff\xfe.odt", ODFV_CONFORMANCE_STRICT, 0),
-            undetermined_with("ODF_VALIDATOR_FAILURE", "PATH_NOT_UTF8")
+            undetermined_with("ODF_VALIDATOR_FAILURE", Some("PATH_NOT_UTF8"))
         );
         // SAFETY: NULL arguments are part of the contract.
         let report =
@@ -940,7 +1095,7 @@ mod tests {
         }
         assert_eq!(
             check(ptr::null_mut(), &valid, ODFV_CONFORMANCE_STRICT, 0),
-            undetermined_with("ODF_VALIDATOR_FAILURE", "VALIDATOR_NULL")
+            undetermined_with("ODF_VALIDATOR_FAILURE", Some("VALIDATOR_NULL"))
         );
     }
 
@@ -955,6 +1110,7 @@ mod tests {
             );
             assert!(odfv_report_odf_version(ptr::null()).is_null());
             assert!(odfv_report_mimetype(ptr::null()).is_null());
+            assert!(odfv_report_generator(ptr::null()).is_null());
             assert_eq!(odfv_report_diagnostic_count(ptr::null()), 0);
             assert_eq!(odfv_report_diagnostic(ptr::null(), 0, ptr::null_mut()), -1);
             assert!(odfv_report_to_json(ptr::null()).is_null());
@@ -991,18 +1147,19 @@ mod tests {
     }
 
     #[test]
-    fn version_names_this_crate_and_the_engine() {
+    fn version_names_this_crate_the_engine_and_the_schemas() {
         assert_eq!(env!("CARGO_PKG_VERSION"), odfvalidator::VERSION);
         // SAFETY: a static NUL-terminated string.
         let version = unsafe { CStr::from_ptr(odfv_version()) }.to_str().unwrap();
-        assert_eq!(
-            version,
-            format!(
-                "odfvalidator {}; engine {}",
-                env!("CARGO_PKG_VERSION"),
-                odfvalidator::ENGINE
-            )
+        assert_eq!(version, odfvalidator::version_string());
+        assert!(
+            version.starts_with(&format!(
+                "odfvalidator {}; engine ",
+                env!("CARGO_PKG_VERSION")
+            )),
+            "{version}"
         );
+        assert!(version.ends_with("; schemas 2026-09-02.1"), "{version}");
     }
 
     #[test]
@@ -1018,11 +1175,11 @@ mod tests {
     #[cfg(not(feature = "panic-injection"))]
     #[test]
     fn magic_suffix_does_nothing_without_the_feature() {
-        let validator = with_schemas();
+        let validator = validator();
         let path = CString::new("absent/file.odt.odfv-inject-panic").unwrap();
         assert_eq!(
             check(validator, &path, ODFV_CONFORMANCE_STRICT, 0),
-            undetermined_with("ODF_VALIDATOR_FAILURE", "SOURCE_OPEN_FAILED")
+            undetermined_with("ODF_VALIDATOR_FAILURE", Some("SOURCE_OPEN_FAILED"))
         );
         // SAFETY: owner thread, not yet freed.
         unsafe { odfv_validator_free(validator) };
@@ -1030,16 +1187,16 @@ mod tests {
 
     #[cfg(feature = "panic-injection")]
     #[test]
-    fn injected_panic_is_undetermined_and_the_validator_stays_usable() {
-        let validator = with_schemas();
+    fn row_3_injected_panic_is_undetermined_and_the_validator_stays_usable() {
+        let validator = validator();
         let path = CString::new(format!("absent/file.odt{PANIC_INJECTION_SUFFIX}")).unwrap();
         assert_eq!(
             check(validator, &path, ODFV_CONFORMANCE_STRICT, 0),
-            undetermined_with("ODF_VALIDATOR_FAILURE", "VALIDATOR_PANIC")
+            undetermined_with("ODF_VALIDATOR_FAILURE", Some("VALIDATOR_PANIC"))
         );
         assert_eq!(
             check(validator, &fixture(VALID), ODFV_CONFORMANCE_STRICT, 0),
-            (ODFV_STATUS_VALID, Vec::new())
+            valid()
         );
         // SAFETY: owner thread, not yet freed.
         unsafe { odfv_validator_free(validator) };
