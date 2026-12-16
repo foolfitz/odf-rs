@@ -7,6 +7,11 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[features]
+# Test-only. A path ending in `.odfv-inject-panic` makes a `Validator`'s
+# worker panic inside its job. Never enable it in a build that ships.
+panic-injection = []
+
 [dependencies]
 crc32fast = "1.5"
 # The features `zip` already enables for it.

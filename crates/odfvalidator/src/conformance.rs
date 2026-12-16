@@ -293,7 +293,9 @@ impl ConformanceReport {
 /// validation. A valid report does not mean that every entry can be
 /// decoded.
 ///
-/// Each call compiles the schemas it needs anew, on the calling thread.
+/// Each call compiles the schemas it needs anew, on the calling thread. A
+/// [`crate::Validator`] gives the same report and keeps the compiled schemas
+/// between calls.
 #[must_use]
 pub fn conformance_report(
     path: &Path,
@@ -310,9 +312,9 @@ pub fn conformance_report(
     )
 }
 
-/// The one report path: [`conformance_report`] calls it with a new cache.
-/// `control` already runs; `canceller` reaches it for as long as this call
-/// runs.
+/// The one report path: [`conformance_report`] with a new cache, and a
+/// validator's worker with its own. `control` already runs; `canceller`
+/// reaches it for as long as this call runs.
 pub(crate) fn report_for_path(
     path: &Path,
     options: &ConformanceOptions,
@@ -362,6 +364,12 @@ impl SchemaCache {
                 Ok(entry.insert(adapter(|| catalog.compile(version, role))?))
             }
         }
+    }
+
+    /// How many schemas are compiled.
+    #[cfg(test)]
+    pub(crate) fn compiled_count(&self) -> usize {
+        self.compiled.len()
     }
 }
 

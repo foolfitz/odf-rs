@@ -1,0 +1,448 @@
+//! The validator handle: the same report as [`crate::conformance_report`],
+//! on a worker thread that keeps its schemas.
+
+use super::*;
+use crate::{Conformance, OdfVersion, SchemaSelection, Status, conformance_report, to_json};
+use std::io::Write;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+const TEXT: &str = "application/vnd.oasis.opendocument.text";
+const FOREIGN: &str = "urn:example:foreign";
+
+fn fixture(relative: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures")
+        .join(relative)
+}
+
+fn options(conformance: Conformance, schema: SchemaSelection) -> ConformanceOptions {
+    ConformanceOptions {
+        conformance,
+        schema,
+        deadline: crate::default_deadline(),
+    }
+}
+
+fn strict() -> ConformanceOptions {
+    options(Conformance::Strict, SchemaSelection::Declared)
+}
+
+fn extended() -> ConformanceOptions {
+    options(Conformance::Extended, SchemaSelection::Declared)
+}
+
+/// A package written to a temporary file, removed on drop.
+struct Package(PathBuf);
+
+impl Package {
+    /// `mimetype` (stored, first), then `entries` (deflated).
+    fn write(name: &str, entries: &[(String, String)]) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "odfvalidator-worker-{}-{name}.odt",
+            std::process::id()
+        ));
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        writer.start_file("mimetype", stored).unwrap();
+        writer.write_all(TEXT.as_bytes()).unwrap();
+        let deflated = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, data) in entries {
+            writer.start_file(name.as_str(), deflated).unwrap();
+            writer.write_all(data.as_bytes()).unwrap();
+        }
+        writer.finish().unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Package {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+const NAMESPACES: &str = concat!(
+    r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" "#,
+    r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0""#
+);
+
+fn content(version: &str, body: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content {NAMESPACES} xmlns:x="{FOREIGN}" office:version="{version}"><office:body><office:text>{body}</office:text></office:body></office:document-content>"#
+    )
+}
+
+fn styles(version: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles {NAMESPACES} office:version="{version}"/>"#
+    )
+}
+
+fn file_entry(path: &str, media_type: &str) -> String {
+    format!(
+        r#"<manifest:file-entry manifest:full-path="{path}" manifest:media-type="{media_type}"/>"#
+    )
+}
+
+/// ODF 1.1 has no `manifest:version`.
+fn manifest(version: &str, extra: &str) -> String {
+    let version_attribute = if version == "1.1" {
+        String::new()
+    } else {
+        format!(r#" manifest:version="{version}""#)
+    };
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"{version_attribute}>{}{}{}{extra}</manifest:manifest>"#,
+        file_entry("/", TEXT),
+        file_entry("content.xml", "text/xml"),
+        file_entry("styles.xml", "text/xml"),
+    )
+}
+
+/// A text document of `version` whose `content.xml` body is `body`.
+fn document_with(version: &str, body: &str) -> Vec<(String, String)> {
+    vec![
+        ("content.xml".to_owned(), content(version, body)),
+        ("styles.xml".to_owned(), styles(version)),
+        ("META-INF/manifest.xml".to_owned(), manifest(version, "")),
+    ]
+}
+
+fn document(version: &str) -> Vec<(String, String)> {
+    document_with(version, "<text:p>x</text:p>")
+}
+
+/// A root document of `version` with a text sub-document of `object` in
+/// `Object 1/`.
+fn with_object(version: &str, object: &str) -> Vec<(String, String)> {
+    let listed = [
+        file_entry("Object 1/", TEXT),
+        file_entry("Object 1/content.xml", "text/xml"),
+    ]
+    .concat();
+    vec![
+        (
+            "content.xml".to_owned(),
+            content(version, "<text:p>x</text:p>"),
+        ),
+        ("styles.xml".to_owned(), styles(version)),
+        (
+            "META-INF/manifest.xml".to_owned(),
+            manifest(version, &listed),
+        ),
+        (
+            "Object 1/content.xml".to_owned(),
+            content(object, "<text:p>y</text:p>"),
+        ),
+    ]
+}
+
+/// The schema asset of every validated part, in order.
+fn assets(report: &ConformanceReport) -> Vec<&str> {
+    report
+        .parts
+        .iter()
+        .map(|part| part.schema_asset_id.as_str())
+        .collect()
+}
+
+#[test]
+fn a_validator_is_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<Validator>();
+}
+
+#[test]
+fn one_validator_gives_the_free_functions_report_for_a_mixed_sequence() {
+    let packages = [
+        ("1.1", Package::write("seq-1.1", &document("1.1"))),
+        ("1.2", Package::write("seq-1.2", &document("1.2"))),
+        ("1.3", Package::write("seq-1.3", &document("1.3"))),
+        ("1.4", Package::write("seq-1.4", &document("1.4"))),
+    ];
+    let object = Package::write("seq-object", &with_object("1.3", "1.2"));
+    let valid = fixture("corpus/CORPUS-ODT-MIN.odt");
+    let forced = |version| options(Conformance::Strict, SchemaSelection::Force(version));
+    // (path, options, expected status, expected schema assets). The
+    // versions change from one call to the next, so a cache that ignores
+    // the version hands a call the previous call's schema; the assets and
+    // statuses pin what each call must use, so a cache that ignores the
+    // role cannot pass by failing the same way on both paths.
+    let mut sequence: Vec<(PathBuf, ConformanceOptions, Status, Vec<String>)> = Vec::new();
+    for (version, package) in [&packages[3], &packages[1], &packages[0], &packages[2]] {
+        let manifest = format!("odf-{version}-manifest-rng");
+        let document = format!("odf-{version}-document-rng");
+        let expected = vec![manifest, document.clone(), document];
+        for mode in [strict(), extended()] {
+            sequence.push((package.0.clone(), mode, Status::Valid, expected.clone()));
+        }
+    }
+    let assets_of = |version: &str, documents: usize| {
+        let mut expected = vec![format!("odf-{version}-manifest-rng")];
+        expected.extend(std::iter::repeat_n(
+            format!("odf-{version}-document-rng"),
+            documents,
+        ));
+        expected
+    };
+    sequence.extend([
+        (
+            object.0.clone(),
+            strict(),
+            Status::Valid,
+            [assets_of("1.3", 2), vec!["odf-1.2-document-rng".to_owned()]].concat(),
+        ),
+        (
+            valid.clone(),
+            forced(OdfVersion::V1_2),
+            Status::Invalid,
+            assets_of("1.2", 4),
+        ),
+        (
+            valid.clone(),
+            forced(OdfVersion::V1_1),
+            Status::Invalid,
+            assets_of("1.1", 4),
+        ),
+        (
+            fixture("invalid/INVALID-CORRUPT-CRC.odt"),
+            strict(),
+            Status::Undetermined,
+            Vec::new(),
+        ),
+        (
+            fixture("invalid/INVALID-SCHEMA-ODT.odt"),
+            strict(),
+            Status::Invalid,
+            assets_of("1.4", 4),
+        ),
+        (
+            fixture("invalid/INVALID-SCHEMA-ODT.odt"),
+            extended(),
+            Status::Invalid,
+            assets_of("1.4", 4),
+        ),
+    ]);
+    let validator = Validator::new().unwrap();
+    // Twice: the second pass finds every schema already compiled.
+    for pass in 0..2 {
+        for (path, options, status, expected) in &sequence {
+            let fresh = conformance_report(path, options, &Canceller::new());
+            let report = validator.validate(path, options);
+            let label = format!("pass {pass}, {}, {options:?}", path.display());
+            assert_eq!(to_json(&report), to_json(&fresh), "{label}");
+            assert_eq!(report.status, *status, "{label}: {}", to_json(&report));
+            assert_eq!(assets(&report), *expected, "{label}");
+        }
+    }
+    // Four versions, two roles, each compiled once and kept.
+    assert_eq!(validator.compiled_count(), Some(8));
+}
+
+#[test]
+fn a_panic_on_the_worker_is_undetermined_and_empties_the_cache() {
+    let validator = Validator::new().unwrap();
+    let valid = fixture("corpus/CORPUS-ODT-MIN.odt");
+    let first = validator.validate(&valid, &strict());
+    assert_eq!(first.status, Status::Valid, "{}", to_json(&first));
+    assert_eq!(validator.compiled_count(), Some(2));
+    let path = PathBuf::from(format!("absent/file.odt{PANIC_INJECTION_SUFFIX}"));
+    let report = validator.validate(&path, &strict());
+    assert_eq!(
+        to_json(&report),
+        to_json(&ConformanceReport::validator_failure("VALIDATOR_PANIC"))
+    );
+    assert_eq!(validator.compiled_count(), Some(0));
+    // The same validator goes on, with the same report as a fresh call.
+    let next = validator.validate(&valid, &strict());
+    assert_eq!(to_json(&next), to_json(&first));
+    assert_eq!(validator.compiled_count(), Some(2));
+}
+
+/// A worker whose loop takes requests from `requests` and drops each job
+/// without an answer.
+fn silent_worker(requests: Receiver<Request>) -> JoinHandle<()> {
+    thread::spawn(move || for _ in requests {})
+}
+
+#[test]
+fn a_gone_worker_gives_worker_unavailable() {
+    let unavailable = to_json(&ConformanceReport::validator_failure("WORKER_UNAVAILABLE"));
+    let valid = fixture("corpus/CORPUS-ODT-MIN.odt");
+    // The queue is closed: the job cannot be sent.
+    let (requests, received) = mpsc::channel();
+    drop(received);
+    let closed = Validator {
+        requests: Some(requests),
+        worker: None,
+        canceller: Arc::new(Canceller::new()),
+    };
+    assert_eq!(to_json(&closed.validate(&valid, &strict())), unavailable);
+    // The job is taken but never answered.
+    let (requests, received) = mpsc::channel();
+    let dropped = Validator {
+        requests: Some(requests),
+        worker: Some(silent_worker(received)),
+        canceller: Arc::new(Canceller::new()),
+    };
+    assert_eq!(to_json(&dropped.validate(&valid, &strict())), unavailable);
+}
+
+#[test]
+fn a_worker_that_cannot_start_is_an_error() {
+    // 64 TiB of stack: no thread can be created with it.
+    assert!(Validator::with_stack(1 << 46).is_err());
+}
+
+#[test]
+fn calls_from_several_threads_run_one_after_another_in_arrival_order() {
+    let validator = Validator::new().unwrap();
+    let large = fixture("corpus/CORPUS-LARGE.ods");
+    let small = fixture("corpus/CORPUS-ODT-MIN.odt");
+    // Compile what both need first, so the order below is the run's own.
+    let _ = validator.validate(&large, &strict());
+    let _ = validator.validate(&small, &strict());
+    let started = Instant::now();
+    let (slow_done, fast_done) = thread::scope(|scope| {
+        let slow = scope.spawn(|| {
+            let report = validator.validate(&large, &strict());
+            (report, started.elapsed())
+        });
+        // The slow call is on the worker by now.
+        thread::sleep(Duration::from_millis(100));
+        let fast = scope.spawn(|| {
+            let report = validator.validate(&small, &strict());
+            (report, started.elapsed())
+        });
+        (slow.join().unwrap(), fast.join().unwrap())
+    });
+    assert_eq!(
+        slow_done.0.status,
+        Status::Valid,
+        "{}",
+        to_json(&slow_done.0)
+    );
+    assert_eq!(
+        fast_done.0.status,
+        Status::Valid,
+        "{}",
+        to_json(&fast_done.0)
+    );
+    // The small document, on its own, takes far less than the large one;
+    // it finishes after it only because it waited.
+    assert!(
+        fast_done.1 > slow_done.1,
+        "the later call finished first: {:?} < {:?}",
+        fast_done.1,
+        slow_done.1
+    );
+}
+
+#[test]
+fn the_deadline_counts_the_wait_behind_another_call() {
+    let validator = Validator::new().unwrap();
+    let large = fixture("corpus/CORPUS-LARGE.ods");
+    let small = fixture("corpus/CORPUS-ODT-MIN.odt");
+    let _ = validator.validate(&large, &strict());
+    // Alone, the small document is well within its deadline.
+    let budget = ConformanceOptions {
+        deadline: Duration::from_millis(500),
+        ..strict()
+    };
+    let alone = validator.validate(&small, &budget);
+    assert_eq!(alone.status, Status::Valid, "{}", to_json(&alone));
+    let slow_started = Instant::now();
+    let (slow, waited) = thread::scope(|scope| {
+        let slow = scope.spawn(|| validator.validate(&large, &strict()));
+        thread::sleep(Duration::from_millis(100));
+        let waited = scope.spawn(|| validator.validate(&small, &budget));
+        (slow.join().unwrap(), waited.join().unwrap())
+    });
+    // The large document took longer than the small one's whole budget.
+    assert!(slow_started.elapsed() > Duration::from_millis(600));
+    assert_eq!(slow.status, Status::Valid, "{}", to_json(&slow));
+    assert_eq!(waited.status, Status::Undetermined, "{}", to_json(&waited));
+    assert_eq!(waited.diagnostics[0].code, "DEADLINE_EXCEEDED");
+}
+
+#[test]
+fn cancel_stops_the_running_call_only() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let validator = Validator::new().unwrap();
+    let small = fixture("corpus/CORPUS-ODT-MIN.odt");
+    // Nothing runs: not remembered.
+    validator.cancel();
+    let idle = validator.validate(&small, &strict());
+    assert_eq!(idle.status, Status::Valid, "{}", to_json(&idle));
+    let done = AtomicBool::new(false);
+    let report = thread::scope(|scope| {
+        scope.spawn(|| {
+            while !done.load(Ordering::Acquire) {
+                validator.cancel();
+            }
+        });
+        let report = validator.validate(&fixture("corpus/CORPUS-LARGE.ods"), &strict());
+        done.store(true, Ordering::Release);
+        report
+    });
+    assert_eq!(report.status, Status::Undetermined, "{}", to_json(&report));
+    assert_eq!(report.diagnostics[0].code, "CANCELLED");
+}
+
+/// The deepest content the read limits allow: `text:span`s nested until the
+/// innermost is at depth `depth`, and that span with `attributes` foreign
+/// attributes.
+fn deep_body(depth: usize, attributes: usize) -> String {
+    // office:document-content, office:body, office:text, text:p.
+    let spans = depth - 4;
+    let attributes: String = (0..attributes).map(|i| format!(r#" x:a{i}="v""#)).collect();
+    format!(
+        "<text:p>{}<text:span{attributes}>x{}</text:p>",
+        "<text:span>".repeat(spans - 1),
+        "</text:span>".repeat(spans)
+    )
+}
+
+#[test]
+fn the_depth_and_attribute_limits_fit_on_the_worker_stack() {
+    let limits = odf_package::limits::ResourceLimits::default();
+    let depth = usize::try_from(limits.max_xml_depth).unwrap();
+    let attributes = usize::try_from(limits.max_xml_attributes_per_element).unwrap();
+    assert_eq!((depth, attributes), (256, 1_024));
+    let at_limits = Package::write(
+        "stack-at-limits",
+        &document_with("1.3", &deep_body(depth, attributes)),
+    );
+    let validator = Validator::new().unwrap();
+    for (mode, status) in [(strict(), Status::Invalid), (extended(), Status::Valid)] {
+        let report = validator.validate(&at_limits.0, &mode);
+        // The engine ran on the part: it has a verdict, not a limit stop.
+        assert_eq!(report.status, status, "{mode:?}: {}", to_json(&report));
+        assert!(
+            report
+                .parts
+                .iter()
+                .any(|part| part.part == "content.xml"
+                    && part.schema_valid == (status == Status::Valid)),
+            "{mode:?}: {}",
+            to_json(&report)
+        );
+    }
+    // Controls: one more level, or one more attribute, is over the limits.
+    for (name, body, code) in [
+        ("stack-deeper", deep_body(depth + 1, 0), "XML_LIMIT_DEPTH"),
+        (
+            "stack-more-attributes",
+            deep_body(depth, attributes + 1),
+            "XML_LIMIT_ATTRIBUTES",
+        ),
+    ] {
+        let over = Package::write(name, &document_with("1.3", &body));
+        let report = validator.validate(&over.0, &strict());
+        assert_eq!(report.status, Status::Undetermined, "{}", to_json(&report));
+        assert_eq!(report.diagnostics[0].code, code, "{}", to_json(&report));
+    }
+}
