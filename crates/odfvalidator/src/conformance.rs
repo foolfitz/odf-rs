@@ -333,8 +333,9 @@ pub(crate) fn open_source(path: &Path) -> Result<File, ConformanceReport> {
 
 /// A job on a validator's worker: as [`conformance_report`] after its open,
 /// with the worker's cache and a `control` that started when the call
-/// entered. A cancel or a deadline that came while the job waited in the
-/// queue stops it before its source is read.
+/// entered. A deadline that passed while the job waited stops it before
+/// reading. A cancel reaches only the job running when the cancel arrives,
+/// so a cancel sent while a job is still queued does not carry over to it.
 pub(crate) fn report_for_job(
     file: &File,
     options: &ConformanceOptions,
