@@ -70,7 +70,11 @@ typedef struct odfv_report    odfv_report;
 
 typedef struct odfv_diagnostic {
     const char *code;     /* for example "ODF_SCHEMA_INVALID"; never NULL */
-    const char *message;  /* never NULL */
+    const char *message;  /* never NULL. For a schema error, the validation
+                             engine's own wording: it may quote the document
+                             (element and attribute names, attribute values,
+                             text), is at most 512 bytes and holds no control
+                             characters */
     const char *part;     /* package part, for example "content.xml"; NULL if none */
     const char *cause;    /* machine-readable detail; NULL if none */
     uint32_t    line;     /* 1-based; 0 if unknown */
