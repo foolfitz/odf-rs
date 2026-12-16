@@ -83,16 +83,24 @@ enum Request {
 
 #[derive(Debug)]
 struct Job {
+    work: Work,
+    reply: ReplySender,
+}
+
+/// What the worker runs for a job. The worker drops it, and so closes the
+/// source, before it sends the reply.
+#[derive(Debug)]
+struct Work {
     source: Source,
     options: ConformanceOptions,
     /// Started on the calling thread when the call entered.
     control: ExecutionControl,
-    reply: ReplySender,
-    /// The path the caller gave, to tell jobs apart in the probe.
     #[cfg(test)]
-    path: PathBuf,
+    tag: Tag,
+    /// Declared after `source`: fields drop in order, so this records
+    /// [`Stage::Closed`] once the source is closed.
     #[cfg(test)]
-    probe: Arc<Probe>,
+    _closed: RecordClosed,
 }
 
 /// What a job reads.
@@ -120,6 +128,38 @@ struct Probe {
 enum Stage {
     Queued,
     Started,
+    /// The job's source was dropped.
+    Closed,
+    /// The worker sent the job's report.
+    Replied,
+}
+
+/// Test only: a job's probe and the path the caller gave, to tell jobs
+/// apart.
+#[cfg(test)]
+#[derive(Debug, Clone)]
+struct Tag {
+    probe: Arc<Probe>,
+    path: PathBuf,
+}
+
+#[cfg(test)]
+impl Tag {
+    fn record(&self, stage: Stage) {
+        self.probe.record(stage, &self.path);
+    }
+}
+
+/// Test only: records [`Stage::Closed`] when dropped.
+#[cfg(test)]
+#[derive(Debug)]
+struct RecordClosed(Tag);
+
+#[cfg(test)]
+impl Drop for RecordClosed {
+    fn drop(&mut self) {
+        self.0.record(Stage::Closed);
+    }
 }
 
 #[cfg(test)]
@@ -143,6 +183,20 @@ impl Probe {
         {
             events = self.changed.wait(events).unwrap();
         }
+    }
+
+    /// Waits until `stage` has been recorded for `path`, then returns the
+    /// stages recorded for `path`, in order.
+    fn wait_for(&self, stage: Stage, path: &Path) -> Vec<Stage> {
+        let mut events = self.events.lock().unwrap();
+        while !events.contains(&(stage, path.to_path_buf())) {
+            events = self.changed.wait(events).unwrap();
+        }
+        events
+            .iter()
+            .filter(|(_, recorded)| recorded == path)
+            .map(|(stage, _)| *stage)
+            .collect()
     }
 
     /// The paths of the jobs that started, in the order they did.
@@ -202,22 +256,28 @@ impl Reply {
 /// The worker's end of a [`Reply`]. Dropped without [`Self::send`], it
 /// wakes the caller with no answer.
 #[derive(Debug)]
-struct ReplySender(Arc<Reply>);
+struct ReplySender {
+    reply: Arc<Reply>,
+    #[cfg(test)]
+    tag: Tag,
+}
 
 impl ReplySender {
     fn send(self, report: ConformanceReport) {
-        *self.0.state() = ReplyState::Ready(report);
+        #[cfg(test)]
+        self.tag.record(Stage::Replied);
+        *self.reply.state() = ReplyState::Ready(report);
     }
 }
 
 impl Drop for ReplySender {
     fn drop(&mut self) {
-        let mut state = self.0.state();
+        let mut state = self.reply.state();
         if matches!(*state, ReplyState::Waiting) {
             *state = ReplyState::Abandoned;
         }
         drop(state);
-        self.0.changed.notify_all();
+        self.reply.changed.notify_all();
     }
 }
 
@@ -272,18 +332,27 @@ impl Validator {
             },
         };
         let reply = Arc::new(Reply::default());
-        let job = Job {
-            source,
-            options: *options,
-            control,
-            reply: ReplySender(Arc::clone(&reply)),
-            #[cfg(test)]
-            path: path.to_path_buf(),
-            #[cfg(test)]
-            probe: Arc::clone(&self.probe),
-        };
         #[cfg(test)]
-        let queued = job.path.clone();
+        let tag = Tag {
+            probe: Arc::clone(&self.probe),
+            path: path.to_path_buf(),
+        };
+        let job = Job {
+            work: Work {
+                source,
+                options: *options,
+                control,
+                #[cfg(test)]
+                tag: tag.clone(),
+                #[cfg(test)]
+                _closed: RecordClosed(tag.clone()),
+            },
+            reply: ReplySender {
+                reply: Arc::clone(&reply),
+                #[cfg(test)]
+                tag: tag.clone(),
+            },
+        };
         // An unbounded queue: sending never blocks. A job that cannot be
         // sent is dropped here, which abandons its reply.
         match &self.requests {
@@ -291,7 +360,7 @@ impl Validator {
                 let _sent = requests.send(Request::Validate(job)).is_ok();
                 #[cfg(test)]
                 if _sent {
-                    self.probe.record(Stage::Queued, &queued);
+                    tag.record(Stage::Queued);
                 }
             }
             None => drop(job),
@@ -347,15 +416,18 @@ fn serve(requests: &Receiver<Request>, canceller: &Canceller) {
     let mut schemas = SchemaCache::default();
     for request in requests {
         match request {
-            Request::Validate(job) => {
+            Request::Validate(Job { work, reply }) => {
                 let report =
-                    catch_quietly(|| job.run(canceller, &mut schemas)).unwrap_or_else(|| {
+                    catch_quietly(|| work.run(canceller, &mut schemas)).unwrap_or_else(|| {
                         // The cache may hold whatever the panic left; the
                         // next job starts from nothing.
                         schemas = SchemaCache::default();
                         ConformanceReport::validator_failure(CAUSE_VALIDATOR_PANIC)
                     });
-                job.reply.send(report);
+                // The source is closed before the caller has the report, on
+                // every route: the caller may open its next source at once.
+                drop(work);
+                reply.send(report);
             }
             #[cfg(test)]
             Request::CompiledCount(reply) => {
@@ -382,10 +454,10 @@ fn injected_panic(_path: &Path) -> Option<Source> {
     None
 }
 
-impl Job {
+impl Work {
     fn run(&self, canceller: &Canceller, schemas: &mut SchemaCache) -> ConformanceReport {
         #[cfg(test)]
-        self.probe.record(Stage::Started, &self.path);
+        self.tag.record(Stage::Started);
         match &self.source {
             Source::File(file) => {
                 report_for_job(file, &self.options, &self.control, canceller, schemas)

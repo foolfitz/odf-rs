@@ -448,6 +448,62 @@ fn cancel_stops_the_running_call_only() {
     assert_eq!(report.diagnostics[0].code, "CANCELLED");
 }
 
+#[test]
+fn the_worker_closes_the_source_before_it_replies() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let validator = Validator::new().unwrap();
+    let normal = copy_of("corpus/CORPUS-ODT-MIN.odt", "close-normal");
+    let expired = copy_of("corpus/CORPUS-ODT-MIN.odt", "close-expired");
+    let cancelled = copy_of("corpus/CORPUS-LARGE.ods", "close-cancelled");
+    let panicking = PathBuf::from(format!("absent/close.odt{PANIC_INJECTION_SUFFIX}"));
+    let zero = ConformanceOptions {
+        deadline: Duration::ZERO,
+        ..strict()
+    };
+    let mut routes = vec![
+        (normal.0.clone(), validator.validate(&normal.0, &strict())),
+        (expired.0.clone(), validator.validate(&expired.0, &zero)),
+        (panicking.clone(), validator.validate(&panicking, &strict())),
+    ];
+    let done = AtomicBool::new(false);
+    let report = thread::scope(|scope| {
+        scope.spawn(|| {
+            while !done.load(Ordering::Acquire) {
+                validator.cancel();
+            }
+        });
+        let report = validator.validate(&cancelled.0, &strict());
+        done.store(true, Ordering::Release);
+        report
+    });
+    routes.push((cancelled.0.clone(), report));
+    let codes: Vec<_> = routes
+        .iter()
+        .map(|(_, report)| report.diagnostics.first().map(|d| d.code.as_str()))
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            None,
+            Some("DEADLINE_EXCEEDED"),
+            Some("ODF_VALIDATOR_FAILURE"),
+            Some("CANCELLED")
+        ]
+    );
+    for (path, _) in &routes {
+        // The worker's stages, in the order it recorded them. `Queued` is
+        // the caller's and may come before or after them.
+        let mut stages = validator.probe.wait_for(Stage::Closed, path);
+        stages.retain(|stage| *stage != Stage::Queued);
+        assert_eq!(
+            stages,
+            [Stage::Started, Stage::Closed, Stage::Replied],
+            "{}",
+            path.display()
+        );
+    }
+}
+
 /// The deepest content the read limits allow: `text:span`s nested until the
 /// innermost is at depth `depth`, and that span with `attributes` foreign
 /// attributes.
