@@ -1285,6 +1285,14 @@ mod tests {
                     compiled_definition_count(&text),
                     "{asset_id}"
                 );
+                // ... and each of them once: no two are the same allocation
+                // (`Rc::ptr_eq`), so the count is one of distinct definitions.
+                let distinct = schema
+                    .definitions
+                    .iter()
+                    .map(Rc::as_ptr)
+                    .collect::<std::collections::BTreeSet<_>>();
+                assert_eq!(distinct.len(), schema.definitions.len(), "{asset_id}");
                 let definitions: Vec<_> = schema.definitions.iter().map(Rc::downgrade).collect();
                 // An empty list would make the check below hold trivially.
                 assert!(!definitions.is_empty(), "{asset_id}");

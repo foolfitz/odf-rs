@@ -40,12 +40,14 @@
 #
 # Each line of `cargo tree` for the archive is one of four forms: a registry
 # crate, a workspace member (a path inside the exported tree), a proc-macro
-# (run by the compiler, not linked), or a crate taken from git. Registry and
-# git crates are third party; any other form fails the script. Every package
-# Cargo.lock takes from git must be pinned to a full revision and have, in
-# its third-party/licenses/crates/<name>-<version>/, an UPSTREAM-SOURCE.json
-# with the same crate, version, repository and revision; that is checked
-# before the build, and the script names the crate when it fails.
+# (run by the compiler, not linked; a workspace one also carries its path),
+# or a crate taken from git. Registry and git crates are third party; any
+# other form fails the script. Every package Cargo.lock takes from git must
+# be pinned to a full revision and have, in its
+# third-party/licenses/crates/<name>-<version>/, an UPSTREAM-SOURCE.json with
+# the same crate, version, repository and revision, and at least one license
+# text besides it; that is checked before the build, and the script names
+# the crate when it fails.
 #
 # Every standard library crate in the archive must be covered by one of: the
 # in-tree list below, the toolchain's notice, or rust-std/<channel>/; the
@@ -151,6 +153,10 @@ for block in open(lock_path, encoding="utf-8").read().split("[[package]]")[1:]:
         if record.get(key) != want:
             problems.append(f"{name} {version}: UPSTREAM-SOURCE.json has {key} "
                             f"{record.get(key)!r}, Cargo.lock has {want!r}")
+    # The source record is not a license text.
+    if not set(os.listdir(os.path.dirname(record_path))) - {"UPSTREAM-SOURCE.json"}:
+        problems.append(f"{name} {version}: third-party/licenses/crates/{name}-{version}/ "
+                        "holds no license text besides UPSTREAM-SOURCE.json")
     found.append(f"{name} {version} {url} {rev}")
 if problems:
     sys.exit("\n".join(problems))
@@ -256,7 +262,7 @@ for line in open(git_path, encoding="utf-8"):
     pinned[(name, version)] = (url, rev)
 forms = (
     ("registry", re.compile(r"^(\S+) v(\S+)$")),
-    ("proc-macro", re.compile(r"^(\S+) v(\S+) \(proc-macro\)$")),
+    ("proc-macro", re.compile(r"^(\S+) v(\S+) \(proc-macro\)(?: \((/[^()]*)\))?$")),
     ("workspace", re.compile(r"^(\S+) v(\S+) \((/[^()]*)\)$")),
     ("git", re.compile(r"^(\S+) v(\S+) \((https://[^?#()\s]+)\?rev=([0-9a-f]{40})#([0-9a-f]+)\)$")),
 )
@@ -274,7 +280,8 @@ for raw in open(tree_path, encoding="utf-8"):
         unknown.append(line)
         continue
     name, version = match.group(1), match.group(2)
-    if kind == "workspace" and not (match.group(3) == root or match.group(3).startswith(root + "/")):
+    path = match.group(3) if kind in ("workspace", "proc-macro") else None
+    if (kind == "workspace" or path) and not (path == root or path.startswith(root + "/")):
         unknown.append(line + "  [a path outside the exported tree]")
         continue
     if kind == "git":
@@ -298,7 +305,7 @@ python3 "$work/classify.py" "$stage/cargo-tree" /src "$work/git-sources" "$stage
 crates="$(cat "$stage/crates")"
 while read -r name version kind url rev; do
     dir="$work/src/third-party/licenses/crates/$name-$version"
-    if [[ ! -d "$dir" ]] || [[ -z "$(ls -A "$dir")" ]]; then
+    if [[ ! -d "$dir" ]] || [[ -z "$(ls -A -I UPSTREAM-SOURCE.json "$dir")" ]]; then
         echo "no license texts for $name $version in third-party/licenses/crates/" >&2
         exit 1
     fi
