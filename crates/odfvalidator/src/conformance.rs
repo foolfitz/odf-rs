@@ -1445,9 +1445,10 @@ fn check_structure(
     }
 }
 
-/// A schema diagnostic's message: the engine's own text (single-line, at
-/// most 512 bytes, and it may quote the document), or the fixed message
-/// when the engine gave none.
+/// A schema diagnostic's message: the engine's own text (single-line, with
+/// no control characters and no line or paragraph separators, at most 512
+/// bytes, and it may quote the document), or the fixed message when the
+/// engine gave none.
 fn schema_message(code: &str, engine_text: Option<String>) -> String {
     engine_text.unwrap_or_else(|| disposition(code).message.to_owned())
 }

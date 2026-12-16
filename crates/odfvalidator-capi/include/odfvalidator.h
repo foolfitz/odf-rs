@@ -80,7 +80,8 @@ typedef struct odfv_diagnostic {
                              engine's own wording: it may quote the document
                              (element and attribute names, attribute values,
                              text), is at most 512 bytes and holds no control
-                             characters */
+                             characters and no line or paragraph separators
+                             (U+2028, U+2029) */
     const char *part;     /* package part, for example "content.xml"; NULL if none */
     const char *cause;    /* machine-readable detail; NULL if none */
     uint32_t    line;     /* 1-based; 0 if unknown */

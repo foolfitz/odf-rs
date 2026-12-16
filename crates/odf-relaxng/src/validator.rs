@@ -20,7 +20,8 @@ pub struct OdfSchema {
 pub const ENGINE_TEXT_MAX_BYTES: usize = 512;
 
 /// A diagnostic and, if the engine reported it, the engine's own text for
-/// it: single-line (each control character is a space) and at most
+/// it: single-line (each control character, and each line or paragraph
+/// separator, U+2028 or U+2029, is a space) and at most
 /// [`ENGINE_TEXT_MAX_BYTES`] bytes, ending in `...` if it was cut. The text
 /// may quote the document: element and attribute names, attribute values
 /// and text. Deliberately not serializable: copying it into any output is
@@ -323,14 +324,16 @@ fn normalize_errors(
 }
 
 /// The engine's message on one line and within [`ENGINE_TEXT_MAX_BYTES`]:
-/// each control character becomes a space, then a longer text is cut at a
-/// character boundary and ends in `...`, counted in the limit.
+/// each control character and each line or paragraph separator (U+2028,
+/// U+2029, which are not control characters) becomes a space, then a
+/// longer text is cut at a character boundary and ends in `...`, counted in
+/// the limit.
 fn engine_text(message: &str) -> String {
     const MARK: &str = "...";
     let text = message
         .chars()
         .map(|character| {
-            if character.is_control() {
+            if breaks_a_line(character) {
                 ' '
             } else {
                 character
@@ -345,6 +348,11 @@ fn engine_text(message: &str) -> String {
         end -= 1;
     }
     format!("{}{MARK}", &text[..end])
+}
+
+/// A control character, or the line or paragraph separator.
+fn breaks_a_line(character: char) -> bool {
+    character.is_control() || matches!(character, '\u{2028}' | '\u{2029}')
 }
 
 fn compile_schema(identity: SchemaAssetIdentity, text: &str) -> Result<OdfSchema, AdapterError> {
@@ -626,21 +634,33 @@ mod tests {
         assert!(element.ends_with("..."), "{element}");
     }
 
-    /// T3: no control characters, even those a character reference puts
-    /// into an attribute value.
+    /// T3: no control characters and no line or paragraph separators, even
+    /// those a character reference puts into an attribute value: LF, tab,
+    /// NEL (U+0085, a control character), and U+2028 and U+2029 (which are
+    /// not).
     #[test]
     fn engine_text_has_no_control_characters() {
         let schema = document_schema();
-        let xml = text_content(r#"<text:h text:outline-level="a&#10;b&#9;c">x</text:h>"#);
+        let xml = text_content(
+            r#"<text:h text:outline-level="a&#x2028;b&#x2029;c&#x85;d&#10;e&#9;f">x</text:h>"#,
+        );
         let report = schema
             .validate_with_engine_text(XmlPart::Content, &xml)
             .unwrap();
         let texts = engine_texts(&report);
         for text in &texts {
-            assert!(!text.chars().any(char::is_control), "{text:?}");
+            assert!(
+                !text
+                    .chars()
+                    .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')),
+                "{text:?}"
+            );
         }
         // The control: the value is in the text.
-        assert!(texts.iter().any(|text| text.contains("a b c")), "{texts:?}");
+        assert!(
+            texts.iter().any(|text| text.contains("a b c d e f")),
+            "{texts:?}"
+        );
     }
 
     /// T4: `validate` is the new method's result without the engine text,
