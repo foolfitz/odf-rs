@@ -217,7 +217,10 @@ mod tests {
         assert_eq!(value["line"], 4);
         assert_eq!(value["column"], 7);
         assert_eq!(value["subject"], "{urn:test}p");
-        assert!(value.get("cause").is_none());
+        assert_eq!(
+            value["message"],
+            "Element or value is not allowed by the selected ODF schema"
+        );
     }
 
     #[test]
