@@ -20,7 +20,9 @@
  * Panics never cross this boundary: each entry point catches them and
  * answers with an undetermined report (cause VALIDATOR_PANIC), NULL, or 0.
  * A panic on a validator's own thread is caught there and answered the
- * same way. Caught panics print nothing.
+ * same way. This library installs its own Rust panic hook, at the latest
+ * when the first validator is created, and caught panics print nothing
+ * while it stays installed.
  * Stack overflow and out-of-memory are not caught; they end the process.
  *
  * Decide on the integers only: status, undetermined kind, severity, region.

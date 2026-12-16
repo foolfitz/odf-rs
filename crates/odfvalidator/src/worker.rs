@@ -49,6 +49,12 @@ const CAUSE_VALIDATOR_PANIC: &str = "VALIDATOR_PANIC";
 pub const PANIC_INJECTION_SUFFIX: &str = ".odfv-inject-panic";
 
 /// A validator and its worker thread.
+///
+/// Creating the first validator installs the quiet panic hook
+/// ([`crate::quiet`]) on the creating thread; a panic the worker catches
+/// prints nothing while that hook stays installed. If Rust code later
+/// replaces the process panic hook, caught panics reach the new hook and
+/// may print.
 #[derive(Debug)]
 pub struct Validator {
     /// `None` only while dropping.

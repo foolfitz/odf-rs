@@ -12,6 +12,11 @@
 //! A worker never installs the hook: taking the process hook waits for
 //! any hook that is running, and a host hook may itself be waiting for
 //! that worker's report.
+//!
+//! The hook is installed once. If Rust code later replaces the process
+//! panic hook (`std::panic::set_hook`), a panic caught afterwards reaches
+//! the new hook and may print. It is not installed again: doing that on
+//! a worker, or for each job, could wait on a running host hook as above.
 
 use std::any::Any;
 use std::cell::Cell;
