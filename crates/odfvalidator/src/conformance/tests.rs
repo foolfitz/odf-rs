@@ -665,6 +665,56 @@ fn row_1_a_source_whose_length_changes_while_it_is_read_is_undetermined() {
 }
 
 #[test]
+fn row_1_a_changed_source_wins_over_an_unsupported_version() {
+    // `nth` 2 is the read of the entry at `position`, after the structure
+    // was read; `nth` 0 never grows the source.
+    let run = |entries: &[Entry], position: u64, nth: usize| {
+        let bytes = zip(entries);
+        let length = bytes.len();
+        let mut source = GrowingSource {
+            inner: Cursor::new(bytes),
+            position,
+            nth,
+            seen: 0,
+        };
+        let control = ExecutionControl::new(crate::default_deadline());
+        let report = report_from_reader(&mut source, &strict(), &control);
+        assert_eq!(source.inner.get_ref().len() != length, nth == 2);
+        report
+    };
+    // The review's case: the root declares 1.5 and the source grows on the
+    // `mimetype` read.
+    let root = document("1.5");
+    let report = run(&root, 38, 2);
+    assert_stopped(
+        &report,
+        UndeterminedKind::Other,
+        "SOURCE_CHANGED_DURING_INSPECTION",
+    );
+    let report = run(&root, 38, 0);
+    assert_stopped(&report, UndeterminedKind::Other, "ODF_VERSION_UNSUPPORTED");
+    // A sub-document declares 1.5 and the source grows on its last read.
+    let object = with_object("1.3", TEXT, &[("content.xml", &content("1.5"))]);
+    let bytes = zip(&object);
+    // The name in its local header, which is 30 bytes before it; the
+    // manifest names it too.
+    let name = b"Object 1/content.xml";
+    let at = (30..bytes.len() - name.len())
+        .find(|&at| bytes[at..].starts_with(name) && bytes[at - 30..].starts_with(b"PK\x03\x04"))
+        .unwrap();
+    let position = (at + name.len()) as u64;
+    let report = run(&object, position, 2);
+    assert_stopped(
+        &report,
+        UndeterminedKind::Other,
+        "SOURCE_CHANGED_DURING_INSPECTION",
+    );
+    let report = run(&object, position, 0);
+    let diagnostic = assert_stopped(&report, UndeterminedKind::Other, "ODF_VERSION_UNSUPPORTED");
+    assert_eq!(diagnostic.part.as_deref(), Some("Object 1/content.xml"));
+}
+
+#[test]
 fn row_1_an_entry_that_is_not_read_is_checked_by_its_headers_only() {
     // Both headers agree on a wrong CRC-32; the picture is never decoded.
     let entries = with(

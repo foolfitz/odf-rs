@@ -668,9 +668,12 @@ impl<R: Read + Seek> Run<'_, R> {
             self.error("ODF_DOCUMENT_PARTS_ABSENT", Region::Other, None);
         }
 
-        // 8. The version.
+        // 8. The version. Each document's reads are followed by checking
+        // the length of the source again before its version can stop
+        // validation, so a version never hides a source that changed (row 1).
         let (routing, declared) = declared_version(&root_parts);
         self.metadata.odf_version.clone_from(&declared);
+        self.check_source_length(source_bytes)?;
         let version = self.selected_version(declared.as_deref(), routing)?;
         // The sub-documents (rows 27 to 29): each one's parts as in step 7,
         // then its own version as above.
@@ -687,19 +690,10 @@ impl<R: Read + Seek> Run<'_, R> {
                     selected.has_formula,
                 )?;
                 let (routing, declared) = declared_version(&parts);
+                self.check_source_length(source_bytes)?;
                 let version = self.selected_version(declared.as_deref(), routing)?;
                 documents.push(Document { parts, version });
             }
-        }
-        // That was the last entry read. A source whose length changed since
-        // step 1 is not the one the structure was read from (row 1). Only
-        // the length is compared again: other changes are not looked for.
-        let source_bytes_now = self
-            .reader
-            .seek(SeekFrom::End(0))
-            .map_err(|_| stop("SOURCE_IO_ERROR", None))?;
-        if source_bytes_now != source_bytes {
-            return Err(stop("SOURCE_CHANGED_DURING_INSPECTION", None));
         }
 
         // 9. Package rows.
@@ -989,6 +983,20 @@ impl<R: Read + Seek> Run<'_, R> {
             });
         }
         Ok(parts)
+    }
+
+    /// Called after reads: a source whose length changed since step 1 is not
+    /// the one the structure was read from (row 1). Only the length is
+    /// compared again: other changes are not looked for.
+    fn check_source_length(&mut self, source_bytes: u64) -> Result<(), Abort> {
+        let source_bytes_now = self
+            .reader
+            .seek(SeekFrom::End(0))
+            .map_err(|_| stop("SOURCE_IO_ERROR", None))?;
+        if source_bytes_now != source_bytes {
+            return Err(stop("SOURCE_CHANGED_DURING_INSPECTION", None));
+        }
+        Ok(())
     }
 
     /// The version a document's schemas are selected for: the forced one,
