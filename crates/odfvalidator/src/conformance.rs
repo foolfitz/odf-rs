@@ -1110,19 +1110,21 @@ impl<R: Read + Seek> Run<'_, R> {
             xml
         };
         // The adapter knows the part by its file name only.
-        let report = adapter(|| schema.validate(xml_part, xml)).map_err(|mut abort| {
-            if abort.diagnostic.part.is_some() {
-                abort.diagnostic.part = Some(name.to_owned());
-            }
-            abort
-        })?;
+        let report =
+            adapter(|| schema.validate_with_engine_text(xml_part, xml)).map_err(|mut abort| {
+                if abort.diagnostic.part.is_some() {
+                    abort.diagnostic.part = Some(name.to_owned());
+                }
+                abort
+            })?;
         self.check()?;
         let region = if xml_part == XmlPart::Manifest {
             Region::Manifest
         } else {
             Region::Other
         };
-        for source in report.diagnostics {
+        for finding in report.findings {
+            let source = finding.diagnostic;
             let code = source.code.as_str();
             match disposition(code).action {
                 Action::Error => {}
@@ -1140,7 +1142,7 @@ impl<R: Read + Seek> Run<'_, R> {
                 part: Some(name.to_owned()),
                 line: source.line,
                 column: source.column,
-                message: source.message,
+                message: schema_message(code, finding.engine_text),
                 cause: None,
             });
         }
@@ -1377,6 +1379,13 @@ fn check_structure(
     } else {
         Err(error("XML_MALFORMED"))
     }
+}
+
+/// A schema diagnostic's message: the engine's own text (single-line, at
+/// most 512 bytes, and it may quote the document), or the fixed message
+/// when the engine gave none.
+fn schema_message(code: &str, engine_text: Option<String>) -> String {
+    engine_text.unwrap_or_else(|| disposition(code).message.to_owned())
 }
 
 /// Runs an adapter call; an error or a panic stops validation (row 3).

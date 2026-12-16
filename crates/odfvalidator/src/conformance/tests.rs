@@ -1596,6 +1596,35 @@ fn row_13_a_file_entry_without_an_attribute_is_an_error_and_the_manifest_is_stil
 }
 
 #[test]
+fn row_14_a_schema_error_carries_the_engine_text() {
+    let fixed = disposition("ODF_SCHEMA_INVALID").message;
+    for options in [strict(), extended()] {
+        let report = file_report("invalid/INVALID-SCHEMA-ODT.odt", options);
+        assert_status(&report, Status::Invalid);
+        let schema = report
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.code == "ODF_SCHEMA_INVALID")
+            .collect::<Vec<_>>();
+        assert!(!schema.is_empty(), "{}", json(&report));
+        for diagnostic in schema {
+            assert_ne!(diagnostic.message, fixed);
+            assert!(
+                diagnostic.message.contains("bogus"),
+                "{}",
+                diagnostic.message
+            );
+        }
+    }
+    // Without engine text, the fixed message.
+    assert_eq!(schema_message("ODF_SCHEMA_INVALID", None), fixed);
+    assert_eq!(
+        schema_message("ODF_SCHEMA_INVALID", Some("the engine".to_owned())),
+        "the engine"
+    );
+}
+
+#[test]
 fn row_14_a_schema_error_counts_against_its_part() {
     let report = file_report("invalid/INVALID-SCHEMA-ODT.odt", strict());
     assert_status(&report, Status::Invalid);
