@@ -333,9 +333,10 @@ pub(crate) fn open_source(path: &Path) -> Result<File, ConformanceReport> {
 
 /// A job on a validator's worker: as [`conformance_report`] after its open,
 /// with the worker's cache and a `control` that started when the call
-/// entered. A deadline that passed while the job waited stops it before
-/// reading. A cancel reaches only the job running when the cancel arrives,
-/// so a cancel sent while a job is still queued does not carry over to it.
+/// entered. The first step checks `control` before anything is read, so a
+/// deadline that passed while the job waited stops it there. A cancel
+/// reaches only the job running when the cancel arrives, so a cancel sent
+/// while a job is still queued does not carry over to it.
 pub(crate) fn report_for_job(
     file: &File,
     options: &ConformanceOptions,
@@ -344,10 +345,6 @@ pub(crate) fn report_for_job(
     schemas: &mut SchemaCache,
 ) -> ConformanceReport {
     let _registration = canceller.register(control);
-    if let Err(error) = control.check() {
-        let abort = stop_for(error, None);
-        return ConformanceReport::undetermined(abort.kind, abort.diagnostic, Metadata::default());
-    }
     report_from_file(file, options, control, schemas)
 }
 
