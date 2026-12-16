@@ -61,9 +61,12 @@ impl std::fmt::Debug for OdfSchema {
 pub const ENGINE_TEXT_MAX_BYTES: usize = 512;
 
 /// A diagnostic and, if the engine reported it, the engine's own text for
-/// it: single-line (each control character, and each line or paragraph
-/// separator, U+2028 or U+2029, is a space) and at most
-/// [`ENGINE_TEXT_MAX_BYTES`] bytes, ending in `...` if it was cut.
+/// it, followed by `: ` and the name of the element or attribute it is
+/// about as written in the part (`attribute not expected here:
+/// fo:padding-top`); for text, the enclosing element. Single-line (each
+/// control character, and each line or paragraph separator, U+2028 or
+/// U+2029, is a space) and at most [`ENGINE_TEXT_MAX_BYTES`] bytes, ending
+/// in `...` if it was cut.
 /// Deliberately not serializable: copying it into any output is a separate
 /// decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -386,23 +389,36 @@ fn normalize_errors(
                 None => (None, None),
             };
             EngineTextFinding {
+                engine_text: keep_text.then(|| {
+                    engine_text(
+                        &error.to_string(),
+                        subject.as_ref().map(|subject| subject.written.as_str()),
+                    )
+                }),
                 diagnostic: ValidationDiagnostic::schema_invalid(
-                    part_name, asset_id, position, subject,
+                    part_name,
+                    asset_id,
+                    position,
+                    subject.map(|subject| subject.expanded),
                 ),
-                engine_text: keep_text.then(|| engine_text(&error.to_string())),
             }
         })
         .collect()
 }
 
-/// The engine's message on one line and within [`ENGINE_TEXT_MAX_BYTES`]:
-/// each control character and each line or paragraph separator (U+2028,
-/// U+2029, which are not control characters) becomes a space, then a
-/// longer text is cut at a character boundary and ends in `...`, counted in
-/// the limit.
-fn engine_text(message: &str) -> String {
+/// The engine's message, then `: ` and the name of the element or attribute
+/// it is about as written in the part, when it is about one; on one line and
+/// within [`ENGINE_TEXT_MAX_BYTES`]: each control character and each line or
+/// paragraph separator (U+2028, U+2029, which are not control characters)
+/// becomes a space, then a longer text is cut at a character boundary and
+/// ends in `...`, counted in the limit.
+fn engine_text(message: &str, name: Option<&str>) -> String {
     const MARK: &str = "...";
-    let text = message
+    let sentence = match name {
+        Some(name) => format!("{message}: {name}"),
+        None => message.to_owned(),
+    };
+    let text = sentence
         .chars()
         .map(|character| {
             if breaks_a_line(character) {
@@ -702,58 +718,73 @@ mod tests {
             .collect()
     }
 
-    /// The engine's text for a bad attribute value and for an element the
-    /// schema does not allow there.
+    /// The engine's text for a bad attribute value, for an element and for
+    /// an attribute the schema does not allow there.
     const BAD_VALUE: &str = "attribute value is not valid";
     const BAD_ELEMENT: &str = "element-start not expected here";
+    const BAD_ATTRIBUTE: &str = "attribute not expected here";
 
-    /// T1: the engine's text comes out of the new method only.
+    /// T1: the engine's text comes out of the new method only. The sentinel
+    /// is a namespace prefix: the name as written carries it, the
+    /// diagnostic's `{namespace}local` subject does not.
     #[test]
     fn engine_text_reaches_the_new_method_and_never_validate() {
         let schema = document_schema();
-        let xml = text_content(r#"<text:h text:outline-level="SENTINEL-7f3a9c">x</text:h>"#);
+        let xml = text_content(
+            r#"<text:h xmlns:sentinel7f3a9c="urn:x-t1" sentinel7f3a9c:a="1">x</text:h>"#,
+        );
         let with_text = schema
             .validate_with_engine_text(XmlPart::Content, &xml)
             .unwrap();
         assert!(!with_text.schema_valid);
-        assert_eq!(engine_texts(&with_text), [BAD_VALUE], "{with_text:?}");
+        assert_eq!(
+            engine_texts(&with_text),
+            [format!("{BAD_ATTRIBUTE}: sentinel7f3a9c:a")],
+            "{with_text:?}"
+        );
         let report = schema.validate(XmlPart::Content, &xml).unwrap();
         assert!(!report.diagnostics.is_empty());
         let json = serde_json::to_string(&report).unwrap();
-        assert!(!json.contains(BAD_VALUE), "{json}");
+        assert!(!json.contains("sentinel7f3a9c"), "{json}");
+        assert!(!json.contains(BAD_ATTRIBUTE), "{json}");
         for diagnostic in &report.diagnostics {
             assert_eq!(diagnostic.message, FIXED_SENTENCE);
+            assert_eq!(diagnostic.subject.as_deref(), Some("{urn:x-t1}a"));
         }
     }
 
-    /// T2: at most 512 bytes, and valid UTF-8, for a long value and an
-    /// element error. The engine's text quotes neither the value nor the
-    /// name, so nothing is cut here; `engine_text_is_cut_at_a_character_boundary`
-    /// pins the cut.
+    /// T2: at most 512 bytes, cut at a character boundary, for a long value
+    /// and for an element with a long name: 905 bytes as written, within the
+    /// reader's limit of 1,024 bytes for a name.
     #[test]
     fn engine_text_is_at_most_512_bytes() {
         let schema = document_schema();
         let value = "中".repeat(1_667);
         assert!(value.len() >= 5_000);
+        let name = format!("text:{}", "中".repeat(300));
+        assert_eq!(name.len(), 905);
         let xml = text_content(&format!(
-            r#"<text:h text:outline-level="{value}">x</text:h><text:no-such-element/>"#
+            r#"<text:h text:outline-level="{value}">x</text:h><{name}/>"#
         ));
         let report = schema
             .validate_with_engine_text(XmlPart::Content, &xml)
             .unwrap();
         let texts = engine_texts(&report);
-        assert_eq!(texts, [BAD_VALUE, BAD_ELEMENT], "{report:?}");
-        for text in &texts {
-            assert!(text.len() <= ENGINE_TEXT_MAX_BYTES, "{} {text}", text.len());
-            assert!(std::str::from_utf8(text.as_bytes()).is_ok());
-        }
+        assert_eq!(texts.len(), 2, "{report:?}");
+        assert_eq!(texts[0], format!("{BAD_VALUE}: text:outline-level"));
+        let cut = &texts[1];
+        assert!(cut.starts_with(&format!("{BAD_ELEMENT}: text:中")), "{cut}");
+        assert!(cut.ends_with("..."), "{cut}");
+        assert!(cut.len() <= ENGINE_TEXT_MAX_BYTES, "{} {cut}", cut.len());
+        assert!(cut.len() > ENGINE_TEXT_MAX_BYTES - 4, "{} {cut}", cut.len());
     }
 
     /// T3: no control characters and no line or paragraph separators, even
     /// when the value holds them through character references: LF, tab,
     /// NEL (U+0085, a control character), and U+2028 and U+2029 (which are
-    /// not). The engine's text does not quote the value; the replacement
-    /// itself is pinned by `engine_text_is_cut_at_a_character_boundary`.
+    /// not). The engine's text does not quote the value, and no XML name
+    /// can hold those characters; the replacement on the whole sentence is
+    /// pinned by `engine_text_is_cut_at_a_character_boundary`.
     #[test]
     fn engine_text_has_no_control_characters() {
         let schema = document_schema();
@@ -764,7 +795,11 @@ mod tests {
             .validate_with_engine_text(XmlPart::Content, &xml)
             .unwrap();
         let texts = engine_texts(&report);
-        assert_eq!(texts, [BAD_VALUE], "{report:?}");
+        assert_eq!(
+            texts,
+            [format!("{BAD_VALUE}: text:outline-level")],
+            "{report:?}"
+        );
         for text in &texts {
             assert!(
                 !text
@@ -867,14 +902,50 @@ mod tests {
 
     #[test]
     fn engine_text_is_cut_at_a_character_boundary() {
-        let short = "a\u{1}b";
-        assert_eq!(engine_text(short), "a b");
+        assert_eq!(engine_text("a\u{1}b", None), "a b");
+        // The replacement and the cut apply to the whole sentence.
+        assert_eq!(
+            engine_text("a\u{1}b", Some("c\u{2028}d\u{85}e")),
+            "a b: c d e"
+        );
         let long = "é".repeat(300);
-        let text = engine_text(&long);
+        let text = engine_text(&long, None);
         assert_eq!(text.len(), 511);
         assert!(text.ends_with("..."));
+        let text = engine_text("m", Some(&long));
+        assert!(text.starts_with("m: é"), "{text}");
+        assert_eq!(text.len(), 512);
+        assert!(text.ends_with("..."));
         let exact = "x".repeat(ENGINE_TEXT_MAX_BYTES);
-        assert_eq!(engine_text(&exact), exact);
+        assert_eq!(engine_text(&exact, None), exact);
+        let message = "x".repeat(ENGINE_TEXT_MAX_BYTES - 3);
+        assert_eq!(engine_text(&message, Some("y")), format!("{message}: y"));
+    }
+
+    /// The name a missing required attribute's error carries is the
+    /// element's, as written.
+    #[test]
+    fn a_missing_required_attribute_names_the_element() {
+        let root = repository_root();
+        let content = package_part(
+            &root.join("fixtures/corpus/CORPUS-ODT-MIN.odt"),
+            "content.xml",
+        )
+        .replacen(
+            "<office:automatic-styles/>",
+            r#"<office:automatic-styles><style:style style:name="Named"/></office:automatic-styles>"#,
+            1,
+        );
+        let schema = SchemaCatalog::load_from_repository_root(&root)
+            .unwrap()
+            .compile(OdfVersion::V1_4, SchemaRole::Document)
+            .unwrap();
+        let report = schema
+            .validate_with_engine_text(XmlPart::Content, &content)
+            .unwrap();
+        let texts = engine_texts(&report);
+        assert_eq!(texts.len(), 1, "{report:?}");
+        assert!(texts[0].ends_with(": style:style"), "{}", texts[0]);
     }
 
     const WITNESS_ROOT: &str = concat!(

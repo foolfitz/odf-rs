@@ -9,9 +9,18 @@ pub(crate) struct IndexError {
     pub position: Option<SourcePosition>,
 }
 
+/// The element or attribute a diagnostic is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Subject {
+    /// `{namespace}local`, or `local` with no namespace.
+    pub(crate) expanded: String,
+    /// The name as written in the part, with its prefix if any.
+    pub(crate) written: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct AttributeOccurrence {
-    expanded_name: String,
+    name: Subject,
     /// Offset of the attribute's key.
     offset: usize,
     /// Offset just past the closing quote of its value.
@@ -20,7 +29,7 @@ struct AttributeOccurrence {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ElementOccurrence {
-    expanded_name: String,
+    name: Subject,
     start_offset: usize,
     attributes: Vec<AttributeOccurrence>,
 }
@@ -32,7 +41,7 @@ impl ElementOccurrence {
             tag_end,
             end_tag_start: self.start_offset,
             end,
-            expanded_name: self.expanded_name,
+            name: self.name,
             attributes: self.attributes,
         }
     }
@@ -68,8 +77,8 @@ struct ElementSpan {
     end_tag_start: usize,
     /// Offset just past the end tag, or `tag_end` for an empty-element tag.
     end: usize,
-    expanded_name: String,
-    /// Attribute key offsets and expanded names, in source order.
+    name: Subject,
+    /// Attribute key offsets and names, in source order.
     attributes: Vec<AttributeOccurrence>,
 }
 
@@ -142,7 +151,7 @@ impl<'a> SourceIndex<'a> {
     /// offset falls there), and character data at its first non-space
     /// character. The subject is the attribute whose key or value covers the
     /// offset inside a start tag, otherwise the innermost element containing it.
-    pub(crate) fn locate_offset(&self, offset: usize) -> (Option<String>, Option<SourcePosition>) {
+    pub(crate) fn locate_offset(&self, offset: usize) -> (Option<Subject>, Option<SourcePosition>) {
         let candidates = self.spans.partition_point(|span| span.start <= offset);
         let Some(span) = self.spans[..candidates]
             .iter()
@@ -158,18 +167,15 @@ impl<'a> SourceIndex<'a> {
                 .find(|attribute| attribute.offset <= offset && offset < attribute.end)
             {
                 return (
-                    Some(attribute.expanded_name.clone()),
+                    Some(attribute.name.clone()),
                     self.position_of(attribute.offset),
                 );
             }
-            return (
-                Some(span.expanded_name.clone()),
-                self.position_of(span.start),
-            );
+            return (Some(span.name.clone()), self.position_of(span.start));
         }
         if offset >= span.end_tag_start && span.end_tag_start > span.start {
             return (
-                Some(span.expanded_name.clone()),
+                Some(span.name.clone()),
                 self.position_of(span.end_tag_start),
             );
         }
@@ -181,7 +187,7 @@ impl<'a> SourceIndex<'a> {
         if text.get(anchor) == Some(&b'<') {
             anchor = offset;
         }
-        (Some(span.expanded_name.clone()), self.position_of(anchor))
+        (Some(span.name.clone()), self.position_of(anchor))
     }
 
     /// The line and column of a byte offset in the indexed source.
@@ -230,9 +236,14 @@ fn index_start(
     event_end: usize,
 ) -> Result<ElementOccurrence, IndexError> {
     let (namespace, local) = reader.resolver().resolve_element(start.name());
-    let element_name = expanded_name(namespace, local.as_ref()).ok_or_else(|| IndexError {
-        position: position_at(xml, lines, event_offset),
-    })?;
+    let element_name = Subject {
+        expanded: expanded_name(namespace, local.as_ref()).ok_or_else(|| IndexError {
+            position: position_at(xml, lines, event_offset),
+        })?,
+        written: written_name(start.name().as_ref()).ok_or_else(|| IndexError {
+            position: position_at(xml, lines, event_offset),
+        })?,
+    };
     let raw_offsets =
         attribute_spans(xml.as_bytes(), event_offset, event_end).ok_or_else(|| IndexError {
             position: position_at(xml, lines, event_offset),
@@ -262,16 +273,25 @@ fn index_start(
             position: position_at(xml, lines, event_offset),
         })?;
         attributes.push(AttributeOccurrence {
-            expanded_name: expanded,
+            name: Subject {
+                expanded,
+                written: written_name(raw_name).ok_or_else(|| IndexError {
+                    position: position_at(xml, lines, event_offset),
+                })?,
+            },
             offset,
             end,
         });
     }
     Ok(ElementOccurrence {
-        expanded_name: element_name,
+        name: element_name,
         start_offset: event_offset,
         attributes,
     })
+}
+
+fn written_name(name: &[u8]) -> Option<String> {
+    std::str::from_utf8(name).ok().map(str::to_owned)
 }
 
 fn expanded_name(namespace: ResolveResult<'_>, local: &[u8]) -> Option<String> {
@@ -395,42 +415,32 @@ mod tests {
 
     #[test]
     fn subject_at_names_the_element_attribute_or_enclosing_element() {
-        let xml = r#"<root xmlns="urn:t" xmlns:a="urn:a"><child a:k="v" b="w">text<leaf/></child></root>"#;
+        let xml = r#"<root xmlns="urn:t" xmlns:a="urn:a"><child a:k="v" b="w" >text<leaf/></child></root>"#;
         let index = SourceIndex::parse(xml).unwrap();
         let at = |needle: &str| xml.find(needle).unwrap();
-        assert_eq!(
-            index.locate_offset(at("child")).0,
-            Some("{urn:t}child".to_owned())
-        );
-        assert_eq!(
-            index.locate_offset(at("a:k")).0,
-            Some("{urn:a}k".to_owned())
-        );
-        assert_eq!(
-            index.locate_offset(at("\"v\"")).0,
-            Some("{urn:a}k".to_owned())
-        );
-        assert_eq!(index.locate_offset(at("b=")).0, Some("b".to_owned()));
-        assert_eq!(
-            index.locate_offset(at("text")).0,
-            Some("{urn:t}child".to_owned())
-        );
-        assert_eq!(
-            index.locate_offset(at("leaf")).0,
-            Some("{urn:t}leaf".to_owned())
-        );
-        assert_eq!(
-            index.locate_offset(at("</child>")).0,
-            Some("{urn:t}child".to_owned())
-        );
-        assert_eq!(
-            index.locate_offset(at("</root>")).0,
-            Some("{urn:t}root".to_owned())
-        );
-        assert_eq!(index.locate_offset(xml.len()).0, None);
+        let names = |offset: usize| {
+            index
+                .locate_offset(offset)
+                .0
+                .map(|subject| (subject.expanded, subject.written))
+        };
+        let both = |expanded: &str, written: &str| Some((expanded.to_owned(), written.to_owned()));
+        assert_eq!(names(at("child")), both("{urn:t}child", "child"));
+        assert_eq!(names(at("a:k")), both("{urn:a}k", "a:k"));
+        assert_eq!(names(at("\"v\"")), both("{urn:a}k", "a:k"));
+        assert_eq!(names(at("b=")), both("b", "b"));
+        // Past the last attribute's value, before the tag ends: the element.
+        assert_eq!(names(at("\" >") + 1), both("{urn:t}child", "child"));
+        assert_eq!(names(at(" >text") + 1), both("{urn:t}child", "child"));
+        assert_eq!(names(at("text")), both("{urn:t}child", "child"));
+        assert_eq!(names(at("leaf")), both("{urn:t}leaf", "leaf"));
+        assert_eq!(names(at("</child>")), both("{urn:t}child", "child"));
+        assert_eq!(names(at("</root>")), both("{urn:t}root", "root"));
+        assert_eq!(names(xml.len()), None);
         let column = |needle: &str| SourcePosition::new(1, u32::try_from(at(needle) + 1).unwrap());
         assert_eq!(index.locate_offset(at("child")).1, column("<child"));
         assert_eq!(index.locate_offset(at("\"v\"")).1, column("a:k"));
+        assert_eq!(index.locate_offset(at(" >text") + 1).1, column("<child"));
         assert_eq!(
             index.locate_offset(at("</child>") + 2).1,
             column("</child>")
@@ -442,7 +452,10 @@ mod tests {
         let xml = "<root><a/><b></b>tail</root>";
         let index = SourceIndex::parse(xml).unwrap();
         assert_eq!(
-            index.locate_offset(xml.find("tail").unwrap()).0,
+            index
+                .locate_offset(xml.find("tail").unwrap())
+                .0
+                .map(|subject| subject.written),
             Some("root".to_owned())
         );
     }
