@@ -922,6 +922,47 @@ mod tests {
         assert_eq!(engine_text(&message, Some("y")), format!("{message}: y"));
     }
 
+    /// An empty attribute value is the attribute's error: the engine points
+    /// at its closing quote, which still belongs to the attribute.
+    #[test]
+    fn an_empty_attribute_value_is_the_attributes_error() {
+        let root = repository_root();
+        let content = package_part(
+            &root.join("fixtures/corpus/CORPUS-ODT-MIN.odt"),
+            "content.xml",
+        );
+        assert_eq!(content.matches("</office:text>").count(), 1);
+        let content = content.replacen(
+            "</office:text>",
+            r#"<text:p><text:s text:c=""/></text:p></office:text>"#,
+            1,
+        );
+        let schema = SchemaCatalog::load_from_repository_root(&root)
+            .unwrap()
+            .compile(OdfVersion::V1_4, SchemaRole::Document)
+            .unwrap();
+        let report = schema
+            .validate_with_engine_text(XmlPart::Content, &content)
+            .unwrap();
+        let found: Vec<_> = report
+            .findings
+            .iter()
+            .map(|finding| {
+                (
+                    finding.diagnostic.subject.as_deref(),
+                    finding.engine_text.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [(
+                Some("{urn:oasis:names:tc:opendocument:xmlns:text:1.0}c"),
+                Some("attribute value is not valid: text:c")
+            )]
+        );
+    }
+
     /// The name a missing required attribute's error carries is the
     /// element's, as written.
     #[test]
@@ -1210,6 +1251,22 @@ mod tests {
         }
     }
 
+    /// How many definitions the compiler lists for a schema text. The
+    /// compilation is emptied afterwards, so it frees its grammar too.
+    fn compiled_definition_count(text: &str) -> usize {
+        let name = PathBuf::from("schema.rng");
+        let files = VerifiedText {
+            name: name.clone(),
+            text: text.to_owned(),
+        };
+        let compiled = Compiler::new(files, Syntax::Xml).compile(&name).unwrap();
+        for definition in &compiled.definitions {
+            let rule = definition.pat_ref.borrow_mut().take();
+            drop(rule);
+        }
+        compiled.definitions.len()
+    }
+
     /// The engine never frees a recursive grammar; dropping the schema
     /// does, for every pinned `(version, role)`.
     #[test]
@@ -1220,6 +1277,14 @@ mod tests {
             for role in [SchemaRole::Document, SchemaRole::Manifest] {
                 let schema = catalog.compile(version, role).unwrap();
                 let asset_id = schema.identity().asset_id.clone();
+                // The schema keeps every definition the compiler lists: count
+                // them in a compilation of the same text of its own.
+                let (_, text) = catalog.read_verified_asset(version, role).unwrap();
+                assert_eq!(
+                    schema.definitions.len(),
+                    compiled_definition_count(&text),
+                    "{asset_id}"
+                );
                 let definitions: Vec<_> = schema.definitions.iter().map(Rc::downgrade).collect();
                 // An empty list would make the check below hold trivially.
                 assert!(!definitions.is_empty(), "{asset_id}");

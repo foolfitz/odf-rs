@@ -7,12 +7,13 @@
 # values with lazily built, process-wide regexes. Their hash tables (capture
 # group names, and the search caches of regex-automata's pool) are reachable
 # only through a pointer into the middle of the allocation, which valgrind
-# counts as "possibly lost". The pool keeps one cache for its owner thread and
-# up to MAX_POOL_STACKS = 8 more; every validator has its own worker thread,
-# so validators used one after another add caches until the 9th, then reuse
-# them. Measured with validators created, used once and freed in turn:
-# 9, 25, 49, 73 and 73 blocks after 1, 3, 6, 10 and 20 validators. Used
-# concurrently, the bound is the number of threads running at once.
+# counts as "possibly lost". The pool keeps a cache for its owner thread and
+# returns the others' caches to MAX_POOL_STACKS = 8 stacks, each of which can
+# hold several; every validator has its own worker thread. Measured with
+# validators created, used once and freed in turn: 9, 25, 49, 73 and 73
+# blocks after 1, 3, 6, 10 and 20 validators. Used concurrently, the caches
+# it keeps grow with the number of threads that use the pool at the same
+# time.
 #
 # Measure again when the relaxng revision, or the regex or regex-automata
 # version in Cargo.lock, changes.
