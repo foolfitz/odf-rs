@@ -280,6 +280,7 @@ fn a_gone_worker_gives_worker_unavailable() {
         requests: Some(requests),
         worker: None,
         canceller: Arc::new(Canceller::new()),
+        probe: Arc::default(),
     };
     assert_eq!(to_json(&closed.validate(&valid, &strict())), unavailable);
     // The job is taken but never answered.
@@ -288,6 +289,7 @@ fn a_gone_worker_gives_worker_unavailable() {
         requests: Some(requests),
         worker: Some(silent_worker(received)),
         canceller: Arc::new(Canceller::new()),
+        probe: Arc::default(),
     };
     assert_eq!(to_json(&dropped.validate(&valid, &strict())), unavailable);
 }
@@ -298,48 +300,54 @@ fn a_worker_that_cannot_start_is_an_error() {
     assert!(Validator::with_stack(1 << 46).is_err());
 }
 
+/// Holds the worker until the returned sender is used or dropped.
+fn hold(validator: &Validator) -> mpsc::Sender<()> {
+    let (release, gate) = mpsc::channel::<()>();
+    validator.run_on_worker(move || {
+        let _ = gate.recv();
+    });
+    release
+}
+
 #[test]
 fn calls_from_several_threads_run_one_after_another_in_arrival_order() {
     let validator = Validator::new().unwrap();
-    let large = fixture("corpus/CORPUS-LARGE.ods");
-    let small = fixture("corpus/CORPUS-ODT-MIN.odt");
-    // Compile what both need first, so the order below is the run's own.
-    let _ = validator.validate(&large, &strict());
-    let _ = validator.validate(&small, &strict());
-    let started = Instant::now();
-    let (slow_done, fast_done) = thread::scope(|scope| {
-        let slow = scope.spawn(|| {
-            let report = validator.validate(&large, &strict());
-            (report, started.elapsed())
-        });
-        // The slow call is on the worker by now.
-        thread::sleep(Duration::from_millis(100));
-        let fast = scope.spawn(|| {
-            let report = validator.validate(&small, &strict());
-            (report, started.elapsed())
-        });
-        (slow.join().unwrap(), fast.join().unwrap())
+    // Paths that do not exist: each job ends at the open.
+    let paths: Vec<PathBuf> = (0..8)
+        .map(|index| {
+            std::env::temp_dir().join(format!(
+                "odfvalidator-worker-{}-absent-{index}.odt",
+                std::process::id()
+            ))
+        })
+        .collect();
+    let release = hold(&validator);
+    let reports = thread::scope(|scope| {
+        let calls: Vec<_> = paths
+            .iter()
+            .enumerate()
+            .map(|(index, path)| {
+                let validator = &validator;
+                let call = scope.spawn(move || validator.validate(path, &strict()));
+                // This call is in the queue before the next one starts.
+                validator.probe.wait_queued(index + 1);
+                call
+            })
+            .collect();
+        release.send(()).unwrap();
+        calls
+            .into_iter()
+            .map(|call| call.join().unwrap())
+            .collect::<Vec<_>>()
     });
-    assert_eq!(
-        slow_done.0.status,
-        Status::Valid,
-        "{}",
-        to_json(&slow_done.0)
-    );
-    assert_eq!(
-        fast_done.0.status,
-        Status::Valid,
-        "{}",
-        to_json(&fast_done.0)
-    );
-    // The small document, on its own, takes far less than the large one;
-    // it finishes after it only because it waited.
-    assert!(
-        fast_done.1 > slow_done.1,
-        "the later call finished first: {:?} < {:?}",
-        fast_done.1,
-        slow_done.1
-    );
+    for report in &reports {
+        assert_eq!(
+            to_json(report),
+            to_json(&ConformanceReport::validator_failure("SOURCE_OPEN_FAILED"))
+        );
+    }
+    // The worker started them in the order they arrived.
+    assert_eq!(validator.probe.started(), paths);
 }
 
 #[test]

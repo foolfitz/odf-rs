@@ -53,14 +53,19 @@ pub struct Validator {
     /// `None` only while dropping.
     worker: Option<JoinHandle<()>>,
     canceller: Arc<Canceller>,
+    #[cfg(test)]
+    probe: Arc<Probe>,
 }
 
-#[derive(Debug)]
 enum Request {
     Validate(Job),
     /// How many schemas the worker holds compiled.
     #[cfg(test)]
     CompiledCount(SyncSender<usize>),
+    /// Runs on the worker in turn, as a job does: for example a gate that
+    /// holds the worker while calls queue behind it.
+    #[cfg(test)]
+    Run(Box<dyn FnOnce() + Send>),
 }
 
 #[derive(Debug)]
@@ -70,6 +75,60 @@ struct Job {
     /// Started on the calling thread when the call entered.
     control: ExecutionControl,
     reply: ReplySender,
+    #[cfg(test)]
+    probe: Arc<Probe>,
+}
+
+/// Test only: the order in which a validator's jobs were queued and
+/// started, recorded by the calling thread right after the job is in the
+/// queue, and by the worker as the job starts.
+#[cfg(test)]
+#[derive(Debug, Default)]
+struct Probe {
+    events: Mutex<Vec<(Stage, PathBuf)>>,
+    changed: Condvar,
+}
+
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Queued,
+    Started,
+}
+
+#[cfg(test)]
+impl Probe {
+    fn record(&self, stage: Stage, path: &Path) {
+        self.events
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((stage, path.to_path_buf()));
+        self.changed.notify_all();
+    }
+
+    /// Waits until `count` jobs have been queued.
+    fn wait_queued(&self, count: usize) {
+        let mut events = self.events.lock().unwrap();
+        while events
+            .iter()
+            .filter(|(stage, _)| *stage == Stage::Queued)
+            .count()
+            < count
+        {
+            events = self.changed.wait(events).unwrap();
+        }
+    }
+
+    /// The paths of the jobs that started, in the order they did.
+    fn started(&self) -> Vec<PathBuf> {
+        self.events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(stage, _)| *stage == Stage::Started)
+            .map(|(_, path)| path.clone())
+            .collect()
+    }
 }
 
 /// A job's one reply. The caller waits on a condition variable rather than
@@ -163,6 +222,8 @@ impl Validator {
             requests: Some(requests),
             worker: Some(worker),
             canceller,
+            #[cfg(test)]
+            probe: Arc::default(),
         })
     }
 
@@ -180,12 +241,20 @@ impl Validator {
             options: *options,
             control,
             reply: ReplySender(Arc::clone(&reply)),
+            #[cfg(test)]
+            probe: Arc::clone(&self.probe),
         };
+        #[cfg(test)]
+        let queued = job.path.clone();
         // An unbounded queue: sending never blocks. A job that cannot be
         // sent is dropped here, which abandons its reply.
         match &self.requests {
             Some(requests) => {
-                let _ = requests.send(Request::Validate(job));
+                let _sent = requests.send(Request::Validate(job)).is_ok();
+                #[cfg(test)]
+                if _sent {
+                    self.probe.record(Stage::Queued, &queued);
+                }
             }
             None => drop(job),
         }
@@ -210,6 +279,14 @@ impl Validator {
             .send(Request::CompiledCount(reply))
             .ok()?;
         answer.recv().ok()
+    }
+
+    /// Runs `work` on the worker in turn, as a job.
+    #[cfg(test)]
+    fn run_on_worker(&self, work: impl FnOnce() + Send + 'static) {
+        if let Some(requests) = &self.requests {
+            let _ = requests.send(Request::Run(Box::new(work)));
+        }
     }
 }
 
@@ -246,12 +323,16 @@ fn serve(requests: &Receiver<Request>, canceller: &Canceller) {
             Request::CompiledCount(reply) => {
                 let _ = reply.send(schemas.compiled_count());
             }
+            #[cfg(test)]
+            Request::Run(work) => work(),
         }
     }
 }
 
 impl Job {
     fn run(&self, canceller: &Canceller, schemas: &mut SchemaCache) -> ConformanceReport {
+        #[cfg(test)]
+        self.probe.record(Stage::Started, &self.path);
         #[cfg(any(test, feature = "panic-injection"))]
         if self
             .path
