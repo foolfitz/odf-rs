@@ -569,6 +569,7 @@ pub fn validate_package<R: Read + Seek>(
     let mut schema_valid = true;
     // Stays at its zero value outside the extended profile, but is always present.
     let mut filtered_foreign = FilteredForeign::default();
+    let mut rewritten_parts = BTreeSet::<&str>::new();
     if let Some(version) = selected_version {
         let catalog =
             match adapter_action(|| SchemaCatalog::load_from_repository_root(repository_root)) {
@@ -621,6 +622,7 @@ pub fn validate_package<R: Read + Seek>(
                             // never becomes a source of verdict differences.
                             None => xml,
                             Some(text) => {
+                                rewritten_parts.insert(part.as_str());
                                 filtered = text;
                                 filtered.as_str()
                             }
@@ -659,6 +661,20 @@ pub fn validate_package<R: Read + Seek>(
 
     validated_parts.sort_by(|left, right| left.part.cmp(&right.part));
     sort_diagnostics(&mut diagnostics);
+    // A position in text the filter rewrote is not one in the part the
+    // caller has, so a schema diagnostic there gets none. Cleared after
+    // sorting, so the diagnostics keep the order of the text the engine read.
+    for diagnostic in &mut diagnostics {
+        if diagnostic.code == ValidationCode::OdfSchemaInvalid
+            && diagnostic
+                .part
+                .as_deref()
+                .is_some_and(|part| rewritten_parts.contains(part))
+        {
+            diagnostic.line = None;
+            diagnostic.column = None;
+        }
+    }
     let has_error = diagnostics
         .iter()
         .any(|diagnostic| diagnostic.severity == ValidationSeverity::Error);
@@ -2580,6 +2596,50 @@ mod tests {
         assert!(report.valid, "{:?}", report.diagnostics);
         assert!(report.schema_valid);
         assert_eq!(report.validated_parts.len(), 5);
+    }
+
+    #[test]
+    fn a_part_the_filter_rewrote_has_no_positions() {
+        let positions = |bytes: &[u8], profile: ValidationProfile| {
+            let response = validate_package(
+                &mut Cursor::new(bytes),
+                Path::new(REPOSITORY_ROOT),
+                profile,
+                None,
+                &ResourceLimits::default(),
+                &ExecutionControl::default(),
+            );
+            assert!(response.ok, "{:?}", response.diagnostics);
+            let report = response.report.unwrap();
+            assert!(!report.schema_valid);
+            report
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.code == ValidationCode::OdfSchemaInvalid)
+                .map(|diagnostic| (diagnostic.line, diagnostic.column))
+                .collect::<Vec<_>>()
+        };
+        let loext = include_bytes!("../../../fixtures/projection/SYN-LOEXT-ROW.odt");
+        // (a) Extended filters the foreign content out of content.xml, so
+        // no positions.
+        let filtered = positions(loext, ValidationProfile::ExtendedOdf);
+        assert!(!filtered.is_empty());
+        assert!(
+            filtered.iter().all(|&position| position == (None, None)),
+            "{filtered:?}"
+        );
+        // (b) Strict does not filter: positions stay.
+        let unfiltered = positions(loext, ValidationProfile::StrictOdf);
+        assert!(
+            unfiltered.iter().any(|&(line, _)| line == Some(2)),
+            "{unfiltered:?}"
+        );
+        // (c) Extended, nothing to filter: the position stays.
+        let untouched = positions(
+            include_bytes!("../../../fixtures/invalid/INVALID-SCHEMA-ODT.odt"),
+            ValidationProfile::ExtendedOdf,
+        );
+        assert!(untouched.contains(&(Some(2), Some(2521))), "{untouched:?}");
     }
 
     #[test]

@@ -242,6 +242,13 @@ assets are recorded here.
 
 ### Fixes
 
+- **No position for a schema diagnostic in a part the foreign-content
+  filter rewrote.** Under `extended-odf`, an `ODF_SCHEMA_INVALID` diagnostic
+  in a part the filter changed carried a line and column in the filtered
+  text, which is not the text the caller has. It now has neither. The
+  diagnostics keep their order, and positions in parts the filter left
+  unchanged, and under `strict-odf`, are unchanged. The response shape is
+  unchanged.
 - **Projection selects only the direct document-family body.** A nested
   `office:text` element can no longer displace the direct
   `office:presentation` body or make a presentation report itself as text.
