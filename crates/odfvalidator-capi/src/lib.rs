@@ -9,27 +9,26 @@
 //! - **No unwinding across the boundary.** Each entry point runs inside
 //!   [`guard`], which catches a panic and answers with a fixed fallback (an
 //!   undetermined report, NULL, or 0).
-//! - **Quiet panics without taking over the host's hook.** The first guarded
-//!   call installs, once, a panic hook that wraps whatever hook was there
-//!   before. It stays silent only while the panicking thread is inside a
-//!   guarded call and forwards every other panic to the previous hook.
-//! - **One thread per validator.** A validator records the thread that
-//!   created it. Every call on it from another thread, except
-//!   [`odfv_cancel`], is refused without touching anything else.
+//! - **Quiet panics without taking over the host's hook.** [`guard`] runs
+//!   its body in [`odfvalidator::quiet::catch_quietly`], whose hook wraps
+//!   whatever hook was there before and stays silent only while the
+//!   panicking thread is inside such a call. Each validator's worker thread
+//!   runs its jobs the same way.
+//! - **Validation on the validator's own thread.** A validator is an
+//!   [`odfvalidator::Validator`]: it owns one worker thread, with a fixed
+//!   stack, that runs every validation of the handle. Any thread may create,
+//!   use and free it; calls from several threads at the same time run one
+//!   after another on the worker.
 
+use odfvalidator::quiet::catch_quietly;
 use odfvalidator::{
-    Canceller, Conformance, ConformanceDiagnostic, ConformanceOptions, ConformanceReport,
-    OdfVersion, Region, SchemaSelection, Severity, Status, UndeterminedKind,
+    Conformance, ConformanceDiagnostic, ConformanceOptions, ConformanceReport, OdfVersion, Region,
+    SchemaSelection, Severity, Status, UndeterminedKind,
 };
-use std::any::Any;
-use std::cell::Cell;
 use std::ffi::{CStr, CString, c_char, c_int};
-use std::marker::PhantomData;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::ptr;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Once, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 // The values of the header's `#define`s; keep the two in step.
@@ -61,7 +60,6 @@ pub const ODFV_REGION_MIMETYPE: c_int = 2;
 /// Causes of the undetermined reports this crate produces itself, all with
 /// `ODF_VALIDATOR_FAILURE`.
 const CAUSE_VALIDATOR_NULL: &str = "VALIDATOR_NULL";
-const CAUSE_WRONG_THREAD: &str = "WRONG_THREAD";
 const CAUSE_PATH_NULL: &str = "PATH_NULL";
 const CAUSE_PATH_NOT_UTF8: &str = "PATH_NOT_UTF8";
 const CAUSE_CONFORMANCE_UNSUPPORTED: &str = "CONFORMANCE_UNSUPPORTED";
@@ -69,27 +67,10 @@ const CAUSE_FORCE_VERSION_UNSUPPORTED: &str = "FORCE_VERSION_UNSUPPORTED";
 /// The same cause `odf-validation` gives a panic it catches itself.
 const CAUSE_PANIC: &str = "VALIDATOR_PANIC";
 
-#[cfg(feature = "panic-injection")]
-const PANIC_INJECTION_SUFFIX: &str = ".odfv-inject-panic";
-
-/// `odfv_validator` in C.
+/// `odfv_validator` in C: a validator and its worker thread. `Send` and
+/// `Sync`, so any thread may form a shared reference to it.
 pub struct Validator {
-    owner: u64,
-    /// The only field another thread may touch (through [`odfv_cancel`]).
-    /// It is `Sync`.
-    canceller: Canceller,
-    /// Not `Send` or `Sync`: the handle belongs to its creating thread.
-    _thread_bound: PhantomData<*const ()>,
-}
-
-impl Validator {
-    fn new() -> Self {
-        Self {
-            owner: current_thread_token(),
-            canceller: Canceller::new(),
-            _thread_bound: PhantomData,
-        }
-    }
+    inner: odfvalidator::Validator,
 }
 
 /// `odfv_report` in C. Plain owned data; the strings the getters hand out
@@ -202,148 +183,49 @@ impl Report {
     }
 }
 
-static NEXT_THREAD_TOKEN: AtomicU64 = AtomicU64::new(1);
-
-thread_local! {
-    /// How many guarded calls the current thread is inside.
-    static QUIET_DEPTH: Cell<u32> = const { Cell::new(0) };
-    /// A number no other thread of this process ever gets. Used instead of
-    /// `std::thread::current().id()`, which on a thread Rust did not start
-    /// allocates a handle that is never freed (valgrind: "possibly lost").
-    static THREAD_TOKEN: u64 = NEXT_THREAD_TOKEN.fetch_add(1, Ordering::Relaxed);
-}
-
-fn current_thread_token() -> u64 {
-    THREAD_TOKEN.with(|token| *token)
-}
-
-static QUIET_HOOK: Once = Once::new();
-
-/// Installs, once per process, a panic hook that wraps the previous one.
-fn install_quiet_hook() {
-    QUIET_HOOK.call_once(|| {
-        let previous = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            let quiet = QUIET_DEPTH
-                .try_with(|depth| depth.get() > 0)
-                .unwrap_or(false);
-            if !quiet {
-                previous(info);
-            }
-        }));
-    });
-}
-
-struct QuietScope;
-
-impl QuietScope {
-    fn enter() -> Self {
-        let _ = QUIET_DEPTH.try_with(|depth| depth.set(depth.get().saturating_add(1)));
-        Self
-    }
-}
-
-impl Drop for QuietScope {
-    fn drop(&mut self) {
-        let _ = QUIET_DEPTH.try_with(|depth| depth.set(depth.get().saturating_sub(1)));
-    }
-}
-
-/// Runs `body`; if it panics, returns `fallback()` instead. Nothing unwinds
-/// out of this function except a panic inside `fallback` itself, and every
-/// fallback in this crate is a fixed value or a fixed report.
+/// Runs `body`; if it panics, returns `fallback()` instead. The panic
+/// prints nothing. Nothing unwinds out of this function except a panic
+/// inside `fallback` itself, and every fallback in this crate is a fixed
+/// value or a fixed report.
 fn guard<T>(fallback: impl FnOnce() -> T, body: impl FnOnce() -> T) -> T {
-    let outcome = catch_unwind(AssertUnwindSafe(|| {
-        install_quiet_hook();
-        let _quiet = QuietScope::enter();
-        body()
-    }));
-    match outcome {
-        Ok(value) => value,
-        Err(payload) => {
-            drop_payload(payload);
-            fallback()
-        }
-    }
+    catch_quietly(body).unwrap_or_else(fallback)
 }
 
-/// A payload whose destructor panics must not unwind out either.
-fn drop_payload(payload: Box<dyn Any + Send>) {
-    let _quiet = QuietScope::enter();
-    if let Err(nested) = catch_unwind(AssertUnwindSafe(move || drop(payload))) {
-        std::mem::forget(nested);
-    }
-}
-
-/// Whether `validator` belongs to the calling thread.
-///
-/// # Safety
-///
-/// `validator` is non-null and points to a live [`Validator`].
-unsafe fn on_owner_thread(validator: *const Validator) -> bool {
-    // SAFETY: the caller guarantees a live validator. This reads the `Copy`
-    // field in place and forms no reference to the validator, so it is sound
-    // even when the calling thread is not the owner.
-    let owner = unsafe { (*validator).owner };
-    owner == current_thread_token()
-}
-
-/// Creates a validator bound to the calling thread. Returns NULL only if
-/// creation itself fails.
+/// Creates a validator and starts its worker thread. Returns NULL only if
+/// creation fails, including when the thread cannot be started.
 #[unsafe(no_mangle)]
 pub extern "C" fn odfv_validator_new() -> *mut Validator {
-    guard(ptr::null_mut, || Box::into_raw(Box::new(Validator::new())))
+    guard(ptr::null_mut, || match odfvalidator::Validator::new() {
+        Ok(inner) => Box::into_raw(Box::new(Validator { inner })),
+        Err(_) => ptr::null_mut(),
+    })
 }
 
-/// Frees `validator` if the calling thread owns it. Returns whether it did.
-///
-/// # Safety
-///
-/// As for [`odfv_validator_free`].
-unsafe fn release(validator: *mut Validator) -> bool {
-    if validator.is_null() {
-        return false;
-    }
-    // SAFETY: non-null and live by the caller's contract.
-    if !unsafe { on_owner_thread(validator) } {
-        // Refused: freeing it here could race with its owner. Leaking it
-        // is the only safe answer.
-        return false;
-    }
-    // SAFETY: created by `Box::into_raw` in `odfv_validator_new`, not yet
-    // freed, and no `odfv_cancel` runs concurrently (caller's contract).
-    drop(unsafe { Box::from_raw(validator) });
-    true
-}
-
-/// Frees a validator. NULL is a no-op. A call from a thread other than the
-/// creating one does nothing (the validator is leaked, not freed).
+/// Frees a validator and waits for its worker thread to end. NULL is a
+/// no-op. Any thread may call it.
 ///
 /// # Safety
 ///
 /// `validator` is NULL or a handle from [`odfv_validator_new`] that has not
-/// been freed. No [`odfv_cancel`] call on it may run concurrently, or start
+/// been freed. No other call on it may run concurrently, or start
 /// afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn odfv_validator_free(validator: *mut Validator) {
     guard(
         || (),
         || {
-            // SAFETY: forwarded from this function's contract.
-            unsafe { release(validator) };
+            if !validator.is_null() {
+                // SAFETY: created by `Box::into_raw` in `odfv_validator_new`,
+                // not yet freed, and no other call on it runs concurrently
+                // (caller's contract).
+                drop(unsafe { Box::from_raw(validator) });
+            }
         },
     );
 }
 
-/// Cancels the validation running on `validator`, if any. The only function
-/// that may be called from a thread other than the validator's own.
-///
-/// Sound because it forms a reference to the `canceller` field only, never
-/// to the whole validator, and that field is `Sync` (a mutex around the
-/// running call's flag). The owning thread only ever forms shared
-/// references to the validator while it is alive, so the two never alias a
-/// unique borrow. Freeing deallocates that field, which is why this call
-/// must not race with [`odfv_validator_free`].
+/// Cancels the validation running on `validator`'s worker, if any; calls
+/// waiting behind it are not cancelled. Any thread may call it.
 ///
 /// A cancel while no validation runs has no effect and is not remembered.
 /// It takes effect at the next deadline check. It takes a mutex, so it is
@@ -358,13 +240,11 @@ pub unsafe extern "C" fn odfv_cancel(validator: *mut Validator) {
     guard(
         || (),
         || {
-            if validator.is_null() {
-                return;
+            // SAFETY: NULL or live by the caller's contract; the validator
+            // is `Sync`, so a shared reference from any thread is sound.
+            if let Some(validator) = unsafe { validator.as_ref() } {
+                validator.inner.cancel();
             }
-            // SAFETY: live by the caller's contract; a shared reference to
-            // the `Sync` field only, as explained above.
-            let canceller = unsafe { &(*validator).canceller };
-            canceller.cancel();
         },
     );
 }
@@ -379,17 +259,11 @@ unsafe fn validate(
     force_version: c_int,
     deadline_ms: u32,
 ) -> ConformanceReport {
-    if validator.is_null() {
+    // SAFETY: NULL or live by the caller's contract; the validator is
+    // `Sync`, so a shared reference from any thread is sound.
+    let Some(validator) = (unsafe { validator.as_ref() }) else {
         return ConformanceReport::validator_failure(CAUSE_VALIDATOR_NULL);
-    }
-    // SAFETY: non-null and live by the caller's contract.
-    if !unsafe { on_owner_thread(validator) } {
-        return ConformanceReport::validator_failure(CAUSE_WRONG_THREAD);
-    }
-    // SAFETY: live, and this is the owning thread. Only shared references
-    // are formed; a concurrent `odfv_cancel` forms a shared reference to the
-    // `Sync` canceller field.
-    let validator = unsafe { &*validator };
+    };
     if utf8_path.is_null() {
         return ConformanceReport::validator_failure(CAUSE_PATH_NULL);
     }
@@ -410,36 +284,35 @@ unsafe fn validate(
         ODFV_FORCE_VERSION_1_4 => SchemaSelection::Force(OdfVersion::V1_4),
         _ => return ConformanceReport::validator_failure(CAUSE_FORCE_VERSION_UNSUPPORTED),
     };
-    #[cfg(feature = "panic-injection")]
-    if path.ends_with(PANIC_INJECTION_SUFFIX) {
-        panic!("injected panic");
-    }
     let deadline = if deadline_ms == 0 {
         odfvalidator::default_deadline()
     } else {
         Duration::from_millis(u64::from(deadline_ms))
     };
-    odfvalidator::conformance_report(
+    validator.inner.validate(
         Path::new(path),
         &ConformanceOptions {
             conformance,
             schema,
             deadline,
         },
-        &validator.canceller,
     )
 }
 
-/// Validates the file at `utf8_path`. Always returns a report (free it with
-/// [`odfv_report_free`]); every failure, including a caught panic, is an
-/// undetermined report whose diagnostics say why.
+/// Validates the file at `utf8_path` on the validator's worker thread and
+/// waits for the report. Always returns a report (free it with
+/// [`odfv_report_free`]); every failure, including a caught panic and a
+/// worker that is gone (cause `WORKER_UNAVAILABLE`), is an undetermined
+/// report whose diagnostics say why. Calls on one validator from several
+/// threads at the same time run one after another.
 ///
 /// `conformance` is `ODFV_CONFORMANCE_STRICT` or `_EXTENDED`.
 /// `force_version` is `ODFV_FORCE_VERSION_NONE` or one of the
 /// `ODFV_FORCE_VERSION_1_*` values, which select the schemas of that version;
 /// any other value is answered with an undetermined report, cause
 /// `FORCE_VERSION_UNSUPPORTED`. `deadline_ms` is a time budget counted from
-/// entry, 0 meaning the fixed default; it is checked between steps, so the
+/// entry, so time spent waiting behind another call on the same validator
+/// counts; 0 means the fixed default. It is checked between steps, so the
 /// schema run on one XML part is not interrupted.
 ///
 /// # Safety
@@ -711,7 +584,23 @@ mod tests {
     const TEXT: &str = "application/vnd.oasis.opendocument.text";
 
     fn validator() -> *mut Validator {
-        Box::into_raw(Box::new(Validator::new()))
+        let validator = odfv_validator_new();
+        assert!(!validator.is_null());
+        validator
+    }
+
+    /// The report's JSON.
+    fn json(validator: *mut Validator, path: &CStr, conformance: c_int) -> String {
+        // SAFETY: a live validator and a valid C string; the report and the
+        // string are freed once read.
+        unsafe {
+            let report = odfv_validate_path(validator, path.as_ptr(), conformance, 0, 0);
+            let text = odfv_report_to_json(report);
+            let json = CStr::from_ptr(text).to_str().unwrap().to_owned();
+            odfv_string_free(text);
+            odfv_report_free(report);
+            json
+        }
     }
 
     /// What `check` reads back through the getters.
@@ -847,10 +736,23 @@ mod tests {
         out
     }
 
-    /// A validator pointer that a test hands to another thread on purpose.
+    /// A validator pointer handed to another thread. Raw pointers are not
+    /// `Send`; the validator behind it is `Send` and `Sync`.
+    #[derive(Clone, Copy)]
     struct Smuggled(*mut Validator);
-    // SAFETY: the tests only use it to exercise the cross-thread guards.
+    // SAFETY: `Validator` is `Send` and `Sync`; each test frees it only
+    // after every thread that uses it is done.
     unsafe impl Send for Smuggled {}
+    // SAFETY: as above.
+    unsafe impl Sync for Smuggled {}
+
+    impl Smuggled {
+        /// A closure that calls this captures the whole `Smuggled`, not
+        /// the raw pointer field alone.
+        fn get(self) -> *mut Validator {
+            self.0
+        }
+    }
 
     #[test]
     fn valid_fixture_is_valid_with_metadata() {
@@ -1093,30 +995,74 @@ mod tests {
     }
 
     #[test]
-    fn call_from_another_thread_does_not_proceed() {
-        let validator = validator();
-        let smuggled = Smuggled(validator);
-        let (foreign_check, foreign_free) = thread::spawn(move || {
-            let smuggled = smuggled;
-            let checked = check(smuggled.0, &fixture(VALID), ODFV_CONFORMANCE_STRICT, 0);
-            // SAFETY: live; the owner is not freeing it concurrently.
-            let freed = unsafe { release(smuggled.0) };
-            (checked, freed)
+    fn created_used_and_freed_on_three_threads() {
+        let created = thread::spawn(|| Smuggled(validator())).join().unwrap();
+        let checked = thread::spawn(move || {
+            check(created.get(), &fixture(VALID), ODFV_CONFORMANCE_STRICT, 0)
         })
         .join()
         .unwrap();
-        assert_eq!(
-            foreign_check,
-            undetermined_with("ODF_VALIDATOR_FAILURE", Some("WRONG_THREAD"))
+        assert_eq!(checked, valid());
+        thread::spawn(move || {
+            // SAFETY: live, and the thread that used it has been joined.
+            unsafe { odfv_validator_free(created.get()) };
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn two_threads_on_one_validator_get_the_sequential_reports() {
+        // Two documents of different versions, so a schema of one cannot
+        // stand in for the other's.
+        let documents = [
+            (fixture(VALID), ODFV_CONFORMANCE_STRICT),
+            (
+                fixture("validation/corpus/VALIDATION-ODT-1.2.odt"),
+                ODFV_CONFORMANCE_EXTENDED,
+            ),
+        ];
+        // Each on a validator of its own.
+        let sequential = documents.clone().map(|(path, conformance)| {
+            let own = validator();
+            let json = json(own, &path, conformance);
+            // SAFETY: created above on this thread, not yet freed.
+            unsafe { odfv_validator_free(own) };
+            json
+        });
+        assert!(
+            sequential[0].starts_with(r#"{"status":"valid","#),
+            "{}",
+            sequential[0]
         );
-        assert!(!foreign_free);
-        // Still alive and usable on its own thread.
-        assert_eq!(
-            check(validator, &fixture(VALID), ODFV_CONFORMANCE_STRICT, 0),
-            valid()
+        assert!(
+            sequential[1].contains("odf-1.2-document-rng"),
+            "{}",
+            sequential[1]
         );
-        // SAFETY: owner thread, not yet freed.
-        assert!(unsafe { release(validator) });
+        let shared = Smuggled(validator());
+        let barrier = std::sync::Barrier::new(documents.len());
+        let concurrent = thread::scope(|scope| {
+            let handles = documents.each_ref().map(|(path, conformance)| {
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    (0..3)
+                        .map(|_| {
+                            barrier.wait();
+                            json(shared.get(), path, *conformance)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            });
+            handles.map(|handle| handle.join().unwrap())
+        });
+        for (reports, expected) in concurrent.iter().zip(&sequential) {
+            for report in reports {
+                assert_eq!(report, expected);
+            }
+        }
+        // SAFETY: every thread that used it has been joined.
+        unsafe { odfv_validator_free(shared.get()) };
     }
 
     #[test]
@@ -1134,38 +1080,39 @@ mod tests {
             check(validator, &fixture(VALID), ODFV_CONFORMANCE_STRICT, 0),
             valid()
         );
-        // SAFETY: owner thread, not yet freed.
+        // SAFETY: not yet freed; the other thread has been joined.
         unsafe { odfv_validator_free(validator) };
     }
 
     #[test]
     fn cancel_from_another_thread_stops_a_running_validation() {
-        use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
-        let validator = validator();
-        let done = Arc::new(AtomicBool::new(false));
-        let smuggled = Smuggled(validator);
-        let spinner = {
-            let done = Arc::clone(&done);
-            thread::spawn(move || {
-                let smuggled = smuggled;
+        let validator = Smuggled(validator());
+        let done = AtomicBool::new(false);
+        // Validation from one thread, cancels from another, and neither is
+        // the thread that created the validator.
+        let result = thread::scope(|scope| {
+            scope.spawn(|| {
                 while !done.load(Ordering::Acquire) {
-                    // SAFETY: live; freed only after this thread is joined.
-                    unsafe { odfv_cancel(smuggled.0) };
+                    // SAFETY: live; freed only after this scope ends.
+                    unsafe { odfv_cancel(validator.get()) };
                 }
-            })
-        };
-        let result = check(
-            validator,
-            &fixture("corpus/CORPUS-LARGE.ods"),
-            ODFV_CONFORMANCE_STRICT,
-            0,
-        );
-        done.store(true, Ordering::Release);
-        spinner.join().unwrap();
+            });
+            let checking = scope.spawn(|| {
+                let result = check(
+                    validator.get(),
+                    &fixture("corpus/CORPUS-LARGE.ods"),
+                    ODFV_CONFORMANCE_STRICT,
+                    0,
+                );
+                done.store(true, Ordering::Release);
+                result
+            });
+            checking.join().unwrap()
+        });
         assert_eq!(result, undetermined_with("CANCELLED", None));
-        // SAFETY: owner thread; the cancelling thread has been joined.
-        unsafe { odfv_validator_free(validator) };
+        // SAFETY: both threads have ended.
+        unsafe { odfv_validator_free(validator.get()) };
     }
 
     #[test]
@@ -1228,8 +1175,6 @@ mod tests {
     fn guard_turns_a_panic_into_the_fallback() {
         assert_eq!(guard(|| 7, || panic!("controlled test panic")), 7);
         assert_eq!(guard(|| 7, || 3), 3);
-        // The scope is left on unwinding too.
-        assert_eq!(QUIET_DEPTH.with(Cell::get), 0);
     }
 
     #[test]
@@ -1275,6 +1220,16 @@ mod tests {
         );
     }
 
+    #[test]
+    fn header_names_the_worker_stack_size() {
+        let header = include_str!("../include/odfvalidator.h");
+        let size = format!(
+            "with a fixed stack of {} MiB",
+            odfvalidator::WORKER_STACK_BYTES / (1024 * 1024)
+        );
+        assert!(header.contains(&size), "the header does not say `{size}`");
+    }
+
     #[cfg(not(feature = "panic-injection"))]
     #[test]
     fn magic_suffix_does_nothing_without_the_feature() {
@@ -1284,7 +1239,7 @@ mod tests {
             check(validator, &path, ODFV_CONFORMANCE_STRICT, 0),
             undetermined_with("ODF_VALIDATOR_FAILURE", Some("SOURCE_OPEN_FAILED"))
         );
-        // SAFETY: owner thread, not yet freed.
+        // SAFETY: not yet freed.
         unsafe { odfv_validator_free(validator) };
     }
 
@@ -1292,7 +1247,11 @@ mod tests {
     #[test]
     fn row_3_injected_panic_is_undetermined_and_the_validator_stays_usable() {
         let validator = validator();
-        let path = CString::new(format!("absent/file.odt{PANIC_INJECTION_SUFFIX}")).unwrap();
+        let path = CString::new(format!(
+            "absent/file.odt{}",
+            odfvalidator::PANIC_INJECTION_SUFFIX
+        ))
+        .unwrap();
         assert_eq!(
             check(validator, &path, ODFV_CONFORMANCE_STRICT, 0),
             undetermined_with("ODF_VALIDATOR_FAILURE", Some("VALIDATOR_PANIC"))
@@ -1301,7 +1260,7 @@ mod tests {
             check(validator, &fixture(VALID), ODFV_CONFORMANCE_STRICT, 0),
             valid()
         );
-        // SAFETY: owner thread, not yet freed.
+        // SAFETY: not yet freed.
         unsafe { odfv_validator_free(validator) };
     }
 }

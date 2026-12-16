@@ -4,17 +4,23 @@
  * static library. Hand-written: keep it in step with
  * crates/odfvalidator-capi/src/lib.rs.
  *
- * Threads: a validator is created, used and freed on one thread. A call on
- * it from any other thread is refused (an undetermined report, or nothing
- * for odfv_validator_free), except odfv_cancel. Reports hold only plain data
- * and are not bound to a thread, but one report must not be freed while
- * another thread still reads it.
+ * Threads: any thread may create, use and free a validator. Validation does
+ * not run on the calling thread: each validator owns one thread of its own,
+ * with a fixed stack of 8 MiB, and odfv_validate_path hands the work to it
+ * and waits for the report. Calls on one validator from several threads at
+ * the same time run one after another, in the order they arrive. A
+ * validator starts its thread when it is created, so a validator per call
+ * costs a thread start. Reports hold only plain data and are not bound to a
+ * thread, but one report must not be freed while another thread still reads
+ * it.
  *
  * Strings: every path is UTF-8. A const char * returned by a report getter
  * is borrowed from the report and stays valid until odfv_report_free.
  *
  * Panics never cross this boundary: each entry point catches them and
  * answers with an undetermined report (cause VALIDATOR_PANIC), NULL, or 0.
+ * A panic on a validator's own thread is caught there and answered the
+ * same way. Caught panics print nothing.
  * Stack overflow and out-of-memory are not caught; they end the process.
  *
  * Decide on the integers only: status, undetermined kind, severity, region.
@@ -87,26 +93,30 @@ typedef struct odfv_diagnostic {
 #define ODFV_VERSION "0.1.0"
 
 /*
- * Creates a validator bound to the calling thread. Returns NULL only if
- * creation itself fails. The ODF schemas are built into the library.
+ * Creates a validator and starts its own thread. Returns NULL only if
+ * creation fails, including when the thread cannot be started. The ODF
+ * schemas are built into the library; a validator compiles each schema the
+ * first time it needs it and keeps it until it is freed.
  */
 odfv_validator *odfv_validator_new(void);
 
 /*
- * Frees a validator. NULL is a no-op. From a thread other than the creating
- * one it does nothing: the validator is leaked, not freed. Must not run
- * concurrently with odfv_cancel on the same validator.
+ * Frees a validator and waits for its thread to end. NULL is a no-op. Any
+ * thread may call it, but it must not run concurrently with any other call
+ * on the same validator, and no call on it may start afterwards.
  */
 void odfv_validator_free(odfv_validator *validator);
 
 /*
- * Validates the file at utf8_path. Always returns a report, which the caller
- * frees with odfv_report_free. An undetermined report carries one diagnostic
- * that says why: for example ODF_MIMETYPE_NOT_ODF when the package is not an
- * ODF package, a ZIP or XML code when it cannot be read, or
- * ODF_VALIDATOR_FAILURE with a cause such as WRONG_THREAD, PATH_NOT_UTF8,
- * SOURCE_OPEN_FAILED or VALIDATOR_PANIC when the validator itself could not
- * run. Branch on the status and the undetermined kind, not on the code.
+ * Validates the file at utf8_path on the validator's own thread; the calling
+ * thread waits for it. Always returns a report, which the caller frees with
+ * odfv_report_free. An undetermined report carries one diagnostic that says
+ * why: for example ODF_MIMETYPE_NOT_ODF when the package is not an ODF
+ * package, a ZIP or XML code when it cannot be read, or
+ * ODF_VALIDATOR_FAILURE with a cause such as PATH_NOT_UTF8,
+ * SOURCE_OPEN_FAILED, VALIDATOR_PANIC or WORKER_UNAVAILABLE (the validator's
+ * thread is gone) when the validator itself could not run. Branch on the
+ * status and the undetermined kind, not on the code.
  *
  * Sizes, CRC-32 and deflate completeness are checked only for the entries
  * the report reads: mimetype, the manifest, the root document's content,
@@ -122,20 +132,23 @@ void odfv_validator_free(odfv_validator *validator);
  *                declares; any value other than the five gives an
  *                undetermined report, cause FORCE_VERSION_UNSUPPORTED.
  * deadline_ms:   time budget for this call in milliseconds, counted from
- *                entry; 0 means the fixed default (60 seconds). It is checked
- *                between steps, and the schema run on one XML part is not
- *                interrupted, so the call can return later than the budget.
- *                A call found over budget gives an undetermined report.
+ *                entry, so time spent waiting behind another call on the
+ *                same validator counts; 0 means the fixed default (60
+ *                seconds). It is checked between steps, and the schema run
+ *                on one XML part is not interrupted, so the call can return
+ *                later than the budget. A call found over budget gives an
+ *                undetermined report.
  */
 odfv_report *odfv_validate_path(odfv_validator *validator, const char *utf8_path,
                                 int conformance, int force_version, uint32_t deadline_ms);
 
 /*
- * Cancels the validation currently running on validator; it then returns an
- * undetermined report. The only function that may be called from another
- * thread. A cancel while no validation runs has no effect and is not
- * remembered. The caller must make sure it cannot run concurrently with, or
- * after, odfv_validator_free on the same validator.
+ * Cancels the validation currently running on validator's thread; that call
+ * then returns an undetermined report. Calls waiting behind it are not
+ * cancelled. A cancel while no validation runs has no effect and is not
+ * remembered. Any thread may call it, but the caller must make sure it
+ * cannot run concurrently with, or after, odfv_validator_free on the same
+ * validator.
  * Takes effect at the next such check. Not async-signal-safe: do not call it
  * from a signal handler.
  */

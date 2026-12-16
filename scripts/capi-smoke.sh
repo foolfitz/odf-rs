@@ -10,8 +10,8 @@
 # `panic-injection` feature), links crates/odfvalidator-capi/tests/c/smoke.c
 # against each with the system libraries rustc reports, and runs every case
 # under `valgrind --error-exitcode=99 --leak-check=full`. A case passes only
-# if it exits 0 and valgrind reports zero errors and no definitely lost
-# bytes.
+# if it exits 0, valgrind reports zero errors and no definitely lost bytes,
+# and the program wrote nothing to stderr.
 #
 # Separate from scripts/check.sh because it needs two more prerequisites: a C
 # compiler (`cc`) and valgrind.
@@ -79,13 +79,18 @@ failed=0
 
 # run <label> <binary> <arguments...>
 run() {
-    local label="$1" binary="$2" vlog status=0
+    local label="$1" binary="$2" vlog elog status=0
     shift 2
     vlog="$work/valgrind-$label.log"
+    elog="$work/stderr-$label.log"
     step "case $label"
     valgrind --error-exitcode=99 --leak-check=full --log-file="$vlog" \
-        "$binary" "$@" || status=$?
+        "$binary" "$@" 2>"$elog" || status=$?
     cat "$vlog"
+    if [[ -s "$elog" ]]; then
+        echo "stderr of $label:"
+        cat "$elog"
+    fi
     if [[ "$status" -ne 0 ]]; then
         echo "FAIL $label: exit status $status"
         failed=1
@@ -94,6 +99,11 @@ run() {
         failed=1
     elif ! grep -qE 'definitely lost: 0 bytes|All heap blocks were freed' "$vlog"; then
         echo "FAIL $label: valgrind reported definitely lost bytes"
+        failed=1
+    elif [[ -s "$elog" ]]; then
+        # A caught panic, on the caller's thread or the validator's own,
+        # prints nothing; neither does a passing case.
+        echo "FAIL $label: $(wc -c <"$elog") bytes on stderr"
         failed=1
     else
         echo "PASS $label"
@@ -105,6 +115,7 @@ run invalid "$work/smoke-plain" expect invalid "$invalid"
 run not-odf "$work/smoke-plain" expect not-odf "$not_odf" ODF_MIMETYPE_NOT_ODF
 run non-ascii-path "$work/smoke-plain" same "$valid" "$non_ascii"
 run api "$work/smoke-plain" api "$valid"
+run threads "$work/smoke-plain" threads "$valid"
 # Without the feature the magic suffix is an ordinary, missing file.
 run no-injection-by-default "$work/smoke-plain" \
     expect undetermined "$panic_path" ODF_VALIDATOR_FAILURE

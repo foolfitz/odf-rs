@@ -14,8 +14,9 @@ crate-type = ["staticlib", "lib"]
 
 [features]
 # Test-only. A path ending in `.odfv-inject-panic` makes `odfv_validate_path`
-# panic inside its guard. Never enable it in a build that ships.
-panic-injection = []
+# panic on the validator's worker thread. Never enable it in a build that
+# ships.
+panic-injection = ["odfvalidator/panic-injection"]
 
 # Only `odfvalidator`: this crate holds no code that opens or reads a document.
 [dependencies]

@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
+/* pthreads under -std=c11. */
+#define _POSIX_C_SOURCE 200809L
 /*
  * Smoke test of the odfvalidator C ABI, driven by scripts/capi-smoke.sh.
  *
@@ -11,8 +13,12 @@
  *       Both paths get the same status and the same diagnostic codes.
  *   smoke panic-then-valid <panic-path> <valid-path>
  *       Needs the panic-injection build. <panic-path> is undetermined with
- *       cause VALIDATOR_PANIC; the same validator then finds <valid-path>
- *       valid.
+ *       cause VALIDATOR_PANIC (the panic happens on the validator's own
+ *       thread); the same validator then finds <valid-path> valid. The
+ *       script also requires that nothing was written to stderr.
+ *   smoke threads <valid-path>
+ *       One validator created on the main thread, used from a second thread
+ *       and freed on a third; <valid-path> is valid.
  *   smoke api <valid-path>
  *       Argument handling, forced versions, NULL handling and the version
  *       string. <valid-path> must be a valid ODF 1.4 document with a
@@ -20,6 +26,7 @@
  *
  * Exit status 0 means every check held.
  */
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -183,6 +190,42 @@ static void run_panic_then_valid(const char *panic_path, const char *valid_path)
     odfv_validator_free(validator);
 }
 
+struct threads_job {
+    odfv_validator *validator;
+    const char *path;
+    int status;
+};
+
+static void *validate_on_thread(void *argument)
+{
+    struct threads_job *job = argument;
+    odfv_report *report = odfv_validate_path(job->validator, job->path, ODFV_CONFORMANCE_STRICT,
+                                             ODFV_FORCE_VERSION_NONE, 0);
+    job->status = odfv_report_status(report);
+    odfv_report_free(report);
+    return NULL;
+}
+
+static void *free_on_thread(void *argument)
+{
+    odfv_validator_free(argument);
+    return NULL;
+}
+
+static void run_threads(const char *valid_path)
+{
+    struct threads_job job = { odfv_validator_new(), valid_path, -1 };
+    pthread_t user, freer;
+
+    CHECK(job.validator != NULL);
+    CHECK(pthread_create(&user, NULL, validate_on_thread, &job) == 0);
+    CHECK(pthread_join(user, NULL) == 0);
+    printf("status from the second thread: %s\n", status_name(job.status));
+    CHECK(job.status == ODFV_STATUS_VALID);
+    CHECK(pthread_create(&freer, NULL, free_on_thread, job.validator) == 0);
+    CHECK(pthread_join(freer, NULL) == 0);
+}
+
 static void run_api(const char *valid_path)
 {
     const char *version = odfv_version();
@@ -269,6 +312,8 @@ int main(int argc, char **argv)
         run_panic_then_valid(argv[2], argv[3]);
     } else if (argc == 3 && strcmp(argv[1], "api") == 0) {
         run_api(argv[2]);
+    } else if (argc == 3 && strcmp(argv[1], "threads") == 0) {
+        run_threads(argv[2]);
     } else {
         fprintf(stderr, "usage: see the comment at the top of smoke.c\n");
         return 2;
