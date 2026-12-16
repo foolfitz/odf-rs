@@ -1979,6 +1979,90 @@ fn row_28_a_formula_content_is_not_read_and_is_a_warning() {
     }
 }
 
+/// An ODF 1.1 document whose `Object 1/` is declared once for each media
+/// type in `declarations`, in that order, and holds `content_xml`.
+fn declared_object(declarations: &[&str], content_xml: &str) -> Vec<Entry> {
+    let mut listed = declarations
+        .iter()
+        .map(|media_type| file_entry("Object 1/", media_type))
+        .collect::<String>();
+    listed.push_str(&file_entry("Object 1/content.xml", "text/xml"));
+    let mut entries = with(
+        document("1.1"),
+        Entry::stored(MANIFEST, manifest("1.1", &listed)),
+    );
+    entries.push(Entry::stored("Object 1/content.xml", content_xml));
+    entries
+}
+
+/// The reports for both orders of a formula and a spreadsheet declaration
+/// of the same directory, which must be the same report.
+fn both_orders(content_xml: &str, options: ConformanceOptions) -> ConformanceReport {
+    let first = package_report(
+        &declared_object(&[FORMULA_TYPE, SPREADSHEET], content_xml),
+        options,
+    );
+    let second = package_report(
+        &declared_object(&[SPREADSHEET, FORMULA_TYPE], content_xml),
+        options,
+    );
+    assert_eq!(first, second, "{}\n{}", json(&first), json(&second));
+    first
+}
+
+#[test]
+fn rows_27_and_28_a_directory_declared_as_formula_and_as_another_type_gets_both() {
+    let warning = (
+        "ODF_PART_NOT_VALIDATED",
+        Severity::Warning,
+        Region::Other,
+        Some("Object 1/content.xml"),
+    );
+    for options in [strict(), extended()] {
+        // T1: the content is read as a document, so a DOCTYPE stops.
+        let report = both_orders(mathml(true), options);
+        let diagnostic = assert_stopped(&report, UndeterminedKind::Other, "XML_DTD_FORBIDDEN");
+        assert_eq!(diagnostic.part.as_deref(), Some("Object 1/content.xml"));
+
+        // T2: valid content is validated, and still has the warning.
+        let good = spreadsheet_content("1.1", "<text:p>1</text:p>");
+        let report = both_orders(&good, options);
+        assert_status(&report, Status::Valid);
+        assert_eq!(findings(&report), [warning], "{}", json(&report));
+        assert_eq!(report.diagnostics[0].cause.as_deref(), Some("MATHML"));
+        assert!(validated(&report).contains(&"Object 1/content.xml"));
+
+        // T3: a schema error in it counts.
+        let bad = spreadsheet_content("1.1", "<text:p>1</text:p><text:no-such-element/>");
+        let report = both_orders(&bad, options);
+        assert_status(&report, Status::Invalid);
+        let found = findings(&report);
+        assert!(found.contains(&warning), "{}", json(&report));
+        assert!(
+            found.contains(&(
+                "ODF_SCHEMA_INVALID",
+                Severity::Error,
+                Region::Other,
+                Some("Object 1/content.xml")
+            )),
+            "{}",
+            json(&report)
+        );
+
+        // T4: the same type declared twice is the same as once.
+        for (media_type, content_xml) in
+            [(SPREADSHEET, bad.as_str()), (FORMULA_TYPE, mathml(false))]
+        {
+            let twice = package_report(
+                &declared_object(&[media_type, media_type], content_xml),
+                options,
+            );
+            let once = package_report(&declared_object(&[media_type], content_xml), options);
+            assert_eq!(twice, once, "{}\n{}", json(&twice), json(&once));
+        }
+    }
+}
+
 #[test]
 fn row_29_other_and_undeclared_directories_are_not_checked() {
     for version in ["1.1", "1.3"] {

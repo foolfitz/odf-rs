@@ -446,6 +446,14 @@ struct Part {
     well_formed: bool,
 }
 
+/// A directory the manifest declares as a sub-document, and whether some
+/// declaration is a formula and some is not.
+struct SubDocument<'m> {
+    directory: &'m str,
+    has_document: bool,
+    has_formula: bool,
+}
+
 /// The root document or a sub-document (row 27).
 struct Document {
     parts: Vec<Part>,
@@ -655,7 +663,7 @@ impl<R: Read + Seek> Run<'_, R> {
 
         // 7. The root parts; row 15; row 16.
         let root_formula = self.metadata.mimetype.as_deref() == Some(FORMULA);
-        let root_parts = self.read_parts(&by_name, "", root_formula)?;
+        let root_parts = self.read_parts(&by_name, "", !root_formula, root_formula)?;
         if !by_name.contains_key("content.xml") && !by_name.contains_key("styles.xml") {
             self.error("ODF_DOCUMENT_PARTS_ABSENT", Region::Other, None);
         }
@@ -671,19 +679,13 @@ impl<R: Read + Seek> Run<'_, R> {
             version,
         }];
         if let Some(model) = &manifest_model {
-            let mut selected = BTreeSet::new();
-            for entry in &model.file_entries {
-                let directory = entry.full_path.as_str();
-                if directory == "/" || !directory.ends_with('/') {
-                    continue;
-                }
-                let Some(media_type) = sub_document_media_type(&entry.media_type) else {
-                    continue;
-                };
-                if !selected.insert(directory) {
-                    continue;
-                }
-                let parts = self.read_parts(&by_name, directory, media_type == FORMULA)?;
+            for selected in self.select_sub_documents(model) {
+                let parts = self.read_parts(
+                    &by_name,
+                    selected.directory,
+                    selected.has_document,
+                    selected.has_formula,
+                )?;
                 let (routing, declared) = declared_version(&parts);
                 let version = self.selected_version(declared.as_deref(), routing)?;
                 documents.push(Document { parts, version });
@@ -903,15 +905,52 @@ impl<R: Read + Seek> Run<'_, R> {
         Ok(())
     }
 
+    /// The directories the manifest declares as sub-documents (rows 27 to
+    /// 29), in the order of their first declaration. A directory declared
+    /// more than once is one sub-document, whatever the order of its
+    /// declarations: its `content.xml` is validated if any declaration is
+    /// not a formula, and gets the row 28 warning if any is.
+    fn select_sub_documents<'m>(&self, model: &'m ManifestReport) -> Vec<SubDocument<'m>> {
+        let mut selected = Vec::<SubDocument<'m>>::new();
+        let mut index = BTreeMap::<&str, usize>::new();
+        for entry in &model.file_entries {
+            let directory = entry.full_path.as_str();
+            if directory == "/" || !directory.ends_with('/') {
+                continue;
+            }
+            let Some(media_type) = sub_document_media_type(&entry.media_type) else {
+                continue;
+            };
+            let formula = media_type == FORMULA;
+            match index.get(directory) {
+                Some(&at) => {
+                    selected[at].has_document |= !formula;
+                    selected[at].has_formula |= formula;
+                }
+                None => {
+                    index.insert(directory, selected.len());
+                    selected.push(SubDocument {
+                        directory,
+                        has_document: !formula,
+                        has_formula: formula,
+                    });
+                }
+            }
+        }
+        selected
+    }
+
     /// Reads the parts of the document in `directory` (empty for the root
     /// document) that exist: read (row 9), preflight (rows 6 and 11), root
-    /// element (row 15). A formula's `content.xml` is not read at all: it
-    /// gets a warning instead (row 28).
+    /// element (row 15). `content.xml` gets the row 28 warning if
+    /// `has_formula`, and is read only if `has_document`; a formula's
+    /// `content.xml` is not read at all.
     fn read_parts(
         &mut self,
         by_name: &BTreeMap<&str, &RawEntry>,
         directory: &str,
-        formula: bool,
+        has_document: bool,
+        has_formula: bool,
     ) -> Result<Vec<Part>, Abort> {
         let mut parts = Vec::new();
         for (xml_part, file, root_local_name) in DOCUMENT_PARTS {
@@ -919,9 +958,13 @@ impl<R: Read + Seek> Run<'_, R> {
             let Some(entry) = by_name.get(name.as_str()).copied() else {
                 continue;
             };
-            if formula && xml_part == XmlPart::Content {
-                self.warning("ODF_PART_NOT_VALIDATED", &name, CAUSE_MATHML);
-                continue;
+            if xml_part == XmlPart::Content {
+                if has_formula {
+                    self.warning("ODF_PART_NOT_VALIDATED", &name, CAUSE_MATHML);
+                }
+                if !has_document {
+                    continue;
+                }
             }
             let bytes = self.read_entry(entry)?;
             let well_formed = match self.preflight(&bytes, &name) {
