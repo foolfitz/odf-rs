@@ -11,7 +11,7 @@
 //! threads at the same time run one after another on its worker, in the
 //! order they arrive.
 
-use crate::conformance::{SchemaCache, report_for_path};
+use crate::conformance::{SchemaCache, report_for_job};
 use crate::quiet::{catch_in_quiet_scope, install_quiet_hook};
 use crate::{Canceller, ConformanceOptions, ConformanceReport};
 use odf_package::limits::ExecutionControl;
@@ -341,7 +341,7 @@ impl Job {
         {
             panic!("injected panic");
         }
-        report_for_path(&self.path, &self.options, &self.control, canceller, schemas)
+        report_for_job(&self.path, &self.options, &self.control, canceller, schemas)
     }
 }
 

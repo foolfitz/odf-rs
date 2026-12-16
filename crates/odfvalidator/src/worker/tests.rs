@@ -378,6 +378,49 @@ fn the_deadline_counts_the_wait_behind_another_call() {
 }
 
 #[test]
+fn a_job_whose_deadline_passed_in_the_queue_stops_before_its_source_is_opened() {
+    let validator = Validator::new().unwrap();
+    let missing = std::env::temp_dir().join(format!(
+        "odfvalidator-worker-{}-absent-expired.odt",
+        std::process::id()
+    ));
+    let budget = ConformanceOptions {
+        deadline: Duration::from_millis(1),
+        ..strict()
+    };
+    let release = hold(&validator);
+    let report = thread::scope(|scope| {
+        let call = scope.spawn(|| validator.validate(&missing, &budget));
+        validator.probe.wait_queued(1);
+        // The budget runs out while the job waits.
+        thread::sleep(Duration::from_millis(20));
+        release.send(()).unwrap();
+        call.join().unwrap()
+    });
+    assert_eq!(report.status, Status::Undetermined, "{}", to_json(&report));
+    assert_eq!(report.diagnostics.len(), 1, "{}", to_json(&report));
+    assert_eq!(report.diagnostics[0].code, "DEADLINE_EXCEEDED");
+    // The same report as a readable document that is over its budget
+    // before the first step.
+    let expired = ConformanceOptions {
+        deadline: Duration::ZERO,
+        ..strict()
+    };
+    let readable = conformance_report(
+        &fixture("corpus/CORPUS-ODT-MIN.odt"),
+        &expired,
+        &Canceller::new(),
+    );
+    assert_eq!(to_json(&report), to_json(&readable));
+    // Control: the free function is unchanged and opens the source first.
+    let free = conformance_report(&missing, &expired, &Canceller::new());
+    assert_eq!(
+        to_json(&free),
+        to_json(&ConformanceReport::validator_failure("SOURCE_OPEN_FAILED"))
+    );
+}
+
+#[test]
 fn cancel_stops_the_running_call_only() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let validator = Validator::new().unwrap();

@@ -306,19 +306,15 @@ pub fn conformance_report(
     canceller: &Canceller,
 ) -> ConformanceReport {
     let control = ExecutionControl::new(options.deadline);
-    report_for_path(
-        path,
-        options,
-        &control,
-        canceller,
-        &mut SchemaCache::default(),
-    )
+    let _registration = canceller.register(&control);
+    report_for_path(path, options, &control, &mut SchemaCache::default())
 }
 
-/// The one report path: [`conformance_report`] with a new cache, and a
-/// validator's worker with its own. `control` already runs; `canceller`
-/// reaches it for as long as this call runs.
-pub(crate) fn report_for_path(
+/// A job on a validator's worker: as [`conformance_report`], with the
+/// worker's cache and a `control` that started when the call entered. A
+/// cancel or a deadline that came while the job waited in the queue stops
+/// it before its source is opened.
+pub(crate) fn report_for_job(
     path: &Path,
     options: &ConformanceOptions,
     control: &ExecutionControl,
@@ -326,6 +322,23 @@ pub(crate) fn report_for_path(
     schemas: &mut SchemaCache,
 ) -> ConformanceReport {
     let _registration = canceller.register(control);
+    if let Err(error) = control.check() {
+        let abort = stop_for(error, None);
+        return ConformanceReport::undetermined(abort.kind, abort.diagnostic, Metadata::default());
+    }
+    report_for_path(path, options, control, schemas)
+}
+
+/// The one report path, from opening the source: [`conformance_report`]
+/// with a new cache, and [`report_for_job`] with a worker's. `control`
+/// already runs, and is registered with the caller's canceller for as long
+/// as this call runs.
+fn report_for_path(
+    path: &Path,
+    options: &ConformanceOptions,
+    control: &ExecutionControl,
+    schemas: &mut SchemaCache,
+) -> ConformanceReport {
     let file = match File::open(path) {
         Ok(file) => file,
         Err(_) => return ConformanceReport::validator_failure("SOURCE_OPEN_FAILED"),
