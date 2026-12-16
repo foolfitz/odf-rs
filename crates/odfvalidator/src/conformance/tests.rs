@@ -872,6 +872,33 @@ fn row_2_a_pending_cancel_wins_in_the_structure_check_and_the_manifest_recovery(
 }
 
 #[test]
+fn row_1_the_payload_buffer_follows_what_arrives_not_what_is_declared() {
+    // An entry that declares 1 MiB.
+    let bytes = zip(&[Entry::deflate_stream("a", "", b"x".to_vec()).size(1 << 20)]);
+    let control = ExecutionControl::new(crate::default_deadline());
+    let raw = read_raw_zip_with_control(&mut Cursor::new(bytes), &control).unwrap();
+    let entry = &raw.entries[0];
+    assert_eq!(entry.uncompressed_bytes, 1 << 20);
+    let payload = Payload::new(entry);
+    assert!(
+        payload.bytes.capacity() <= READ_CHUNK,
+        "{}",
+        payload.bytes.capacity()
+    );
+    // A chunk that would pass the declared size is refused before it is
+    // kept.
+    let small = RawEntry {
+        uncompressed_bytes: 10,
+        ..entry.clone()
+    };
+    let mut payload = Payload::new(&small);
+    payload.push(b"1234").unwrap();
+    let error = payload.push(b"5678901").unwrap_err();
+    assert_eq!(error.diagnostic().code, "ENTRY_ACTUAL_SIZE_MISMATCH");
+    assert_eq!(payload.bytes, b"1234");
+}
+
+#[test]
 fn row_2_the_deadline_and_a_cancel_stop_validation() {
     let report = file_report(
         "corpus/CORPUS-ODT-MIN.odt",
@@ -1438,6 +1465,9 @@ fn row_11_not_exactly_one_root_element_is_not_well_formed() {
         format!("{declaration}\n<!-- nothing else -->\n  \n"),
         format!("{body}{element}"),
         format!("{body}text after the root"),
+        // Character data outside the root that is not plain text.
+        format!("{body}<![CDATA[after the root]]>"),
+        format!("{body}&amp;"),
     ] {
         for options in [strict(), extended()] {
             let report = package_report(
