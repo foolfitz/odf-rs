@@ -101,7 +101,9 @@ typedef struct odfv_diagnostic {
  * Creates a validator and starts its own thread. Returns NULL only if
  * creation fails, including when the thread cannot be started. The ODF
  * schemas are built into the library; a validator compiles each schema the
- * first time it needs it and keeps it until it is freed.
+ * first time it needs it and keeps it until it is freed, except that a
+ * panic caught on its thread outside the schema engine drops every
+ * compiled schema, and each is compiled again when next needed.
  */
 odfv_validator *odfv_validator_new(void);
 
