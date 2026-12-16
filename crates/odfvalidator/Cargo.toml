@@ -1,6 +1,6 @@
 [package]
 name = "odfvalidator"
-version = "0.1.0"
+version = "0.2.0"
 description = "Validation entry point for the odfvalidator product, behind its C ABI"
 edition.workspace = true
 rust-version.workspace = true

@@ -373,7 +373,7 @@ dependencies = [
 
 [[package]]
 name = "odfvalidator"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -389,7 +389,7 @@ dependencies = [
 
 [[package]]
 name = "odfvalidator-capi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "odfvalidator",
 ]
