@@ -39,7 +39,12 @@ fn file_report(relative: &str, options: ConformanceOptions) -> ConformanceReport
 
 fn package_report(entries: &[Entry], options: ConformanceOptions) -> ConformanceReport {
     let control = ExecutionControl::new(options.deadline);
-    report_from_reader(&mut Cursor::new(zip(entries)), &options, &control)
+    report_from_reader(
+        &mut Cursor::new(zip(entries)),
+        &options,
+        &control,
+        &mut SchemaCache::default(),
+    )
 }
 
 fn json(report: &ConformanceReport) -> String {
@@ -655,7 +660,12 @@ fn row_1_a_source_whose_length_changes_while_it_is_read_is_undetermined() {
         seen: 0,
     };
     let control = ExecutionControl::new(crate::default_deadline());
-    let report = report_from_reader(&mut source, &strict(), &control);
+    let report = report_from_reader(
+        &mut source,
+        &strict(),
+        &control,
+        &mut SchemaCache::default(),
+    );
     assert_eq!(source.seen, 2, "the source never grew");
     assert_stopped(
         &report,
@@ -678,7 +688,12 @@ fn row_1_a_changed_source_wins_over_an_unsupported_version() {
             seen: 0,
         };
         let control = ExecutionControl::new(crate::default_deadline());
-        let report = report_from_reader(&mut source, &strict(), &control);
+        let report = report_from_reader(
+            &mut source,
+            &strict(),
+            &control,
+            &mut SchemaCache::default(),
+        );
         assert_eq!(source.inner.get_ref().len() != length, nth == 2);
         report
     };
@@ -805,7 +820,12 @@ fn row_2_a_cancel_during_the_last_raw_read_wins_over_row_10() {
         at: 40,
         flag: control.cancellation_handle(),
     };
-    let report = report_from_reader(&mut source, &strict(), &control);
+    let report = report_from_reader(
+        &mut source,
+        &strict(),
+        &control,
+        &mut SchemaCache::default(),
+    );
     assert!(
         source.flag.load(Ordering::Acquire),
         "the run was never cancelled"

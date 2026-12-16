@@ -50,7 +50,7 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::{Namespace, ResolveResult};
 use quick_xml::reader::NsReader;
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map};
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -292,6 +292,8 @@ impl ConformanceReport {
 /// pass may still read their bytes, and a failure to read them stops
 /// validation. A valid report does not mean that every entry can be
 /// decoded.
+///
+/// Each call compiles the schemas it needs anew, on the calling thread.
 #[must_use]
 pub fn conformance_report(
     path: &Path,
@@ -299,7 +301,26 @@ pub fn conformance_report(
     canceller: &Canceller,
 ) -> ConformanceReport {
     let control = ExecutionControl::new(options.deadline);
-    let _registration = canceller.register(&control);
+    report_for_path(
+        path,
+        options,
+        &control,
+        canceller,
+        &mut SchemaCache::default(),
+    )
+}
+
+/// The one report path: [`conformance_report`] calls it with a new cache.
+/// `control` already runs; `canceller` reaches it for as long as this call
+/// runs.
+pub(crate) fn report_for_path(
+    path: &Path,
+    options: &ConformanceOptions,
+    control: &ExecutionControl,
+    canceller: &Canceller,
+    schemas: &mut SchemaCache,
+) -> ConformanceReport {
+    let _registration = canceller.register(control);
     let file = match File::open(path) {
         Ok(file) => file,
         Err(_) => return ConformanceReport::validator_failure("SOURCE_OPEN_FAILED"),
@@ -309,7 +330,47 @@ pub fn conformance_report(
         Ok(_) => return ConformanceReport::validator_failure("SOURCE_NOT_REGULAR_FILE"),
         Err(_) => return ConformanceReport::validator_failure("SOURCE_STAT_FAILED"),
     }
-    report_from_reader(&mut BufReader::new(file), options, &control)
+    report_from_reader(&mut BufReader::new(file), options, control, schemas)
+}
+
+/// The schemas step 11 validates with: the embedded catalog, loaded when
+/// first needed, and the schema of each (version, role), compiled when first
+/// needed. Both are kept for as long as the cache lives. A load or a compile
+/// that fails is not kept, so the next call tries again and fails the same
+/// way.
+///
+/// A compiled schema holds `Rc`s, so a cache never leaves the thread that
+/// made it.
+#[derive(Default)]
+pub(crate) struct SchemaCache {
+    catalog: Option<SchemaCatalog>,
+    compiled: BTreeMap<(OdfVersion, SchemaRole), OdfSchema>,
+}
+
+impl SchemaCache {
+    /// The catalog, loaded now if it is not yet.
+    fn catalog(&mut self) -> Result<&SchemaCatalog, Abort> {
+        load_catalog(&mut self.catalog)
+    }
+
+    /// The schema of `(version, role)`, compiled now if it is not yet.
+    fn schema(&mut self, version: OdfVersion, role: SchemaRole) -> Result<&OdfSchema, Abort> {
+        match self.compiled.entry((version, role)) {
+            btree_map::Entry::Occupied(entry) => Ok(entry.into_mut()),
+            btree_map::Entry::Vacant(entry) => {
+                let catalog = load_catalog(&mut self.catalog)?;
+                Ok(entry.insert(adapter(|| catalog.compile(version, role))?))
+            }
+        }
+    }
+}
+
+fn load_catalog(slot: &mut Option<SchemaCatalog>) -> Result<&SchemaCatalog, Abort> {
+    let catalog = match slot.take() {
+        Some(catalog) => catalog,
+        None => adapter(SchemaCatalog::embedded)?,
+    };
+    Ok(slot.insert(catalog))
 }
 
 /// Steps 1 to 12 on an open source.
@@ -317,6 +378,7 @@ pub(crate) fn report_from_reader<R: Read + Seek>(
     reader: &mut R,
     options: &ConformanceOptions,
     control: &ExecutionControl,
+    schemas: &mut SchemaCache,
 ) -> ConformanceReport {
     let mut run = Run {
         reader,
@@ -328,7 +390,7 @@ pub(crate) fn report_from_reader<R: Read + Seek>(
         parts: Vec::new(),
         schema_invalid: false,
     };
-    match run.run() {
+    match run.run(schemas) {
         Err(abort) => ConformanceReport::undetermined(abort.kind, abort.diagnostic, run.metadata),
         Ok(()) => {
             let has_error = run
@@ -526,7 +588,7 @@ impl<R: Read + Seek> Run<'_, R> {
         Ok(validate_part)
     }
 
-    fn run(&mut self) -> Result<(), Abort> {
+    fn run(&mut self, schemas: &mut SchemaCache) -> Result<(), Abort> {
         // 1. The source size limit.
         self.check()?;
         let source_bytes = self
@@ -863,15 +925,14 @@ impl<R: Read + Seek> Run<'_, R> {
             .find(|part| part.xml_part == XmlPart::Meta && part.well_formed)
             .and_then(|part| generator(&part.bytes));
 
-        // 11. The schemas.
+        // 11. The schemas. The catalog is loaded here whether or not a part
+        // is validated, and each schema is compiled when first needed.
         self.check()?;
-        let catalog = adapter(SchemaCatalog::embedded)?;
+        schemas.catalog()?;
         if let Some(bytes) = &manifest_xml {
-            let schema = adapter(|| catalog.compile(version, SchemaRole::Manifest))?;
-            self.validate_part(&schema, XmlPart::Manifest, MANIFEST, bytes, false)?;
+            let schema = schemas.schema(version, SchemaRole::Manifest)?;
+            self.validate_part(schema, XmlPart::Manifest, MANIFEST, bytes, false)?;
         }
-        // One document schema per version, compiled when first needed.
-        let mut schemas = Vec::<(OdfVersion, OdfSchema)>::new();
         for document in &documents {
             // Row 35, for the version the document is validated with:
             // extended conformance always filters foreign content; strict
@@ -879,25 +940,8 @@ impl<R: Read + Seek> Run<'_, R> {
             let filters = self.options.conformance == Conformance::Extended
                 || document.version <= OdfVersion::V1_1;
             for part in document.parts.iter().filter(|part| part.well_formed) {
-                let index = match schemas
-                    .iter()
-                    .position(|(version, _)| *version == document.version)
-                {
-                    Some(index) => index,
-                    None => {
-                        let schema =
-                            adapter(|| catalog.compile(document.version, SchemaRole::Document))?;
-                        schemas.push((document.version, schema));
-                        schemas.len() - 1
-                    }
-                };
-                self.validate_part(
-                    &schemas[index].1,
-                    part.xml_part,
-                    &part.name,
-                    &part.bytes,
-                    filters,
-                )?;
+                let schema = schemas.schema(document.version, SchemaRole::Document)?;
+                self.validate_part(schema, part.xml_part, &part.name, &part.bytes, filters)?;
             }
         }
         Ok(())
