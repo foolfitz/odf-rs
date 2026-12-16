@@ -679,7 +679,7 @@ impl<R: Read + Seek> Run<'_, R> {
             version,
         }];
         if let Some(model) = &manifest_model {
-            for selected in self.select_sub_documents(model) {
+            for selected in self.select_sub_documents(model)? {
                 let parts = self.read_parts(
                     &by_name,
                     selected.directory,
@@ -910,10 +910,14 @@ impl<R: Read + Seek> Run<'_, R> {
     /// more than once is one sub-document, whatever the order of its
     /// declarations: its `content.xml` is validated if any declaration is
     /// not a formula, and gets the row 28 warning if any is.
-    fn select_sub_documents<'m>(&self, model: &'m ManifestReport) -> Vec<SubDocument<'m>> {
+    fn select_sub_documents<'m>(
+        &self,
+        model: &'m ManifestReport,
+    ) -> Result<Vec<SubDocument<'m>>, Abort> {
         let mut selected = Vec::<SubDocument<'m>>::new();
         let mut index = BTreeMap::<&str, usize>::new();
         for entry in &model.file_entries {
+            self.check()?;
             let directory = entry.full_path.as_str();
             if directory == "/" || !directory.ends_with('/') {
                 continue;
@@ -937,7 +941,7 @@ impl<R: Read + Seek> Run<'_, R> {
                 }
             }
         }
-        selected
+        Ok(selected)
     }
 
     /// Reads the parts of the document in `directory` (empty for the root
@@ -1009,6 +1013,8 @@ impl<R: Read + Seek> Run<'_, R> {
     /// Reads a part that must be read. A method other than stored or
     /// deflate stops validation (row 9).
     fn read_entry(&mut self, entry: &RawEntry) -> Result<Vec<u8>, Abort> {
+        // A cancel or the deadline wins over what this entry would give.
+        self.check()?;
         if !matches!(entry.compression_method, 0 | 8) {
             return Err(stop("ZIP_COMPRESSION_UNSUPPORTED", Some(&entry.name)));
         }

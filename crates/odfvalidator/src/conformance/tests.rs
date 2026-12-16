@@ -765,6 +765,41 @@ fn row_2_a_cancel_during_the_last_raw_read_wins_over_row_10() {
 }
 
 #[test]
+fn row_2_a_pending_cancel_wins_at_every_entry_read_and_in_the_sub_document_selection() {
+    // A part that must be read and has a method no reader knows: without
+    // the cancel it would stop under row 9.
+    let mut reader = Cursor::new(zip(
+        &[Entry::stored("Object 1/content.xml", "x").method(99)],
+    ));
+    let control = ExecutionControl::new(crate::default_deadline());
+    let raw = read_raw_zip_with_control(&mut reader, &control).unwrap();
+    let model = read_manifest(
+        manifest("1.3", &file_entry("Object 1/", SPREADSHEET)).as_bytes(),
+        100,
+    )
+    .unwrap();
+    control.cancellation_handle().store(true, Ordering::Release);
+    let mut run = Run {
+        reader: &mut reader,
+        options: strict(),
+        control: &control,
+        limits: ResourceLimits::default(),
+        metadata: Metadata::default(),
+        diagnostics: Vec::new(),
+        parts: Vec::new(),
+        schema_invalid: false,
+    };
+    let Err(abort) = run.read_entry(&raw.entries[0]) else {
+        panic!("the read went ahead");
+    };
+    assert_eq!(abort.diagnostic.code, "CANCELLED");
+    let Err(abort) = run.select_sub_documents(&model) else {
+        panic!("the selection went ahead");
+    };
+    assert_eq!(abort.diagnostic.code, "CANCELLED");
+}
+
+#[test]
 fn row_2_the_deadline_and_a_cancel_stop_validation() {
     let report = file_report(
         "corpus/CORPUS-ODT-MIN.odt",
