@@ -1312,6 +1312,15 @@ fn row_10_the_manifest_gives_no_media_type_through_xml_its_reader_refuses() {
     // it under row 12.
     let missing = r#"<manifest:file-entry manifest:full-path="Pictures/a.png"/>"#;
     let refused = "<!-- a -- b -->";
+    // Other things the reader refuses and the preflight takes: an element
+    // deeper than 64, more than 64 namespace declarations on one element,
+    // more file entries than the limit, a reference in text.
+    let deep = format!("{}{}", "<d>".repeat(64), "</d>".repeat(64));
+    let declarations = (0..65)
+        .map(|index| format!(r#" xmlns:p{index}="urn:p{index}""#))
+        .collect::<String>();
+    let declared = format!("<d{declarations}/>");
+    let many = file_entry("Pictures/b.png", "image/png").repeat(10_000);
     for broken in [
         // The review's case: row 13, the comment, then `/`.
         before_root(&format!("{missing}{refused}")),
@@ -1319,10 +1328,14 @@ fn row_10_the_manifest_gives_no_media_type_through_xml_its_reader_refuses() {
         after_root(&format!("{missing}{refused}")),
         // Control: the comment alone gives no value (row 12).
         before_root(refused),
+        after_root(&format!("{missing}{deep}")),
+        after_root(&format!("{missing}{declared}")),
+        after_root(&format!("{missing}{many}")),
+        after_root(&format!("{missing}&amp;")),
     ] {
         let report = package_report(&no_mimetype(broken.clone()), strict());
         let diagnostic = assert_stopped(&report, UndeterminedKind::NotOdf, "ODF_MIMETYPE_NOT_ODF");
-        assert_eq!(diagnostic.region, Region::Mimetype, "{broken}");
+        assert_eq!(diagnostic.region, Region::Mimetype, "{}", &broken[..300]);
     }
     // Control: with a comment the reader takes, row 13 still gives the
     // value.
