@@ -1006,6 +1006,50 @@ fn row_22_a_manifest_that_lists_a_missing_file_is_an_error() {
 }
 
 #[test]
+fn row_23_a_manifest_that_lists_the_mimetype_file_or_itself_is_an_error() {
+    let listed = [
+        file_entry(MIMETYPE, "text/plain"),
+        file_entry(MANIFEST, "text/xml"),
+    ]
+    .concat();
+    let expected = [(
+        "ODF_MANIFEST_LISTS_PACKAGE_FILE",
+        Severity::Error,
+        Region::Manifest,
+        Some(MANIFEST),
+    ); 2];
+    for version in ["1.1", "1.3"] {
+        let entries = with(
+            document(version),
+            Entry::stored(MANIFEST, manifest(version, &listed)),
+        );
+        for options in [strict(), extended()] {
+            let report = package_report(&entries, options);
+            assert_status(&report, Status::Invalid);
+            assert_eq!(findings(&report), expected, "{}", json(&report));
+        }
+
+        // Row 22 does not report a listed mimetype file that is missing.
+        let entries = without(entries, MIMETYPE);
+        let report = package_report(&entries, strict());
+        assert!(
+            !has_code(&report, "ODF_MANIFEST_RESOURCE_MISSING"),
+            "{}",
+            json(&report)
+        );
+        assert_eq!(
+            findings(&report)
+                .into_iter()
+                .filter(|finding| finding.0 == "ODF_MANIFEST_LISTS_PACKAGE_FILE")
+                .count(),
+            2,
+            "{}",
+            json(&report)
+        );
+    }
+}
+
+#[test]
 fn row_24_an_unlisted_file_is_an_error_from_odf_1_2_and_a_warning_before() {
     let report = file_report("invalid/INVALID-PATH-SYMLINK.odt", strict());
     assert_status(&report, Status::Invalid);

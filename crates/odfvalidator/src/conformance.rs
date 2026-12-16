@@ -22,8 +22,8 @@
 //!    `content.xml` is not read (row 28);
 //! 8. the version; then the sub-documents the manifest declares (rows 27 to
 //!    29), each one's parts as in step 7 and its own version;
-//! 9. the package rows that need the version or the manifest (17, 19 to 22,
-//!    24 to 26); the signature warnings (row 31);
+//! 9. the package rows that need the version or the manifest (17, 19 to
+//!    26); the signature warnings (row 31);
 //! 10. the generator;
 //! 11. the schemas, part by part, the root document's and then each
 //!     sub-document's with its own version, after foreign-content filtering
@@ -756,9 +756,20 @@ impl<R: Read + Seek> Run<'_, R> {
                     );
                 }
             }
-            // Row 22.
+            // Row 23: the manifest lists the mimetype file or itself.
+            for entry in &model.file_entries {
+                if is_package_file(&entry.full_path) {
+                    self.error(
+                        "ODF_MANIFEST_LISTS_PACKAGE_FILE",
+                        Region::Manifest,
+                        Some(MANIFEST),
+                    );
+                }
+            }
+            // Row 22, except for the files row 23 reports.
             for entry in &model.file_entries {
                 if !entry.full_path.ends_with('/')
+                    && !is_package_file(&entry.full_path)
                     && !by_name.contains_key(entry.full_path.as_str())
                 {
                     self.error(
@@ -1107,6 +1118,11 @@ fn declared_version(parts: &[Part]) -> (Option<&str>, Option<String>) {
         routing.map(|part| part.name.as_str()),
         routing.and_then(|part| first_office_document_version(&part.bytes)),
     )
+}
+
+/// The two files a manifest must not list (row 23).
+fn is_package_file(full_path: &str) -> bool {
+    full_path == MIMETYPE || full_path == MANIFEST
 }
 
 /// A file under `META-INF/` whose name contains `signatures` (row 31).

@@ -8,8 +8,7 @@
 //! not know stops validation (row 4): a new code must never turn into a
 //! verdict by default.
 //!
-//! The rows are those of the disposition table the report implements; row 23
-//! is not implemented yet.
+//! The rows are those of the disposition table the report implements.
 
 /// What a code does to the report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,6 +262,10 @@ pub fn disposition(code: &str) -> Disposition {
         "ODF_MANIFEST_RESOURCE_MISSING" => {
             error(22, "The manifest lists a file that is not in the package")
         }
+        "ODF_MANIFEST_LISTS_PACKAGE_FILE" => error(
+            23,
+            "The manifest lists the mimetype file or META-INF/manifest.xml",
+        ),
 
         // Rows 24 to 26: version-dependent.
         "ODF_MANIFEST_ARCHIVE_RESOURCE_UNLISTED" => error_from_1_2(
