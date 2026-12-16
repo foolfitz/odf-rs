@@ -34,6 +34,21 @@ notices it, not left behind "just in case".
   `odfvalidator-capi`) are not included here — they are this repository,
   not third-party.
 
+  A crate taken from git rather than a registry (today only `relaxng`, see
+  `CONTRIBUTING.md`) is third party too. Its directory also holds an
+  `UPSTREAM-SOURCE.json`: `crate`, `version`, `git` (the repository URL as
+  `Cargo.lock` writes it), `rev` (the full 40-character revision, equal to
+  the one in `Cargo.lock`), `upstream` and `upstreamBase` (the repository
+  and commit the revision builds on), `changes` (each path the revision
+  changes against that base, with a one-line summary) and `note`. Its
+  license files come from the git checkout
+  (`$CARGO_HOME/git/checkouts/<repository>-<hash>/<short rev>/`).
+  `scripts/build-capi-archive.sh` fails, naming the crate, when a package
+  `Cargo.lock` takes from git has no such file or the file's crate, version,
+  repository or revision differs; it copies the file into the archive's
+  `THIRD-PARTY-RUST.txt` and the repository and revision into
+  `PROVENANCE.json`.
+
 - `licenses/rust-std/<channel>/<name>-<version>/` — license texts of the
   crates the Rust standard library links into the static library that
   `scripts/build-capi-archive.sh` builds, for those crates the toolchain's
@@ -76,7 +91,9 @@ cargo tree -e normal,build --target all --locked --offline --prefix none --works
 ```
 
 Compare the crate `name-version` pairs that command reports (excluding the
-workspace members) against the directory names under `licenses/crates/`:
+workspace members, the lines that carry a local path) against the directory
+names under `licenses/crates/`. A crate taken from git also carries a
+parenthesis, `relaxng v0.1.0 (https://…?rev=…#…)`, and is third party:
 
 - a crate/version in the graph but missing a directory needs one added,
   copying that crate's own license file(s) from the local cargo registry

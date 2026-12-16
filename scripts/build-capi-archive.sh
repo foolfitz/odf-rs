@@ -19,7 +19,9 @@
 #   odfvalidator.h             the header from the same tree
 #   THIRD-PARTY-RUST.txt       the license texts of the third-party crates in
 #                              the archive's normal dependency graph, from the
-#                              tree's third-party/licenses/crates/, then those
+#                              tree's third-party/licenses/crates/ (for a crate
+#                              taken from git, also its repository, revision
+#                              and UPSTREAM-SOURCE.json), then those
 #                              of the Rust standard library: the toolchain's
 #                              license files and, from the tree's
 #                              third-party/licenses/rust-std/<channel>/, the
@@ -32,8 +34,18 @@
 #                              to link (rustc's native-static-libs), strip's
 #                              version, the SHA-256 of the archive, the
 #                              header and the two notices, the schema lock
-#                              revision, and the assetIds of the embedded
-#                              schemas
+#                              revision, the assetIds of the embedded
+#                              schemas, and the repository and revision of
+#                              each crate taken from git
+#
+# Each line of `cargo tree` for the archive is one of four forms: a registry
+# crate, a workspace member (a path inside the exported tree), a proc-macro
+# (run by the compiler, not linked), or a crate taken from git. Registry and
+# git crates are third party; any other form fails the script. Every package
+# Cargo.lock takes from git must be pinned to a full revision and have, in
+# its third-party/licenses/crates/<name>-<version>/, an UPSTREAM-SOURCE.json
+# with the same crate, version, repository and revision; that is checked
+# before the build, and the script names the crate when it fails.
 #
 # Every standard library crate in the archive must be covered by one of: the
 # in-tree list below, the toolchain's notice, or rust-std/<channel>/; the
@@ -52,7 +64,8 @@
 # <git-ref> must hold this script as it is in the working tree, so that the
 # commit PROVENANCE.json names also pins how the archive was built.
 #
-# Needs docker, git, python3 and network access (rustup and crates.io).
+# Needs docker, git, python3 and network access (rustup, crates.io, and
+# github.com for the crates taken from git).
 # Fails on any error, leaving <out-dir> without a partial result.
 set -euo pipefail
 
@@ -108,6 +121,43 @@ if [[ ! -f "$work/src/$header" ]]; then
     echo "$header is missing from $commit" >&2
     exit 1
 fi
+
+# The packages Cargo.lock takes from git, each checked against its
+# UPSTREAM-SOURCE.json; one "<name> <version> <url> <rev>" line each.
+python3 - "$work/src/Cargo.lock" "$work/src/third-party/licenses/crates" \
+    "$work/git-sources" <<'EOF'
+import json, os, re, sys
+lock_path, crates_root, out_path = sys.argv[1:4]
+pinned = re.compile(r"^git\+(https://[^?#\s]+)\?rev=([0-9a-f]{40})#([0-9a-f]{40})$")
+found, problems = [], []
+for block in open(lock_path, encoding="utf-8").read().split("[[package]]")[1:]:
+    fields = dict(re.findall(r'^(name|version|source) = "([^"]*)"$', block, re.M))
+    source = fields.get("source", "")
+    if not source.startswith("git+"):
+        continue
+    name, version = fields["name"], fields["version"]
+    match = pinned.match(source)
+    if not match or match.group(2) != match.group(3):
+        problems.append(f"{name} {version}: taken from git without a full pinned revision: {source}")
+        continue
+    url, rev = match.group(1), match.group(2)
+    record_path = os.path.join(crates_root, f"{name}-{version}", "UPSTREAM-SOURCE.json")
+    if not os.path.isfile(record_path):
+        problems.append(f"{name} {version}: third-party/licenses/crates/{name}-{version}/"
+                        "UPSTREAM-SOURCE.json is missing")
+        continue
+    record = json.load(open(record_path, encoding="utf-8"))
+    for key, want in (("crate", name), ("version", version), ("git", url), ("rev", rev)):
+        if record.get(key) != want:
+            problems.append(f"{name} {version}: UPSTREAM-SOURCE.json has {key} "
+                            f"{record.get(key)!r}, Cargo.lock has {want!r}")
+    found.append(f"{name} {version} {url} {rev}")
+if problems:
+    sys.exit("\n".join(problems))
+with open(out_path, "w", encoding="utf-8") as out:
+    out.write("".join(line + "\n" for line in found))
+print(f"packages taken from git: {len(found)}")
+EOF
 
 docker pull -q "$image" >/dev/null
 image_digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")"
@@ -184,7 +234,8 @@ done
 
 # The license texts of the third-party crates linked in. Workspace members
 # carry a path in `cargo tree` output and are this repository, not third
-# party; their license is the repository's own, included first.
+# party; their license is the repository's own, included first. Proc-macros
+# run in the compiler and are not linked.
 licenses="$stage/THIRD-PARTY-RUST.txt"
 rule() { printf -- "$1%.0s" {1..78}; }
 {
@@ -195,19 +246,68 @@ rule() { printf -- "$1%.0s" {1..78}; }
     printf '\n'
     cat "$work/src/LICENSE-APACHE"
 } >"$licenses"
-crates="$(sed -e 's/ (\*)$//' "$stage/cargo-tree" | grep -v ' (' | sort -u)"
-if [[ -z "$crates" ]]; then
-    echo "cargo tree listed no third-party crates" >&2
-    exit 1
-fi
-while read -r name version; do
-    dir="$work/src/third-party/licenses/crates/$name-${version#v}"
+cat >"$work/classify.py" <<'CLASSIFY'
+import re, sys
+
+tree_path, root, git_path, out_path = sys.argv[1:5]
+pinned = {}
+for line in open(git_path, encoding="utf-8"):
+    name, version, url, rev = line.split()
+    pinned[(name, version)] = (url, rev)
+forms = (
+    ("registry", re.compile(r"^(\S+) v(\S+)$")),
+    ("proc-macro", re.compile(r"^(\S+) v(\S+) \(proc-macro\)$")),
+    ("workspace", re.compile(r"^(\S+) v(\S+) \((/[^()]*)\)$")),
+    ("git", re.compile(r"^(\S+) v(\S+) \((https://[^?#()\s]+)\?rev=([0-9a-f]{40})#([0-9a-f]+)\)$")),
+)
+seen = {kind: set() for kind, _ in forms}
+third_party, unknown = set(), []
+for raw in open(tree_path, encoding="utf-8"):
+    line = raw.rstrip("\n")
+    if line.endswith(" (*)"):
+        line = line[:-4]
+    for kind, pattern in forms:
+        match = pattern.match(line)
+        if match:
+            break
+    else:
+        unknown.append(line)
+        continue
+    name, version = match.group(1), match.group(2)
+    if kind == "workspace" and not (match.group(3) == root or match.group(3).startswith(root + "/")):
+        unknown.append(line + "  [a path outside the exported tree]")
+        continue
+    if kind == "git":
+        url, rev, short = match.group(3), match.group(4), match.group(5)
+        if pinned.get((name, version)) != (url, rev) or not rev.startswith(short):
+            unknown.append(line + "  [not the git source Cargo.lock pins]")
+            continue
+        third_party.add(f"{name} {version} git {url} {rev}")
+    elif kind == "registry":
+        third_party.add(f"{name} {version}")
+    seen[kind].add(line)
+print("cargo tree: " + ", ".join(f"{kind} {len(lines)}" for kind, lines in seen.items()))
+if unknown:
+    sys.exit("cargo tree lines of no known form:\n" + "\n".join(unknown))
+if not third_party:
+    sys.exit("cargo tree listed no third-party crates")
+with open(out_path, "w", encoding="utf-8") as out:
+    out.write("".join(line + "\n" for line in sorted(third_party)))
+CLASSIFY
+python3 "$work/classify.py" "$stage/cargo-tree" /src "$work/git-sources" "$stage/crates"
+crates="$(cat "$stage/crates")"
+while read -r name version kind url rev; do
+    dir="$work/src/third-party/licenses/crates/$name-$version"
     if [[ ! -d "$dir" ]] || [[ -z "$(ls -A "$dir")" ]]; then
         echo "no license texts for $name $version in third-party/licenses/crates/" >&2
         exit 1
     fi
     {
-        printf '\n%s\n%s %s\n' "$(rule =)" "$name" "${version#v}"
+        printf '\n%s\n%s %s\n' "$(rule =)" "$name" "$version"
+        if [[ "$kind" == git ]]; then
+            printf 'Taken from %s at revision %s; see UPSTREAM-SOURCE.json below.\n' \
+                "$url" "$rev"
+        fi
         for file in "$dir"/*; do
             printf '%s\n%s\n\n' "$(rule -)" "$(basename "$file")"
             cat "$file"
@@ -426,6 +526,7 @@ NOTICE_SHA="$(sha256sum "$out/THIRD-PARTY-RUST.txt" | cut -d' ' -f1)" \
 STD_NOTICE_SHA="$(sha256sum "$out/THIRD-PARTY-RUST-STD.html" | cut -d' ' -f1)" \
 STRIP="$(cat "$stage/strip-version")" \
 CRATE_COUNT="$(wc -l <<<"$crates")" \
+GIT_CRATES="$(grep ' git ' <<<"$crates" || true)" \
 LOCK_REVISION="$lock_revision" \
 EMBEDDED_SCHEMAS="$(cat "$stage/embedded-schemas")" \
 python3 - "$out/PROVENANCE.json" <<'EOF'
@@ -454,6 +555,10 @@ record = {
     "third_party_crates": int(e["CRATE_COUNT"]),
     "schema_lock_revision": e["LOCK_REVISION"],
     "embedded_schema_assets": e["EMBEDDED_SCHEMAS"].split(),
+    "git_dependencies": [
+        {"crate": name, "version": version, "git": url, "rev": rev}
+        for name, version, _, url, rev in (line.split() for line in e["GIT_CRATES"].splitlines())
+    ],
 }
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     json.dump(record, f, indent=2)
