@@ -2697,6 +2697,47 @@ mod tests {
         );
     }
 
+    /// A UTF-8 byte order mark at the start of a part is an encoding
+    /// signature (XML 1.0 §4.3.3, Appendix F): with it, the response is the
+    /// one for the part without it, in both profiles.
+    #[test]
+    fn a_leading_byte_order_mark_gives_the_response_for_the_part_without_it() {
+        let base = include_bytes!("../../../fixtures/corpus/CORPUS-ODT-MIN.odt");
+        let declaration = r#"<?xml version="1.0" encoding="UTF-8"?>"#;
+        let validate = |bytes: &[u8], profile: ValidationProfile| {
+            validate_package(
+                &mut Cursor::new(bytes),
+                Path::new(REPOSITORY_ROOT),
+                profile,
+                None,
+                &ResourceLimits::default(),
+                &ExecutionControl::default(),
+            )
+        };
+        for part in ["content.xml", "META-INF/manifest.xml"] {
+            for plain in [declaration, ""] {
+                let control = replace_in_part(base, part, declaration, plain);
+                let marked = replace_in_part(base, part, declaration, &format!("\u{feff}{plain}"));
+                for profile in [ValidationProfile::StrictOdf, ValidationProfile::ExtendedOdf] {
+                    let expected = validate(&control, profile);
+                    let Some(expected_report) = expected.report.as_ref() else {
+                        panic!("{part}: {expected:?}");
+                    };
+                    assert!(expected_report.valid, "{part}: {expected:?}");
+                    // The two packages differ in their bytes, so in the hash
+                    // of the source and nowhere else.
+                    let mut response = validate(&marked, profile);
+                    if let Some(report) = response.report.as_mut() {
+                        report
+                            .source_sha256
+                            .clone_from(&expected_report.source_sha256);
+                    }
+                    assert_eq!(response, expected, "{part}");
+                }
+            }
+        }
+    }
+
     /// `base` with `from` replaced, exactly once, by `to` in one part; every
     /// other entry copied as it is.
     fn replace_in_part(base: &[u8], part: &str, from: &str, to: &str) -> Vec<u8> {

@@ -3061,3 +3061,70 @@ fn generator_is_the_trimmed_text_of_the_first_meta_generator() {
         json(&report)
     );
 }
+
+// A UTF-8 byte order mark at the start of a part is an encoding signature,
+// not a character of the document (XML 1.0 §4.3.3, Appendix F).
+
+const BYTE_ORDER_MARK: &str = "\u{feff}";
+
+/// `xml` without its XML declaration.
+fn without_declaration(xml: &str) -> &str {
+    xml.strip_prefix(r#"<?xml version="1.0" encoding="UTF-8"?>"#)
+        .expect("an XML declaration")
+}
+
+#[test]
+fn a_leading_byte_order_mark_gives_the_report_of_the_part_without_it() {
+    let foreign = r#"<text:p xmlns:foo="urn:example:foreign" foo:bar="1">x</text:p>"#;
+    let plain_content = content("1.3");
+    let foreign_content = content_with("1.3", foreign);
+    let plain_manifest = manifest("1.3", "");
+    // (part, text with its declaration, strict status, extended status)
+    let cases = [
+        ("content.xml", &plain_content, Status::Valid, Status::Valid),
+        (MANIFEST, &plain_manifest, Status::Valid, Status::Valid),
+        // Strict reports the foreign content; extended filters it out.
+        (
+            "content.xml",
+            &foreign_content,
+            Status::Invalid,
+            Status::Valid,
+        ),
+    ];
+    for (part, declared, strict_status, extended_status) in cases {
+        for plain in [declared.as_str(), without_declaration(declared)] {
+            let marked = format!("{BYTE_ORDER_MARK}{plain}");
+            for (options, status) in [(strict(), strict_status), (extended(), extended_status)] {
+                let control =
+                    package_report(&with(document("1.3"), Entry::stored(part, plain)), options);
+                assert_status(&control, status);
+                let report = package_report(
+                    &with(document("1.3"), Entry::stored(part, &marked)),
+                    options,
+                );
+                assert_eq!(report, control, "{part}: {}", json(&report));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_position_after_a_leading_byte_order_mark_is_that_of_the_part_without_it() {
+    let plain = content_with("1.3", "<text:bogus/>");
+    let column = plain[..plain.find("<text:bogus").unwrap()].chars().count() + 1;
+    let expected = [(Some(1), Some(u32::try_from(column).unwrap()))];
+    for xml in [plain.clone(), format!("{BYTE_ORDER_MARK}{plain}")] {
+        let report = package_report(
+            &with(document("1.3"), Entry::stored("content.xml", &xml)),
+            strict(),
+        );
+        assert_status(&report, Status::Invalid);
+        let positions = report
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.code == "ODF_SCHEMA_INVALID")
+            .map(|diagnostic| (diagnostic.line, diagnostic.column))
+            .collect::<Vec<_>>();
+        assert_eq!(positions, expected, "{}", json(&report));
+    }
+}

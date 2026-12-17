@@ -180,6 +180,11 @@ impl OdfSchema {
             return Err(self.tool_failure());
         }
         let part_name = part.as_str();
+        // A UTF-8 byte order mark is an encoding signature, not a character
+        // of the document (XML 1.0 §4.3.3, Appendix F). The part is located
+        // and validated without it, so positions are those of the part
+        // without the mark. Only one is removed.
+        let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
         let source_index = match SourceIndex::parse(xml) {
             Ok(index) => index,
             Err(error) => {
