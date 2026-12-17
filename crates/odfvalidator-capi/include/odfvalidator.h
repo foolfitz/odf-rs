@@ -98,7 +98,7 @@ typedef struct odfv_diagnostic {
 } odfv_diagnostic;
 
 /* The version of this header. odfv_version() always starts with "odfvalidator " ODFV_VERSION ";". */
-#define ODFV_VERSION "0.3.0"
+#define ODFV_VERSION "0.3.1"
 
 /*
  * Creates a validator and starts its own thread. Returns NULL only if
