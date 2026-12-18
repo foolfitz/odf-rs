@@ -181,6 +181,12 @@ Legacy `x-` formula entries keep the warning. A directory declared both as
 a formula and another document type is read once and checked against both
 schemas. Only the ODF document check filters foreign content.
 
+For ODF 1.2 and later the package version selects a signature grammar
+(capped at 1.4). Every file under `META-INF/` whose basename contains
+`signatures` goes through the bounded XML reader and the unfiltered
+grammar. Older packages retain the warning. Signature validity, trust
+and reference resolution are outside this structural check.
+
 ## The `odf-relaxng` boundary
 
 `odf-relaxng` wraps a third-party RelaxNG engine (`relaxng`, from

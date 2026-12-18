@@ -176,7 +176,7 @@ mod tests {
     fn version_string_names_the_engine_and_the_schema_lock() {
         assert_eq!(
             version_string(),
-            format!("odfvalidator {VERSION}; engine {ENGINE}; schemas 2026-12-18.1")
+            format!("odfvalidator {VERSION}; engine {ENGINE}; schemas 2026-12-18.2")
         );
     }
 }

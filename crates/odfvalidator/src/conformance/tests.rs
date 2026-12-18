@@ -2191,7 +2191,10 @@ fn row_26_a_file_listed_twice_is_an_error_from_odf_1_2_and_nothing_before() {
         Entry::stored(MANIFEST, manifest("1.3", &listed)),
     );
     entries.push(Entry::stored("Pictures/", ""));
-    entries.push(Entry::stored("META-INF/macrosignatures.xml", "<x/>"));
+    entries.push(Entry::stored(
+        "META-INF/macrosignatures.xml",
+        signature(Some("1.3")),
+    ));
     let report = package_report(&entries, strict());
     assert!(
         !has_code(&report, "ODF_MANIFEST_DUPLICATE_PATH"),
@@ -2746,41 +2749,110 @@ fn row_30_macros_are_not_reported() {
     }
 }
 
+fn signature(version: Option<&str>) -> String {
+    let attr = version
+        .map(|v| format!(r#" dsig:version="{v}""#))
+        .unwrap_or_default();
+    format!(
+        r##"<dsig:document-signatures xmlns:dsig="urn:oasis:names:tc:opendocument:xmlns:digitalsignature:1.0" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"{attr}><ds:Signature/></dsig:document-signatures>"##
+    )
+}
+
 #[test]
-fn row_31_a_signature_file_is_a_warning_and_is_not_read() {
-    for version in ["1.1", "1.3"] {
-        let mut entries = document(version);
-        // Not XML at all: the file is not read.
-        entries.push(Entry::stored("META-INF/documentsignatures.xml", "<not xml"));
-        entries.push(Entry::stored("META-INF/macrosignatures.xml", "<not xml"));
+fn row_31_missing_version_is_a_schema_error() {
+    let name = "META-INF/documentsignatures.xml";
+    for version in ["1.2", "1.3", "1.4"] {
+        let entries = with(document(version), Entry::stored(name, signature(None)));
         for options in [strict(), extended()] {
             let report = package_report(&entries, options);
-            assert_status(&report, Status::Valid);
+            assert_status(&report, Status::Invalid);
+            assert!(report.parts.iter().any(|p| p.part == name
+                && !p.schema_valid
+                && p.schema_asset_id == format!("odf-{version}-dsig-rng")));
             assert_eq!(
                 findings(&report),
-                [
-                    (
-                        "ODF_PART_NOT_VALIDATED",
-                        Severity::Warning,
-                        Region::Other,
-                        Some("META-INF/documentsignatures.xml")
-                    ),
-                    (
-                        "ODF_PART_NOT_VALIDATED",
-                        Severity::Warning,
-                        Region::Other,
-                        Some("META-INF/macrosignatures.xml")
-                    ),
-                ],
+                [(
+                    "ODF_SCHEMA_INVALID",
+                    Severity::Error,
+                    Region::Other,
+                    Some(name)
+                )]
+            );
+            // A missing attribute names its element in the engine text.
+            assert!(
+                report.diagnostics[0]
+                    .message
+                    .ends_with(": dsig:document-signatures"),
                 "{}",
                 json(&report)
             );
-            assert!(
-                report
-                    .diagnostics
-                    .iter()
-                    .all(|diagnostic| diagnostic.cause.as_deref() == Some("SIGNATURE"))
-            );
+        }
+    }
+}
+
+#[test]
+fn row_31_versioned_signatures_use_the_package_schema_in_both_modes() {
+    let names = [
+        "META-INF/documentsignatures.xml",
+        "META-INF/macrosignatures.xml",
+        "META-INF/nested/othersignatures.bin",
+    ];
+    for version in ["1.2", "1.3", "1.4"] {
+        let mut entries = document(version);
+        for name in names {
+            entries.push(Entry::stored(name, signature(Some(version))));
+        }
+        entries.push(Entry::stored("META-INF/signatures/other.xml", "<not xml"));
+        for options in [strict(), extended()] {
+            let report = package_report(&entries, options);
+            assert_status(&report, Status::Valid);
+            assert!(report.diagnostics.is_empty(), "{}", json(&report));
+            for name in names {
+                assert!(report.parts.iter().any(|p| p.part == name
+                    && p.schema_valid
+                    && p.schema_asset_id == format!("odf-{version}-dsig-rng")));
+            }
+        }
+    }
+}
+
+#[test]
+fn row_31_signature_preflight_starts_at_odf_1_2() {
+    let names = [
+        "META-INF/documentsignatures.xml",
+        "META-INF/macrosignatures.xml",
+    ];
+    for options in [strict(), extended()] {
+        for version in ["1.1", "1.2"] {
+            let mut entries = document(version);
+            for name in names {
+                entries.push(Entry::stored(name, "<not xml"));
+            }
+            let report = package_report(&entries, options);
+            if version == "1.1" {
+                assert_status(&report, Status::Valid);
+                assert_eq!(
+                    findings(&report),
+                    names.map(|part| (
+                        "ODF_PART_NOT_VALIDATED",
+                        Severity::Warning,
+                        Region::Other,
+                        Some(part)
+                    ))
+                );
+                assert!(
+                    report
+                        .diagnostics
+                        .iter()
+                        .all(|d| d.cause.as_deref() == Some("SIGNATURE"))
+                );
+            } else {
+                assert_status(&report, Status::Invalid);
+                assert_eq!(
+                    findings(&report),
+                    names.map(|part| ("XML_MALFORMED", Severity::Error, Region::Other, Some(part)))
+                );
+            }
             assert!(
                 !validated(&report)
                     .iter()

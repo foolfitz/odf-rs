@@ -9,7 +9,10 @@ assets are recorded here.
 
 - The native validator checks formula content against the W3C MathML 3
   grammar, including root formulas. Legacy x-formula parts keep their
-  warning. The shared schema lock revision and its protocol digest change.
+  warning.
+- From ODF 1.2 the native validator checks package signature files against
+  the OASIS signature schema. This checks XML structure only. The shared
+  schema lock revision and its protocol digest change.
 
 ### Validation engine
 

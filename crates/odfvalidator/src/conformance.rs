@@ -24,15 +24,14 @@
 //! 8. the source length again (row 1), then the root document's version;
 //!    then the sub-documents the manifest declares (rows 27 to 29), each
 //!    one's parts as in step 7, the source length again, and its own
-//!    version. The length is checked after each document's reads and before
-//!    its version can stop validation, and no entry is read after the last
-//!    check;
+//!    version. Check the source length before each version decision and
+//!    once more after reading any signature files for ODF 1.2 and later.
 //! 9. the package rows that need the version or the manifest (17, 19 to
-//!    26); the signature warnings (row 31);
+//!    26), then signature warnings for older packages (row 31).
 //! 10. the generator;
 //! 11. the schemas, part by part, the root document's and then each
 //!     sub-document's with its own version, after foreign-content filtering
-//!     where row 35 asks for it;
+//!     where row 35 asks for it, then signature files (row 31).
 //! 12. the status.
 //!
 //! Anything that stops validation makes the report undetermined with that one
@@ -808,12 +807,26 @@ impl<R: Read + Seek> Run<'_, R> {
             }
         }
 
+        // Row 31 uses the package schema selection, never a sub-document's
+        // version or the version claimed by the signature file itself.
+        let mut signatures = Vec::new();
+        if version >= OdfVersion::V1_2 {
+            for entry in raw.entries.iter().filter(|e| is_signature_file(&e.name)) {
+                signatures.push(self.read_xml_part(entry, XmlPart::Signature)?);
+            }
+            if !signatures.is_empty() {
+                self.check_source_length(source_bytes)?;
+            }
+        }
+
         // 9. Package rows.
         // Row 17: every entry that must be read has been, so any other
         // entry with another method is one the report does not read.
         let read = documents
             .iter()
-            .flat_map(|document| document.parts.iter().map(|part| part.name.as_str()))
+            .flat_map(|document| &document.parts)
+            .chain(&signatures)
+            .map(|part| part.name.as_str())
             .collect::<BTreeSet<_>>();
         for entry in &raw.entries {
             let must_read = entry.name == MIMETYPE
@@ -957,9 +970,9 @@ impl<R: Read + Seek> Run<'_, R> {
                 }
             }
         }
-        // Row 31: a signature file is neither read nor rejected.
-        for entry in &raw.entries {
-            if is_signature_file(&entry.name) {
+        // Before ODF 1.2 there is no signature schema.
+        if version < OdfVersion::V1_2 {
+            for entry in raw.entries.iter().filter(|e| is_signature_file(&e.name)) {
                 self.warning("ODF_PART_NOT_VALIDATED", &entry.name, CAUSE_SIGNATURE);
             }
         }
@@ -1002,6 +1015,12 @@ impl<R: Read + Seek> Run<'_, R> {
                     )?;
                 }
             }
+        }
+        // Validate XML structure only. No signature, certificate or
+        // reference is verified, and foreign content is never stripped.
+        for part in signatures.iter().filter(|part| part.well_formed) {
+            let schema = schemas.schema(version.min(OdfVersion::V1_4), SchemaRole::Dsig)?;
+            self.validate_part(schema, part.xml_part, &part.name, &part.bytes, false)?;
         }
         Ok(())
     }
@@ -1071,28 +1090,33 @@ impl<R: Read + Seek> Run<'_, R> {
                     xml_part = XmlPart::MathMl;
                 }
             }
-            let bytes = self.read_entry(entry)?;
-            let well_formed = match self.preflight(&bytes, &name) {
-                Ok(_) => true,
-                Err(error) => {
-                    self.part_error(error, &name, Region::Other)?;
-                    false
-                }
-            };
-            if well_formed
+            let part = self.read_xml_part(entry, xml_part)?;
+            if part.well_formed
                 && xml_part != XmlPart::MathMl
-                && !has_office_root(&bytes, root_local_name)
+                && !has_office_root(&part.bytes, root_local_name)
             {
                 self.error("ODF_ROOT_ELEMENT_INVALID", Region::Other, Some(&name));
             }
-            parts.push(Part {
-                xml_part,
-                name,
-                bytes,
-                well_formed,
-            });
+            parts.push(part);
         }
         Ok(parts)
+    }
+
+    fn read_xml_part(&mut self, entry: &RawEntry, xml_part: XmlPart) -> Result<Part, Abort> {
+        let bytes = self.read_entry(entry)?;
+        let well_formed = match self.preflight(&bytes, &entry.name) {
+            Ok(()) => true,
+            Err(error) => {
+                self.part_error(error, &entry.name, Region::Other)?;
+                false
+            }
+        };
+        Ok(Part {
+            xml_part,
+            name: entry.name.clone(),
+            bytes,
+            well_formed,
+        })
     }
 
     /// Called after reads: a source whose length changed since step 1 is not

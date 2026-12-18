@@ -588,11 +588,7 @@ mod tests {
     fn all_canonical_schemas_compile() {
         let catalog = SchemaCatalog::load_from_repository_root(repository_root()).unwrap();
         for version in OdfVersion::ALL.iter().copied() {
-            for role in [
-                SchemaRole::Document,
-                SchemaRole::Manifest,
-                SchemaRole::MathMl,
-            ] {
+            for role in SchemaRole::for_version(version) {
                 let schema = catalog.compile(version, role).unwrap();
                 assert_eq!(schema.identity().odf_version, version);
                 assert_eq!(schema.identity().role, role);
@@ -1248,11 +1244,7 @@ mod tests {
         assert_eq!(relax_ng_grammar_count(NESTED_GRAMMAR), 2);
         let catalog = SchemaCatalog::embedded().unwrap();
         for &version in OdfVersion::ALL {
-            for role in [
-                SchemaRole::Document,
-                SchemaRole::Manifest,
-                SchemaRole::MathMl,
-            ] {
+            for role in SchemaRole::for_version(version) {
                 let identity = catalog.asset(version, role).unwrap();
                 for (path, text) in catalog.schema_files(&identity.local_path).unwrap() {
                     assert_eq!(relax_ng_grammar_count(&text), 1, "{}", path.display());
@@ -1280,11 +1272,7 @@ mod tests {
         let catalog = SchemaCatalog::embedded().unwrap();
         let mut outliving = Vec::new();
         for &version in OdfVersion::ALL {
-            for role in [
-                SchemaRole::Document,
-                SchemaRole::Manifest,
-                SchemaRole::MathMl,
-            ] {
+            for role in SchemaRole::for_version(version) {
                 let schema = catalog.compile(version, role).unwrap();
                 let asset_id = schema.identity().asset_id.clone();
                 // The schema keeps every definition the compiler lists: count

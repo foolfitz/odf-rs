@@ -3130,7 +3130,7 @@ mod odf_version_schema_and_request_parity {
         );
     }
     #[test]
-    fn schema_lock_version_set_equals_all_with_both_roles() {
+    fn schema_lock_has_the_expected_roles_for_each_version() {
         let lock: Value =
             serde_json::from_slice(&fs::read(root().join("schemas/schema-lock.json")).unwrap())
                 .unwrap();
@@ -3148,6 +3148,7 @@ mod odf_version_schema_and_request_parity {
         let expected: BTreeSet<(String, String)> = all()
             .into_iter()
             .flat_map(|v| ["document", "manifest"].map(|r| (v.clone(), r.to_owned())))
+            .chain(["1.2", "1.3", "1.4"].map(|v| (v.to_owned(), "dsig".to_owned())))
             .collect();
         assert_eq!(seen, expected);
     }

@@ -45,12 +45,25 @@ pub enum SchemaRole {
     Document,
     /// The manifest schema used by `META-INF/manifest.xml`.
     Manifest,
+    /// Package signature file structure, starting with ODF 1.2.
+    Dsig,
     /// W3C MathML 3, shared by all ODF versions.
     #[serde(rename = "mathml")]
     MathMl,
 }
 
 impl SchemaRole {
+    /// Entry points present in the fixed catalog for this ODF version.
+    pub(crate) fn for_version(version: OdfVersion) -> impl Iterator<Item = Self> {
+        [Self::Document, Self::Manifest, Self::MathMl]
+            .into_iter()
+            .chain(
+                (OdfVersion::V1_2..=OdfVersion::V1_4)
+                    .contains(&version)
+                    .then_some(Self::Dsig),
+            )
+    }
+
     /// Returns the role string used by the lock.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -58,6 +71,7 @@ impl SchemaRole {
             Self::Document => "document",
             Self::Manifest => "manifest",
             Self::MathMl => "mathml",
+            Self::Dsig => "dsig",
         }
     }
 }
@@ -78,6 +92,8 @@ pub enum XmlPart {
     Settings,
     /// `META-INF/manifest.xml`.
     Manifest,
+    /// A signature file. The caller retains its actual ZIP entry name.
+    Signature,
 }
 
 impl XmlPart {
@@ -90,6 +106,7 @@ impl XmlPart {
             Self::Meta => "meta.xml",
             Self::Settings => "settings.xml",
             Self::Manifest => "META-INF/manifest.xml",
+            Self::Signature => "META-INF/signatures.xml",
         }
     }
 
@@ -100,6 +117,7 @@ impl XmlPart {
             Self::Content | Self::Styles | Self::Meta | Self::Settings => SchemaRole::Document,
             Self::Manifest => SchemaRole::Manifest,
             Self::MathMl => SchemaRole::MathMl,
+            Self::Signature => SchemaRole::Dsig,
         }
     }
 }
