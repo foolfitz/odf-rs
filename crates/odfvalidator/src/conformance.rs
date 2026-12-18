@@ -19,8 +19,8 @@
 //!    the manifest reader, its encryption marker (row 8);
 //! 7. the root `content.xml`, `styles.xml`, `meta.xml` and `settings.xml`:
 //!    read, preflight and `check_structure` (rows 6 and 11), root element
-//!    (row 15); then row 16. A formula's
-//!    `content.xml` is not read (row 28);
+//!    (row 15), then row 16. MathML content bypasses the office root
+//!    check. Only legacy x-formula content is skipped (row 28).
 //! 8. the source length again (row 1), then the root document's version;
 //!    then the sub-documents the manifest declares (rows 27 to 29), each
 //!    one's parts as in step 7, the source length again, and its own
@@ -109,7 +109,7 @@ const ENCRYPTION_FLAGS: u16 = 0x0001 | 0x0040 | 0x2000;
 /// The cause of a signature file's warning (row 31).
 const CAUSE_SIGNATURE: &str = "SIGNATURE";
 
-/// The cause of a formula `content.xml`'s warning (row 28).
+/// The cause of a legacy formula's warning (row 28).
 const CAUSE_MATHML: &str = "MATHML";
 
 const FORMULA: &str = "application/vnd.oasis.opendocument.formula";
@@ -545,17 +545,24 @@ struct Part {
     well_formed: bool,
 }
 
-/// A directory the manifest declares as a sub-document, and whether some
-/// declaration is a formula and some is not.
+/// A path may have more than one manifest declaration. Read the bytes
+/// once and check every applicable schema in a deterministic order.
+#[derive(Default, Clone, Copy)]
+struct ContentKinds {
+    document: bool,
+    mathml: bool,
+    legacy_formula: bool,
+}
+
 struct SubDocument<'m> {
     directory: &'m str,
-    has_document: bool,
-    has_formula: bool,
+    content: ContentKinds,
 }
 
 /// The root document or a sub-document (row 27).
 struct Document {
     parts: Vec<Part>,
+    content: ContentKinds,
     /// The version its schemas are selected for.
     version: OdfVersion,
 }
@@ -763,7 +770,12 @@ impl<R: Read + Seek> Run<'_, R> {
 
         // 7. The root parts; row 15; row 16.
         let root_formula = self.metadata.mimetype.as_deref() == Some(FORMULA);
-        let root_parts = self.read_parts(&by_name, "", !root_formula, root_formula)?;
+        let content = ContentKinds {
+            document: !root_formula,
+            mathml: root_formula,
+            legacy_formula: false,
+        };
+        let root_parts = self.read_parts(&by_name, "", content)?;
         if !by_name.contains_key("content.xml") && !by_name.contains_key("styles.xml") {
             self.error("ODF_DOCUMENT_PARTS_ABSENT", Region::Other, None);
         }
@@ -779,20 +791,20 @@ impl<R: Read + Seek> Run<'_, R> {
         // then its own version as above.
         let mut documents = vec![Document {
             parts: root_parts,
+            content,
             version,
         }];
         if let Some(model) = &manifest_model {
             for selected in self.select_sub_documents(model)? {
-                let parts = self.read_parts(
-                    &by_name,
-                    selected.directory,
-                    selected.has_document,
-                    selected.has_formula,
-                )?;
+                let parts = self.read_parts(&by_name, selected.directory, selected.content)?;
                 let (routing, declared) = declared_version(&parts);
                 self.check_source_length(source_bytes)?;
                 let version = self.selected_version(declared.as_deref(), routing)?;
-                documents.push(Document { parts, version });
+                documents.push(Document {
+                    parts,
+                    version,
+                    content: selected.content,
+                });
             }
         }
 
@@ -974,8 +986,21 @@ impl<R: Read + Seek> Run<'_, R> {
             let filters = self.options.conformance == Conformance::Extended
                 || document.version <= OdfVersion::V1_1;
             for part in document.parts.iter().filter(|part| part.well_formed) {
-                let schema = schemas.schema(document.version, SchemaRole::Document)?;
-                self.validate_part(schema, part.xml_part, &part.name, &part.bytes, filters)?;
+                // A conflicting pair of declarations needs both checks.
+                // Never apply the ODF foreign-content filter to MathML.
+                let also_mathml = part.xml_part == XmlPart::Content && document.content.mathml;
+                for kind in
+                    std::iter::once(part.xml_part).chain(also_mathml.then_some(XmlPart::MathMl))
+                {
+                    let schema = schemas.schema(document.version, kind.schema_role())?;
+                    self.validate_part(
+                        schema,
+                        kind,
+                        &part.name,
+                        &part.bytes,
+                        filters && kind != XmlPart::MathMl,
+                    )?;
+                }
             }
         }
         Ok(())
@@ -984,8 +1009,7 @@ impl<R: Read + Seek> Run<'_, R> {
     /// The directories the manifest declares as sub-documents (rows 27 to
     /// 29), in the order of their first declaration. A directory declared
     /// more than once is one sub-document, whatever the order of its
-    /// declarations: its `content.xml` is validated if any declaration is
-    /// not a formula, and gets the row 28 warning if any is.
+    /// declarations. A mixed declaration checks both content schemas.
     fn select_sub_documents<'m>(
         &self,
         model: &'m ManifestReport,
@@ -1001,20 +1025,20 @@ impl<R: Read + Seek> Run<'_, R> {
             let Some(media_type) = sub_document_media_type(&entry.media_type) else {
                 continue;
             };
-            let formula = media_type == FORMULA;
-            match index.get(directory) {
-                Some(&at) => {
-                    selected[at].has_document |= !formula;
-                    selected[at].has_formula |= formula;
-                }
-                None => {
-                    index.insert(directory, selected.len());
-                    selected.push(SubDocument {
-                        directory,
-                        has_document: !formula,
-                        has_formula: formula,
-                    });
-                }
+            let at = *index.entry(directory).or_insert_with(|| {
+                selected.push(SubDocument {
+                    directory,
+                    content: ContentKinds::default(),
+                });
+                selected.len() - 1
+            });
+            let content = &mut selected[at].content;
+            if media_type != FORMULA {
+                content.document = true;
+            } else if entry.media_type == FORMULA {
+                content.mathml = true;
+            } else {
+                content.legacy_formula = true;
             }
         }
         Ok(selected)
@@ -1022,28 +1046,29 @@ impl<R: Read + Seek> Run<'_, R> {
 
     /// Reads the parts of the document in `directory` (empty for the root
     /// document) that exist: read (row 9), preflight (rows 6 and 11), root
-    /// element (row 15). `content.xml` gets the row 28 warning if
-    /// `has_formula`, and is read only if `has_document`; a formula's
-    /// `content.xml` is not read at all.
+    /// element (row 15). A MathML part has no office root and cannot
+    /// supply the document's office:version.
     fn read_parts(
         &mut self,
         by_name: &BTreeMap<&str, &RawEntry>,
         directory: &str,
-        has_document: bool,
-        has_formula: bool,
+        content: ContentKinds,
     ) -> Result<Vec<Part>, Abort> {
         let mut parts = Vec::new();
-        for (xml_part, file, root_local_name) in DOCUMENT_PARTS {
+        for (mut xml_part, file, root_local_name) in DOCUMENT_PARTS {
             let name = format!("{directory}{file}");
             let Some(entry) = by_name.get(name.as_str()).copied() else {
                 continue;
             };
             if xml_part == XmlPart::Content {
-                if has_formula {
+                if content.legacy_formula {
                     self.warning("ODF_PART_NOT_VALIDATED", &name, CAUSE_MATHML);
                 }
-                if !has_document {
-                    continue;
+                if !content.document {
+                    if !content.mathml {
+                        continue;
+                    }
+                    xml_part = XmlPart::MathMl;
                 }
             }
             let bytes = self.read_entry(entry)?;
@@ -1054,7 +1079,10 @@ impl<R: Read + Seek> Run<'_, R> {
                     false
                 }
             };
-            if well_formed && !has_office_root(&bytes, root_local_name) {
+            if well_formed
+                && xml_part != XmlPart::MathMl
+                && !has_office_root(&bytes, root_local_name)
+            {
                 self.error("ODF_ROOT_ELEMENT_INVALID", Region::Other, Some(&name));
             }
             parts.push(Part {

@@ -1214,7 +1214,7 @@ mod tests {
             )),
             "{version}"
         );
-        assert!(version.ends_with("; schemas 2026-09-02.1"), "{version}");
+        assert!(version.ends_with("; schemas 2026-12-18.1"), "{version}");
     }
 
     #[test]

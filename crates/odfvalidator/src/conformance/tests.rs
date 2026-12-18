@@ -1508,7 +1508,7 @@ fn row_10_comes_after_the_rows_1_2_and_5_of_steps_1_to_5_only() {
 
 #[test]
 fn row_10_every_one_of_the_18_media_types_is_odf() {
-    // meta.xml carries the version, as a formula's content.xml is not read.
+    // MathML has no office:version, so meta.xml supplies it.
     let listed = file_entry("meta.xml", "text/xml");
     for media_type in ODF_MEDIA_TYPES {
         let mut entries = with(
@@ -1516,6 +1516,9 @@ fn row_10_every_one_of_the_18_media_types_is_odf() {
             Entry::stored(MANIFEST, typed_manifest("1.3", media_type, &listed)),
         );
         entries.push(Entry::stored("meta.xml", meta("1.3", "test")));
+        if media_type == FORMULA_TYPE {
+            entries = with(entries, Entry::stored("content.xml", mathml(false)));
+        }
         let report = package_report(&entries, strict());
         assert_status(&report, Status::Valid);
         assert!(
@@ -2403,54 +2406,104 @@ fn row_27_a_sub_document_is_validated_with_its_own_version() {
 }
 
 #[test]
-fn row_28_a_formula_content_is_not_read_and_is_a_warning() {
-    let warning = |part| {
-        [(
-            "ODF_PART_NOT_VALIDATED",
-            Severity::Warning,
-            Region::Other,
-            Some(part),
-        )]
-    };
-    for doctype in [false, true] {
-        for media_type in [FORMULA_TYPE, "application/x-vnd.oasis.opendocument.formula"] {
-            for options in [strict(), extended()] {
-                let entries = with_object("1.3", media_type, &[("content.xml", mathml(doctype))]);
-                let report = package_report(&entries, options);
-                assert_status(&report, Status::Valid);
-                assert_eq!(
-                    findings(&report),
-                    warning("Object 1/content.xml"),
-                    "{}",
-                    json(&report)
-                );
-                assert_eq!(report.diagnostics[0].cause.as_deref(), Some("MATHML"));
-                assert!(!validated(&report).contains(&"Object 1/content.xml"));
-            }
-        }
+fn row_28_formula_content_is_validated_as_mathml() {
+    for options in [strict(), extended()] {
+        let entries = with_object(
+            "1.3",
+            FORMULA_TYPE,
+            &[
+                ("content.xml", mathml(false)),
+                ("styles.xml", &styles("1.1")),
+            ],
+        );
+        let report = package_report(&entries, options);
+        assert_status(&report, Status::Valid);
+        assert!(report.diagnostics.is_empty(), "{}", json(&report));
+        assert!(report.parts.iter().any(|p| p.part == "Object 1/content.xml"
+            && p.schema_asset_id == "mathml-3-rng"
+            && p.schema_valid));
+        assert!(report.parts.iter().any(
+            |p| p.part == "Object 1/styles.xml" && p.schema_asset_id == "odf-1.1-document-rng"
+        ));
+    }
+}
 
-        // The root document is a formula: row 15 does not apply either. Its
-        // version comes from meta.xml, as content.xml is not read.
-        let listed = file_entry("meta.xml", "text/xml");
-        let entries = vec![
-            Entry::stored(MIMETYPE, FORMULA_TYPE),
-            Entry::stored("content.xml", mathml(doctype)),
-            Entry::stored("styles.xml", styles("1.3")),
-            Entry::stored("meta.xml", meta("1.3", "test")),
-            Entry::stored(MANIFEST, typed_manifest("1.3", FORMULA_TYPE, &listed)),
-        ];
-        for options in [strict(), extended()] {
+#[test]
+fn row_28_foreign_elements_in_mathml_are_schema_errors() {
+    let bad = mathml(false).replace("<mi>x</mi>", r#"<other xmlns="urn:example:foreign"/>"#);
+    let entries = with_object("1.3", FORMULA_TYPE, &[("content.xml", &bad)]);
+    for options in [strict(), extended()] {
+        let report = package_report(&entries, options);
+        assert_status(&report, Status::Invalid);
+        assert!(report.parts.iter().any(|p| p.part == "Object 1/content.xml"
+            && p.schema_asset_id == "mathml-3-rng"
+            && !p.schema_valid));
+        assert!(findings(&report).contains(&(
+            "ODF_SCHEMA_INVALID",
+            Severity::Error,
+            Region::Other,
+            Some("Object 1/content.xml")
+        )));
+        assert!(!has_code(&report, "ODF_ROOT_ELEMENT_INVALID"));
+    }
+}
+
+#[test]
+fn row_28_root_formula_uses_mathml_and_keeps_its_odf_metadata() {
+    let listed = file_entry("meta.xml", "text/xml");
+    let entries = vec![
+        Entry::stored(MIMETYPE, FORMULA_TYPE),
+        Entry::stored("content.xml", mathml(false)),
+        Entry::stored("styles.xml", styles("1.3")),
+        Entry::stored("meta.xml", meta("1.3", "test")),
+        Entry::stored(MANIFEST, typed_manifest("1.3", FORMULA_TYPE, &listed)),
+    ];
+    for options in [strict(), extended()] {
+        let report = package_report(&entries, options);
+        assert_status(&report, Status::Valid);
+        assert!(report.diagnostics.is_empty(), "{}", json(&report));
+        assert_eq!(
+            validated(&report),
+            [MANIFEST, "content.xml", "styles.xml", "meta.xml"]
+        );
+        assert_eq!(report.parts[1].schema_asset_id, "mathml-3-rng");
+        assert_eq!(report.odf_version.as_deref(), Some("1.3"));
+        let bad = with(entries.clone(), Entry::stored("content.xml", "<other/>"));
+        let report = package_report(&bad, options);
+        assert_status(&report, Status::Invalid);
+        assert!(has_code(&report, "ODF_SCHEMA_INVALID"));
+        assert!(!has_code(&report, "ODF_ROOT_ELEMENT_INVALID"));
+    }
+}
+
+#[test]
+fn row_28_formula_doctype_stops_at_xml_preflight() {
+    for options in [strict(), extended()] {
+        let entries = with_object("1.3", FORMULA_TYPE, &[("content.xml", mathml(true))]);
+        let report = package_report(&entries, options);
+        let d = assert_stopped(&report, UndeterminedKind::Other, "XML_DTD_FORBIDDEN");
+        assert_eq!(d.part.as_deref(), Some("Object 1/content.xml"));
+
+        // The legacy media type keeps its warning even with a DOCTYPE.
+        for doctype in [false, true] {
+            let entries = with_object(
+                "1.3",
+                "application/x-vnd.oasis.opendocument.formula",
+                &[("content.xml", mathml(doctype))],
+            );
             let report = package_report(&entries, options);
             assert_status(&report, Status::Valid);
             assert_eq!(
                 findings(&report),
-                warning("content.xml"),
-                "{}",
-                json(&report)
+                [(
+                    "ODF_PART_NOT_VALIDATED",
+                    Severity::Warning,
+                    Region::Other,
+                    Some("Object 1/content.xml")
+                )]
             );
             assert_eq!(report.diagnostics[0].cause.as_deref(), Some("MATHML"));
-            assert_eq!(validated(&report), [MANIFEST, "styles.xml", "meta.xml"]);
-            assert_eq!(report.odf_version.as_deref(), Some("1.3"));
+            assert!(!validated(&report).contains(&"Object 1/content.xml"));
         }
     }
 }
@@ -2488,32 +2541,33 @@ fn both_orders(content_xml: &str, options: ConformanceOptions) -> ConformanceRep
 
 #[test]
 fn rows_27_and_28_a_directory_declared_as_formula_and_as_another_type_gets_both() {
-    let warning = (
-        "ODF_PART_NOT_VALIDATED",
-        Severity::Warning,
-        Region::Other,
-        Some("Object 1/content.xml"),
-    );
     for options in [strict(), extended()] {
         // T1: the content is read as a document, so a DOCTYPE stops.
         let report = both_orders(mathml(true), options);
         let diagnostic = assert_stopped(&report, UndeterminedKind::Other, "XML_DTD_FORBIDDEN");
         assert_eq!(diagnostic.part.as_deref(), Some("Object 1/content.xml"));
 
-        // T2: valid content is validated, and still has the warning.
+        // T2: the spreadsheet passes its document schema but fails MathML.
         let good = spreadsheet_content("1.1", "<text:p>1</text:p>");
         let report = both_orders(&good, options);
-        assert_status(&report, Status::Valid);
-        assert_eq!(findings(&report), [warning], "{}", json(&report));
-        assert_eq!(report.diagnostics[0].cause.as_deref(), Some("MATHML"));
-        assert!(validated(&report).contains(&"Object 1/content.xml"));
+        assert_status(&report, Status::Invalid);
+        let verdicts: Vec<_> = report
+            .parts
+            .iter()
+            .filter(|p| p.part == "Object 1/content.xml")
+            .map(|p| (p.schema_asset_id.as_str(), p.schema_valid))
+            .collect();
+        assert_eq!(
+            verdicts,
+            [("odf-1.1-document-rng", true), ("mathml-3-rng", false)]
+        );
 
-        // T3: a schema error in it counts.
+        // T3: a schema error in the spreadsheet counts too.
         let bad = spreadsheet_content("1.1", "<text:p>1</text:p><text:no-such-element/>");
         let report = both_orders(&bad, options);
         assert_status(&report, Status::Invalid);
+        assert_eq!(report.parts.iter().filter(|p| !p.schema_valid).count(), 2);
         let found = findings(&report);
-        assert!(found.contains(&warning), "{}", json(&report));
         assert!(
             found.contains(&(
                 "ODF_SCHEMA_INVALID",

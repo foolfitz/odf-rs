@@ -5,6 +5,12 @@ assets are recorded here.
 
 ## Unreleased
 
+### Native conformance
+
+- The native validator checks formula content against the W3C MathML 3
+  grammar, including root formulas. Legacy x-formula parts keep their
+  warning. The shared schema lock revision and its protocol digest change.
+
 ### Validation engine
 
 - **The RELAX NG engine is `relaxng` (relaxng-rust) instead of

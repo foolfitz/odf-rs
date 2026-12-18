@@ -45,6 +45,9 @@ pub enum SchemaRole {
     Document,
     /// The manifest schema used by `META-INF/manifest.xml`.
     Manifest,
+    /// W3C MathML 3, shared by all ODF versions.
+    #[serde(rename = "mathml")]
+    MathMl,
 }
 
 impl SchemaRole {
@@ -54,6 +57,7 @@ impl SchemaRole {
         match self {
             Self::Document => "document",
             Self::Manifest => "manifest",
+            Self::MathMl => "mathml",
         }
     }
 }
@@ -64,6 +68,8 @@ impl SchemaRole {
 pub enum XmlPart {
     /// `content.xml`.
     Content,
+    /// A formula document’s MathML content.xml.
+    MathMl,
     /// `styles.xml`.
     Styles,
     /// `meta.xml`.
@@ -79,7 +85,7 @@ impl XmlPart {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Content => "content.xml",
+            Self::Content | Self::MathMl => "content.xml",
             Self::Styles => "styles.xml",
             Self::Meta => "meta.xml",
             Self::Settings => "settings.xml",
@@ -93,6 +99,7 @@ impl XmlPart {
         match self {
             Self::Content | Self::Styles | Self::Meta | Self::Settings => SchemaRole::Document,
             Self::Manifest => SchemaRole::Manifest,
+            Self::MathMl => SchemaRole::MathMl,
         }
     }
 }

@@ -9,10 +9,10 @@ use std::fmt::Write;
 use std::path::{Component, Path, PathBuf};
 
 /// The schema lock revision pinned by this executable.
-pub const SCHEMA_LOCK_REVISION: &str = "2026-09-02.1";
+pub const SCHEMA_LOCK_REVISION: &str = "2026-12-18.1";
 /// The SHA-256 of `schemas/schema-lock.json` pinned by this executable.
 pub const SCHEMA_LOCK_SHA256: &str =
-    "7e15ecc4a164bd00837c77d600357e562bc21a6f14f8c0785a204545af18ad56";
+    "2144314cd336f580d85dd8c069a6eaaf7ac8e07489278f5ddd8f31fe96a990af";
 const RNG_NAMESPACE: &[u8] = b"http://relaxng.org/ns/structure/1.0";
 
 /// The schema lock compiled into this executable, for [`SchemaCatalog::embedded`].
@@ -52,6 +52,26 @@ const EMBEDDED_ASSETS: &[(&str, &[u8])] = &[
         "schemas/odf/1.4/OpenDocument-v1.4-manifest-schema.rng",
         include_bytes!("../../../schemas/odf/1.4/OpenDocument-v1.4-manifest-schema.rng"),
     ),
+    (
+        "schemas/mathml/3/mathml3.rng",
+        include_bytes!("../../../schemas/mathml/3/mathml3.rng"),
+    ),
+    (
+        "schemas/mathml/3/mathml3-presentation.rng",
+        include_bytes!("../../../schemas/mathml/3/mathml3-presentation.rng"),
+    ),
+    (
+        "schemas/mathml/3/mathml3-content.rng",
+        include_bytes!("../../../schemas/mathml/3/mathml3-content.rng"),
+    ),
+    (
+        "schemas/mathml/3/mathml3-strict-content.rng",
+        include_bytes!("../../../schemas/mathml/3/mathml3-strict-content.rng"),
+    ),
+    (
+        "schemas/mathml/3/mathml3-common.rng",
+        include_bytes!("../../../schemas/mathml/3/mathml3-common.rng"),
+    ),
 ];
 
 /// A schema asset identity that carries no underlying engine types.
@@ -59,7 +79,7 @@ const EMBEDDED_ASSETS: &[(&str, &[u8])] = &[
 pub struct SchemaAssetIdentity {
     /// The stable asset ID in the lock.
     pub asset_id: String,
-    /// The ODF version.
+    /// The ODF version being validated. MathML is shared across versions.
     pub odf_version: OdfVersion,
     /// The schema role.
     pub role: SchemaRole,
@@ -69,12 +89,6 @@ pub struct SchemaAssetIdentity {
     pub bytes: u64,
     /// The pinned SHA-256.
     pub sha256: String,
-}
-
-#[derive(Debug, Clone)]
-struct SchemaAsset {
-    identity: SchemaAssetIdentity,
-    includes: Vec<String>,
 }
 
 /// Where a catalog's schema bytes come from.
@@ -87,12 +101,13 @@ enum AssetSource {
     Embedded,
 }
 
-/// A fixed catalog whose lock identity, eight assets, and routing completeness
+/// A fixed catalog whose lock identity, assets, and routing completeness
 /// have already been verified.
 #[derive(Debug, Clone)]
 pub struct SchemaCatalog {
     source: AssetSource,
-    assets: BTreeMap<(OdfVersion, SchemaRole), SchemaAsset>,
+    routes: BTreeMap<(OdfVersion, SchemaRole), SchemaAssetIdentity>,
+    files: BTreeMap<PathBuf, LockAsset>,
 }
 
 impl SchemaCatalog {
@@ -112,8 +127,7 @@ impl SchemaCatalog {
             .map_err(|_| AdapterError::tool_failure(DiagnosticCode::OdfSchemaAssetMissing, None))?;
         let lock = parse_fixed_lock(&lock_bytes)?;
         let source = AssetSource::Repository(repository_root.to_path_buf());
-        let assets = validate_lock_assets(&source, lock)?;
-        Ok(Self { source, assets })
+        validate_lock_assets(source, lock)
     }
 
     /// Builds the catalog from the schema lock and schema files compiled into
@@ -132,8 +146,7 @@ impl SchemaCatalog {
     pub fn embedded() -> Result<Self, AdapterError> {
         let lock = parse_fixed_lock(EMBEDDED_LOCK)?;
         let source = AssetSource::Embedded;
-        let assets = validate_lock_assets(&source, lock)?;
-        Ok(Self { source, assets })
+        validate_lock_assets(source, lock)
     }
 
     /// Returns the pinned lock revision.
@@ -145,9 +158,7 @@ impl SchemaCatalog {
     /// Returns the asset identity for a `(version, role)` pair.
     #[must_use]
     pub fn asset(&self, version: OdfVersion, role: SchemaRole) -> Option<&SchemaAssetIdentity> {
-        self.assets
-            .get(&(version, role))
-            .map(|asset| &asset.identity)
+        self.routes.get(&(version, role))
     }
 
     /// Returns the given asset's verified text. A catalog loaded from a
@@ -166,23 +177,45 @@ impl SchemaCatalog {
         version: OdfVersion,
         role: SchemaRole,
     ) -> Result<(SchemaAssetIdentity, String), AdapterError> {
-        let asset = self.assets.get(&(version, role)).ok_or_else(|| {
-            AdapterError::tool_failure(DiagnosticCode::OdfSchemaAssetMissing, None)
-        })?;
+        let identity = self.asset(version, role).ok_or_else(missing)?;
+        Ok((identity.clone(), self.read_file(&identity.local_path)?))
+    }
+
+    fn read_file(&self, path: &Path) -> Result<String, AdapterError> {
+        let asset = self.files.get(path).ok_or_else(missing)?;
         let bytes = match &self.source {
-            AssetSource::Repository(repository_root) => {
-                read_and_verify_asset(repository_root, asset)?
-            }
+            AssetSource::Repository(root) => read_and_verify_asset(root, asset)?,
             AssetSource::Embedded => embedded_asset_bytes(asset)?.to_vec(),
         };
-        let text = String::from_utf8(bytes).map_err(|_| {
-            AdapterError::tool_failure(
-                DiagnosticCode::OdfValidatorFailure,
-                Some(&asset.identity.asset_id),
-            )
-        })?;
-        Ok((asset.identity.clone(), text))
+        String::from_utf8(bytes).map_err(|_| {
+            AdapterError::tool_failure(DiagnosticCode::OdfValidatorFailure, Some(&asset.asset_id))
+        })
     }
+
+    /// Only the verified transitive closure of this root is visible to the
+    /// compiler. The lock permits sibling includes, never arbitrary paths.
+    pub(crate) fn schema_files(
+        &self,
+        root: &Path,
+    ) -> Result<BTreeMap<PathBuf, String>, AdapterError> {
+        let mut pending = vec![root.to_owned()];
+        let mut files = BTreeMap::new();
+        while let Some(path) = pending.pop() {
+            if files.contains_key(&path) {
+                continue;
+            }
+            let asset = self.files.get(&path).ok_or_else(missing)?;
+            for href in &asset.includes {
+                pending.push(path.with_file_name(href));
+            }
+            files.insert(path.clone(), self.read_file(&path)?);
+        }
+        Ok(files)
+    }
+}
+
+fn missing() -> AdapterError {
+    AdapterError::tool_failure(DiagnosticCode::OdfSchemaAssetMissing, None)
 }
 
 #[derive(Debug, Deserialize)]
@@ -202,14 +235,13 @@ struct LockPolicy {
     runtime_network_access: bool,
     unlisted_assets_allowed: bool,
     mathml_included: bool,
-    mathml_deferral: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct LockAsset {
     asset_id: String,
-    odf_version: OdfVersion,
+    odf_version: Option<OdfVersion>,
     role: SchemaRole,
     source_url: String,
     retrieved_at: String,
@@ -234,8 +266,7 @@ fn parse_fixed_lock(bytes: &[u8]) -> Result<SchemaLock, AdapterError> {
         || lock.lock_revision != SCHEMA_LOCK_REVISION
         || lock.policy.runtime_network_access
         || lock.policy.unlisted_assets_allowed
-        || lock.policy.mathml_included
-        || lock.policy.mathml_deferral.is_empty()
+        || !lock.policy.mathml_included
         || lock.generated_at.is_empty()
         || lock.generated_by.is_empty()
     {
@@ -248,124 +279,143 @@ fn parse_fixed_lock(bytes: &[u8]) -> Result<SchemaLock, AdapterError> {
 }
 
 fn validate_lock_assets(
-    source: &AssetSource,
+    source: AssetSource,
     lock: SchemaLock,
-) -> Result<BTreeMap<(OdfVersion, SchemaRole), SchemaAsset>, AdapterError> {
-    let mut assets = BTreeMap::new();
-    for source in lock.assets {
-        if source.source_url.is_empty()
-            || source.retrieved_at.is_empty()
-            || source.license.is_empty()
-            || source.license_text.is_empty()
-            || !valid_relative_schema_path(&source.local_path)
+) -> Result<SchemaCatalog, AdapterError> {
+    let mut files = BTreeMap::new();
+    let mut routes = BTreeMap::new();
+    for asset in lock.assets {
+        let mathml = asset.role == SchemaRole::MathMl;
+        if asset.source_url.is_empty()
+            || asset.retrieved_at.is_empty()
+            || asset.license.is_empty()
+            || asset.license_text.is_empty()
+            || !valid_relative_schema_path(&asset.local_path)
+            || mathml != asset.local_path.starts_with("schemas/mathml")
+            || mathml != asset.odf_version.is_none()
+            || asset
+                .includes
+                .iter()
+                .any(|href| !mathml || Path::new(href).file_name() != Some(href.as_ref()))
         {
             return Err(AdapterError::tool_failure(
                 DiagnosticCode::OdfValidatorFailure,
-                Some(&source.asset_id),
+                Some(&asset.asset_id),
             ));
         }
-        let key = (source.odf_version, source.role);
-        let asset = SchemaAsset {
-            identity: SchemaAssetIdentity {
-                asset_id: source.asset_id,
-                odf_version: source.odf_version,
-                role: source.role,
-                local_path: source.local_path,
-                bytes: source.bytes,
-                sha256: source.sha256,
-            },
-            includes: source.includes,
-        };
-        if assets.insert(key, asset).is_some() {
+        match &source {
+            AssetSource::Repository(root) => {
+                read_and_verify_asset(root, &asset)?;
+            }
+            AssetSource::Embedded => verify_asset_bytes(&asset, embedded_asset_bytes(&asset)?)?,
+        }
+        // Only the entry point of the MathML grammar is a part schema.
+        if !mathml || asset.asset_id == "mathml-3-rng" {
+            let versions = asset
+                .odf_version
+                .as_ref()
+                .map_or(OdfVersion::ALL, std::slice::from_ref);
+            for &version in versions {
+                let identity = SchemaAssetIdentity {
+                    asset_id: asset.asset_id.clone(),
+                    odf_version: version,
+                    role: asset.role,
+                    local_path: asset.local_path.clone(),
+                    bytes: asset.bytes,
+                    sha256: asset.sha256.clone(),
+                };
+                if routes.insert((version, asset.role), identity).is_some() {
+                    return Err(AdapterError::tool_failure(
+                        DiagnosticCode::OdfValidatorFailure,
+                        None,
+                    ));
+                }
+            }
+        }
+        if files.insert(asset.local_path.clone(), asset).is_some() {
             return Err(AdapterError::tool_failure(
                 DiagnosticCode::OdfValidatorFailure,
                 None,
             ));
         }
     }
+    for asset in files.values() {
+        if asset
+            .includes
+            .iter()
+            .any(|href| !files.contains_key(&asset.local_path.with_file_name(href)))
+        {
+            return Err(missing());
+        }
+    }
     let expected: BTreeSet<_> = OdfVersion::ALL
         .iter()
         .copied()
         .flat_map(|version| {
-            [SchemaRole::Document, SchemaRole::Manifest]
-                .into_iter()
-                .map(move |role| (version, role))
+            [
+                SchemaRole::Document,
+                SchemaRole::Manifest,
+                SchemaRole::MathMl,
+            ]
+            .into_iter()
+            .map(move |role| (version, role))
         })
         .collect();
-    if assets.keys().copied().collect::<BTreeSet<_>>() != expected {
-        return Err(AdapterError::tool_failure(
-            DiagnosticCode::OdfSchemaAssetMissing,
-            None,
-        ));
+    if routes.keys().copied().collect::<BTreeSet<_>>() != expected {
+        return Err(missing());
     }
-    for asset in assets.values() {
-        match source {
-            AssetSource::Repository(repository_root) => {
-                read_and_verify_asset(repository_root, asset)?;
-            }
-            AssetSource::Embedded => verify_asset_bytes(asset, embedded_asset_bytes(asset)?)?,
-        }
-    }
-    Ok(assets)
+    Ok(SchemaCatalog {
+        source,
+        routes,
+        files,
+    })
 }
 
-fn embedded_asset_bytes(asset: &SchemaAsset) -> Result<&'static [u8], AdapterError> {
+fn embedded_asset_bytes(asset: &LockAsset) -> Result<&'static [u8], AdapterError> {
     EMBEDDED_ASSETS
         .iter()
-        .find(|(path, _)| Path::new(path) == asset.identity.local_path)
+        .find(|(path, _)| Path::new(path) == asset.local_path)
         .map(|(_, bytes)| *bytes)
         .ok_or_else(|| {
-            AdapterError::tool_failure(
-                DiagnosticCode::OdfSchemaAssetMissing,
-                Some(&asset.identity.asset_id),
-            )
+            AdapterError::tool_failure(DiagnosticCode::OdfSchemaAssetMissing, Some(&asset.asset_id))
         })
 }
 
 fn read_and_verify_asset(
     repository_root: &Path,
-    asset: &SchemaAsset,
+    asset: &LockAsset,
 ) -> Result<Vec<u8>, AdapterError> {
-    let path = repository_root.join(&asset.identity.local_path);
+    let path = repository_root.join(&asset.local_path);
     let metadata = std::fs::symlink_metadata(&path).map_err(|_| {
-        AdapterError::tool_failure(
-            DiagnosticCode::OdfSchemaAssetMissing,
-            Some(&asset.identity.asset_id),
-        )
+        AdapterError::tool_failure(DiagnosticCode::OdfSchemaAssetMissing, Some(&asset.asset_id))
     })?;
     if !metadata.file_type().is_file() {
         return Err(AdapterError::tool_failure(
             DiagnosticCode::OdfValidatorFailure,
-            Some(&asset.identity.asset_id),
+            Some(&asset.asset_id),
         ));
     }
     let bytes = std::fs::read(&path).map_err(|_| {
-        AdapterError::tool_failure(
-            DiagnosticCode::OdfSchemaAssetMissing,
-            Some(&asset.identity.asset_id),
-        )
+        AdapterError::tool_failure(DiagnosticCode::OdfSchemaAssetMissing, Some(&asset.asset_id))
     })?;
     verify_asset_bytes(asset, &bytes)?;
     Ok(bytes)
 }
 
-fn verify_asset_bytes(asset: &SchemaAsset, bytes: &[u8]) -> Result<(), AdapterError> {
-    if bytes.len() as u64 != asset.identity.bytes || sha256(bytes) != asset.identity.sha256 {
+fn verify_asset_bytes(asset: &LockAsset, bytes: &[u8]) -> Result<(), AdapterError> {
+    if bytes.len() as u64 != asset.bytes || sha256(bytes) != asset.sha256 {
         return Err(AdapterError::tool_failure(
             DiagnosticCode::OdfSchemaHashMismatch,
-            Some(&asset.identity.asset_id),
+            Some(&asset.asset_id),
         ));
     }
     let references = discover_schema_references(bytes).map_err(|()| {
-        AdapterError::tool_failure(
-            DiagnosticCode::OdfValidatorFailure,
-            Some(&asset.identity.asset_id),
-        )
+        AdapterError::tool_failure(DiagnosticCode::OdfValidatorFailure, Some(&asset.asset_id))
     })?;
     if references != asset.includes {
         return Err(AdapterError::tool_failure(
             DiagnosticCode::OdfValidatorFailure,
-            Some(&asset.identity.asset_id),
+            Some(&asset.asset_id),
         ));
     }
     Ok(())
@@ -377,7 +427,7 @@ fn valid_relative_schema_path(path: &Path) -> bool {
         && path
             .components()
             .all(|component| matches!(component, Component::Normal(_)))
-        && path.starts_with("schemas/odf")
+        && (path.starts_with("schemas/odf") || path.starts_with("schemas/mathml"))
 }
 
 fn discover_schema_references(bytes: &[u8]) -> Result<Vec<String>, ()> {
@@ -435,11 +485,15 @@ mod tests {
     }
 
     #[test]
-    fn the_fixed_lock_loads_all_six_schemas_with_complete_routing() {
+    fn the_fixed_lock_loads_all_schemas_with_complete_routing() {
         let catalog = SchemaCatalog::load_from_repository_root(repository_root()).unwrap();
         assert_eq!(catalog.lock_revision(), SCHEMA_LOCK_REVISION);
         for version in OdfVersion::ALL.iter().copied() {
-            for role in [SchemaRole::Document, SchemaRole::Manifest] {
+            for role in [
+                SchemaRole::Document,
+                SchemaRole::Manifest,
+                SchemaRole::MathMl,
+            ] {
                 let asset = catalog.asset(version, role).unwrap();
                 assert_eq!(asset.odf_version, version);
                 assert_eq!(asset.role, role);
@@ -451,19 +505,23 @@ mod tests {
     }
 
     #[test]
-    fn the_embedded_catalog_verifies_and_compiles_all_eight_schemas() {
+    fn the_embedded_catalog_verifies_and_compiles_all_routes() {
         let catalog = SchemaCatalog::embedded().unwrap();
         assert_eq!(catalog.lock_revision(), SCHEMA_LOCK_REVISION);
         let mut compiled = 0;
         for version in OdfVersion::ALL.iter().copied() {
-            for role in [SchemaRole::Document, SchemaRole::Manifest] {
+            for role in [
+                SchemaRole::Document,
+                SchemaRole::Manifest,
+                SchemaRole::MathMl,
+            ] {
                 let schema = catalog.compile(version, role).unwrap();
                 assert_eq!(schema.identity().odf_version, version);
                 assert_eq!(schema.identity().role, role);
                 compiled += 1;
             }
         }
-        assert_eq!(compiled, 8);
+        assert_eq!(compiled, 12);
     }
 
     #[test]
@@ -495,17 +553,8 @@ mod tests {
 
     #[test]
     fn missing_asset_returns_the_stable_missing_code() {
-        let asset = SchemaAsset {
-            identity: SchemaAssetIdentity {
-                asset_id: "missing".to_owned(),
-                odf_version: OdfVersion::V1_2,
-                role: SchemaRole::Document,
-                local_path: PathBuf::from("schemas/odf/missing.rng"),
-                bytes: 1,
-                sha256: "00".repeat(32),
-            },
-            includes: Vec::new(),
-        };
+        let mut asset = parse_fixed_lock(EMBEDDED_LOCK).unwrap().assets.remove(0);
+        asset.local_path = PathBuf::from("schemas/odf/missing.rng");
         let error =
             read_and_verify_asset(Path::new("definitely-not-a-repository"), &asset).unwrap_err();
         assert_eq!(
@@ -523,17 +572,9 @@ mod tests {
             discover_schema_references(schema).unwrap(),
             vec!["missing.rng"]
         );
-        let asset = SchemaAsset {
-            identity: SchemaAssetIdentity {
-                asset_id: "unlisted-include".to_owned(),
-                odf_version: OdfVersion::V1_2,
-                role: SchemaRole::Document,
-                local_path: PathBuf::from("schemas/odf/unlisted.rng"),
-                bytes: schema.len() as u64,
-                sha256: sha256(schema),
-            },
-            includes: Vec::new(),
-        };
+        let mut asset = parse_fixed_lock(EMBEDDED_LOCK).unwrap().assets.remove(0);
+        asset.bytes = schema.len() as u64;
+        asset.sha256 = sha256(schema);
         let error = verify_asset_bytes(&asset, schema).unwrap_err();
         assert_eq!(error.diagnostic().code, DiagnosticCode::OdfValidatorFailure);
     }
@@ -543,15 +584,11 @@ mod tests {
         let catalog = SchemaCatalog::load_from_repository_root(repository_root()).unwrap();
         let identity = catalog
             .asset(OdfVersion::V1_2, SchemaRole::Manifest)
-            .unwrap()
-            .clone();
+            .unwrap();
+        let asset = &catalog.files[&identity.local_path];
         let mut bytes = std::fs::read(repository_root().join(&identity.local_path)).unwrap();
         bytes.push(b' ');
-        let asset = SchemaAsset {
-            identity,
-            includes: Vec::new(),
-        };
-        let error = verify_asset_bytes(&asset, &bytes).unwrap_err();
+        let error = verify_asset_bytes(asset, &bytes).unwrap_err();
         assert_eq!(
             error.diagnostic().code,
             DiagnosticCode::OdfSchemaHashMismatch

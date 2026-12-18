@@ -20,8 +20,12 @@ notices it, not left behind "just in case".
   RELAX NG schemas vendored under `schemas/odf/`. Referenced by path from
   `schemas/schema-lock.json` (`assets[].licenseText`); do not remove or move
   without updating every one of those entries. The schemas' own notices ship
-  with the `odfvalidator-capi` archive, in the OASIS section of its
+  with the `odfvalidator-capi` archive, in the schema section of its
   `THIRD-PARTY-RUST.txt` that `scripts/build-capi-archive.sh` writes.
+
+- `licenses/w3c/W3C-2002.txt` — the W3C Software Notice and License
+  linked by the five MathML 3 schemas in `schemas/mathml/3/`. The archive
+  notice includes this text and each file's original copyright comment.
 
 - `licenses/crates/<name>-<version>/` — one directory per third-party Rust
   crate in the workspace's normal or build dependency graph **for any

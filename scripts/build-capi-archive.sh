@@ -26,8 +26,8 @@
 #                              license files and, from the tree's
 #                              third-party/licenses/rust-std/<channel>/, the
 #                              crates the toolchain's notice does not list;
-#                              last, the OASIS OpenDocument schemas the
-#                              archive embeds
+#                              last, the OASIS OpenDocument and W3C MathML
+#                              schemas the archive embeds
 #   THIRD-PARTY-RUST-STD.html  the toolchain's notice for the standard
 #                              library (share/doc/rust/COPYRIGHT-library.html)
 #   PROVENANCE.json            the commit, rustc, target, the system libraries
@@ -54,7 +54,7 @@
 # script fails and names any that is not.
 #
 # A schema of the tree's schemas/schema-lock.json counts as embedded when its
-# complete bytes occur in the archive. The OASIS section names each embedded
+# complete bytes occur in the archive. The schema section names each embedded
 # schema and reproduces the file's first XML comment unchanged. The script
 # fails unless the notice holds every embedded schema's SHA-256 and first
 # comment, and unless every RELAX NG namespace declaration in the archive
@@ -433,10 +433,10 @@ EOF
     done <"$stage/std-added"
 } >>"$licenses"
 
-# The OASIS OpenDocument schemas embedded in the archive. The program below
+# The OASIS and W3C schemas embedded in the archive. The program below
 # runs twice: `notice` appends the section to THIRD-PARTY-RUST.txt and lists
 # the embedded assetIds; `check` reads both files back.
-cat >"$work/oasis.py" <<'OASIS'
+cat >"$work/schemas.py" <<'SCHEMAS'
 import json, os, re, sys
 
 mode, lock_path, src_root, archive_path, notice_path = sys.argv[1:6]
@@ -454,11 +454,21 @@ for asset in lock["assets"]:
         sys.exit(f"{asset['assetId']} has no XML comment")
     embedded.append((asset, data[start:end + 3].decode("utf-8")))
 
+# The W3C license must accompany the schemas. Keep CRLF inside the
+# original W3C comments when checking the notice, too.
+w3c = ""
+if any(asset["license"] == "W3C" for asset, _ in embedded):
+    with open(os.path.join(src_root, "third-party/licenses/w3c/W3C-2002.txt"),
+              encoding="utf-8") as license_file:
+        w3c = license_file.read()
+    if not w3c.strip():
+        sys.exit("empty W3C license")
+
 if mode == "notice":
     with open(notice_path, "a", encoding="utf-8") as notice:
-        notice.write(f"\n{rule('=')}\nOASIS OpenDocument schemas\n{rule('-')}\n")
+        notice.write(f"\n{rule('=')}\nOASIS OpenDocument and W3C MathML schemas\n{rule('-')}\n")
         notice.write(
-            "The OpenDocument RELAX NG schemas below are published by OASIS and\n"
+            "The RELAX NG schemas below are published by OASIS and W3C and\n"
             "embedded in libodfvalidator_capi.a. Each is listed with its entry in\n"
             f"schemas/schema-lock.json (lock revision {lock['lockRevision']}), then the\n"
             "first XML comment of the schema file, reproduced unchanged.\n")
@@ -467,14 +477,18 @@ if mode == "notice":
         for asset, comment in embedded:
             notice.write(f"\n{rule('-')}\n")
             for key in ("assetId", "odfVersion", "role", "sourceUrl", "sha256", "license"):
-                notice.write(f"{key}: {asset[key]}\n")
+                if asset[key] is not None:
+                    notice.write(f"{key}: {asset[key]}\n")
             notice.write(f"\n{comment}\n")
+        if w3c:
+            notice.write(f"\n{rule('-')}\n{w3c}")
     with open(sys.argv[6], "w", encoding="utf-8") as ids:
         ids.write("".join(asset["assetId"] + "\n" for asset, _ in embedded))
 elif mode == "check":
-    notice = open(notice_path, encoding="utf-8").read()
+    notice = open(notice_path, encoding="utf-8", newline="").read()
     unnoticed = [asset["assetId"] for asset, comment in embedded
-                 if asset["sha256"] not in notice or comment not in notice]
+                 if asset["sha256"] not in notice or comment not in notice
+                 or (asset["license"] == "W3C" and w3c not in notice)]
     # Every occurrence of every locked schema's bytes, as [start, end).
     ranges = []
     for asset in lock["assets"]:
@@ -507,10 +521,10 @@ elif mode == "check":
     sys.exit(1 if failed else 0)
 else:
     sys.exit(f"unknown mode: {mode}")
-OASIS
-python3 "$work/oasis.py" notice "$work/src/schemas/schema-lock.json" "$work/src" \
+SCHEMAS
+python3 "$work/schemas.py" notice "$work/src/schemas/schema-lock.json" "$work/src" \
     "$stage/stripped.a" "$licenses" "$stage/embedded-schemas"
-python3 "$work/oasis.py" check "$work/src/schemas/schema-lock.json" "$work/src" \
+python3 "$work/schemas.py" check "$work/src/schemas/schema-lock.json" "$work/src" \
     "$stage/stripped.a" "$licenses"
 lock_revision="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["lockRevision"])' \
     "$work/src/schemas/schema-lock.json")"

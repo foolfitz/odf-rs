@@ -10,6 +10,7 @@ use relaxng::model::{Compiler, DefineRule, Files, RelaxError, Syntax};
 use relaxng::validator::{Explainer, Validator, ValidatorError, validate_slice};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -118,8 +119,10 @@ impl SchemaCatalog {
         version: OdfVersion,
         role: SchemaRole,
     ) -> Result<OdfSchema, AdapterError> {
-        let (identity, text) = self.read_verified_asset(version, role)?;
-        compile_schema(identity, &text)
+        let identity = self.asset(version, role).ok_or_else(|| {
+            AdapterError::tool_failure(DiagnosticCode::OdfSchemaAssetMissing, None)
+        })?;
+        compile_schema(identity.clone(), self.schema_files(&identity.local_path)?)
     }
 }
 
@@ -448,40 +451,35 @@ fn breaks_a_line(character: char) -> bool {
     character.is_control() || matches!(character, '\u{2028}' | '\u{2029}')
 }
 
-/// Serves the one verified schema text to the compiler; any other name,
-/// such as an `include` or `externalRef`, fails closed.
-struct VerifiedText {
-    name: PathBuf,
-    text: String,
-}
+/// Only verified texts from this grammar are available. There is no
+/// filesystem or network fallback for an unknown include.
+struct VerifiedText(BTreeMap<PathBuf, String>);
 
 impl Files for VerifiedText {
     fn load(&self, name: &Path) -> Result<String, RelaxError> {
-        if name == self.name {
-            Ok(self.text.clone())
-        } else {
-            Err(RelaxError::Io(
+        self.0.get(name).cloned().ok_or_else(|| {
+            RelaxError::Io(
                 name.to_path_buf(),
                 std::io::Error::new(std::io::ErrorKind::NotFound, "external schema reference"),
-            ))
-        }
+            )
+        })
     }
 }
 
-fn compile_schema(identity: SchemaAssetIdentity, text: &str) -> Result<OdfSchema, AdapterError> {
+fn compile_schema(
+    identity: SchemaAssetIdentity,
+    files: BTreeMap<PathBuf, String>,
+) -> Result<OdfSchema, AdapterError> {
     let failure = || {
         AdapterError::tool_failure(
             DiagnosticCode::OdfValidatorFailure,
             Some(&identity.asset_id),
         )
     };
-    let name = PathBuf::from("schema.rng");
-    let files = VerifiedText {
-        name: name.clone(),
-        text: text.to_owned(),
-    };
-    let mut compiler = Compiler::new(files, Syntax::Xml);
-    let compiled = compiler.compile(&name).map_err(|_| failure())?;
+    let mut compiler = Compiler::new(VerifiedText(files), Syntax::Xml);
+    let compiled = compiler
+        .compile(&identity.local_path)
+        .map_err(|_| failure())?;
     // The schema owns the grammar before anything else can fail, so a
     // failure below still frees it.
     let schema = OdfSchema {
@@ -509,10 +507,7 @@ fn compile_schema(identity: SchemaAssetIdentity, text: &str) -> Result<OdfSchema
 #[cfg(test)]
 pub(crate) fn engine_accepts(schema_text: &str, xml: &str) -> bool {
     let name = PathBuf::from("schema.rng");
-    let files = VerifiedText {
-        name: name.clone(),
-        text: schema_text.to_owned(),
-    };
+    let files = VerifiedText(BTreeMap::from([(name.clone(), schema_text.to_owned())]));
     let model = Compiler::new(files, Syntax::Xml)
         .compile(&name)
         .unwrap()
@@ -577,7 +572,7 @@ mod tests {
                 bytes: text.len() as u64,
                 sha256: "test-only".to_owned(),
             },
-            &text,
+            BTreeMap::from([(PathBuf::from(schema), text)]),
         )
         .unwrap()
     }
@@ -590,10 +585,14 @@ mod tests {
     }
 
     #[test]
-    fn all_six_canonical_schemas_compile() {
+    fn all_canonical_schemas_compile() {
         let catalog = SchemaCatalog::load_from_repository_root(repository_root()).unwrap();
         for version in OdfVersion::ALL.iter().copied() {
-            for role in [SchemaRole::Document, SchemaRole::Manifest] {
+            for role in [
+                SchemaRole::Document,
+                SchemaRole::Manifest,
+                SchemaRole::MathMl,
+            ] {
                 let schema = catalog.compile(version, role).unwrap();
                 assert_eq!(schema.identity().odf_version, version);
                 assert_eq!(schema.identity().role, role);
@@ -1249,22 +1248,24 @@ mod tests {
         assert_eq!(relax_ng_grammar_count(NESTED_GRAMMAR), 2);
         let catalog = SchemaCatalog::embedded().unwrap();
         for &version in OdfVersion::ALL {
-            for role in [SchemaRole::Document, SchemaRole::Manifest] {
-                let (identity, text) = catalog.read_verified_asset(version, role).unwrap();
-                assert_eq!(relax_ng_grammar_count(&text), 1, "{}", identity.asset_id);
+            for role in [
+                SchemaRole::Document,
+                SchemaRole::Manifest,
+                SchemaRole::MathMl,
+            ] {
+                let identity = catalog.asset(version, role).unwrap();
+                for (path, text) in catalog.schema_files(&identity.local_path).unwrap() {
+                    assert_eq!(relax_ng_grammar_count(&text), 1, "{}", path.display());
+                }
             }
         }
     }
 
     /// How many definitions the compiler lists for a schema text. The
     /// compilation is emptied afterwards, so it frees its grammar too.
-    fn compiled_definition_count(text: &str) -> usize {
-        let name = PathBuf::from("schema.rng");
-        let files = VerifiedText {
-            name: name.clone(),
-            text: text.to_owned(),
-        };
-        let compiled = Compiler::new(files, Syntax::Xml).compile(&name).unwrap();
+    fn compiled_definition_count(catalog: &SchemaCatalog, name: &Path) -> usize {
+        let files = VerifiedText(catalog.schema_files(name).unwrap());
+        let compiled = Compiler::new(files, Syntax::Xml).compile(name).unwrap();
         for definition in &compiled.definitions {
             let rule = definition.pat_ref.borrow_mut().take();
             drop(rule);
@@ -1279,15 +1280,18 @@ mod tests {
         let catalog = SchemaCatalog::embedded().unwrap();
         let mut outliving = Vec::new();
         for &version in OdfVersion::ALL {
-            for role in [SchemaRole::Document, SchemaRole::Manifest] {
+            for role in [
+                SchemaRole::Document,
+                SchemaRole::Manifest,
+                SchemaRole::MathMl,
+            ] {
                 let schema = catalog.compile(version, role).unwrap();
                 let asset_id = schema.identity().asset_id.clone();
                 // The schema keeps every definition the compiler lists: count
                 // them in a compilation of the same text of its own.
-                let (_, text) = catalog.read_verified_asset(version, role).unwrap();
                 assert_eq!(
                     schema.definitions.len(),
-                    compiled_definition_count(&text),
+                    compiled_definition_count(&catalog, &schema.identity().local_path),
                     "{asset_id}"
                 );
                 // ... and each of them once: no two are the same allocation

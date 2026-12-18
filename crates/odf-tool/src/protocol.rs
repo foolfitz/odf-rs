@@ -3136,6 +3136,10 @@ mod odf_version_schema_and_request_parity {
                 .unwrap();
         let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
         for a in lock["assets"].as_array().unwrap() {
+            if a["role"] == "mathml" {
+                assert!(a["odfVersion"].is_null());
+                continue;
+            }
             seen.insert((
                 a["odfVersion"].as_str().unwrap().to_owned(),
                 a["role"].as_str().unwrap().to_owned(),

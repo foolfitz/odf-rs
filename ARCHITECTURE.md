@@ -170,6 +170,17 @@ is reachable as `odf_core::<module>`.
   read → mutate → re-validate → (for `repair`) measure its declared
   metric and check preservation → publish.
 
+## Native schema selection
+
+The native conformance report reads formula `content.xml` through the same
+bounded XML preflight as an office document. Its root belongs to MathML
+and does not supply an ODF version. The W3C MathML 3 grammar is shared by
+all package versions. The compiler sees only the locked entry point and
+its verified sibling includes. Other parts retain their ODF routing.
+Legacy `x-` formula entries keep the warning. A directory declared both as
+a formula and another document type is read once and checked against both
+schemas. Only the ODF document check filters foreign content.
+
 ## The `odf-relaxng` boundary
 
 `odf-relaxng` wraps a third-party RelaxNG engine (`relaxng`, from

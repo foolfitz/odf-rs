@@ -1,13 +1,12 @@
 {
   "schemaVersion": 1,
-  "lockRevision": "2026-09-02.1",
-  "generatedAt": "2026-09-02T14:10:25Z",
-  "generatedBy": "build_lock_1_1.py (based on build_lock.py's asset shape, appending only the two ODF 1.1 entries)",
+  "lockRevision": "2026-12-18.1",
+  "generatedAt": "2026-12-18T08:04:44Z",
+  "generatedBy": "Manual update from the published W3C MathML 3 schemas",
   "policy": {
     "runtimeNetworkAccess": false,
     "unlistedAssetsAllowed": false,
-    "mathmlIncluded": false,
-    "mathmlDeferral": "The fixture corpus contains no MathML; a new lock revision will be created before it is first included."
+    "mathmlIncluded": true
   },
   "assets": [
     {
@@ -113,6 +112,77 @@
       "licenseText": "third-party/licenses/oasis/OASIS-IPR-Policy.html",
       "includes": [],
       "localPath": "schemas/odf/1.4/OpenDocument-v1.4-manifest-schema.rng"
+    },
+    {
+      "assetId": "mathml-3-rng",
+      "odfVersion": null,
+      "role": "mathml",
+      "sourceUrl": "https://www.w3.org/Math/RelaxNG/mathml3/mathml3.rng",
+      "retrievedAt": "2026-12-18T08:01:26Z",
+      "bytes": 1067,
+      "sha256": "333ebedf134a0f4579632b52d0555cbb66e62f0e23b7b5a6874ac42f2daa3ee4",
+      "license": "W3C",
+      "licenseText": "third-party/licenses/w3c/W3C-2002.txt",
+      "includes": [
+        "mathml3-common.rng",
+        "mathml3-content.rng",
+        "mathml3-presentation.rng"
+      ],
+      "localPath": "schemas/mathml/3/mathml3.rng"
+    },
+    {
+      "assetId": "mathml-3-presentation-rng",
+      "odfVersion": null,
+      "role": "mathml",
+      "sourceUrl": "https://www.w3.org/Math/RelaxNG/mathml3/mathml3-presentation.rng",
+      "retrievedAt": "2026-12-18T08:01:26Z",
+      "bytes": 60642,
+      "sha256": "fa6f07d60eca2ca82f3b1beba4ccdc13875766d963383ec6b070e113459bf626",
+      "license": "W3C",
+      "licenseText": "third-party/licenses/w3c/W3C-2002.txt",
+      "includes": [],
+      "localPath": "schemas/mathml/3/mathml3-presentation.rng"
+    },
+    {
+      "assetId": "mathml-3-content-rng",
+      "odfVersion": null,
+      "role": "mathml",
+      "sourceUrl": "https://www.w3.org/Math/RelaxNG/mathml3/mathml3-content.rng",
+      "retrievedAt": "2026-12-18T08:01:26Z",
+      "bytes": 37813,
+      "sha256": "e8e57dd905da190967fafcef83bdcd57da0f3abefe9b55db8bb117c3c7c77b3b",
+      "license": "W3C",
+      "licenseText": "third-party/licenses/w3c/W3C-2002.txt",
+      "includes": [
+        "mathml3-strict-content.rng"
+      ],
+      "localPath": "schemas/mathml/3/mathml3-content.rng"
+    },
+    {
+      "assetId": "mathml-3-strict-content-rng",
+      "odfVersion": null,
+      "role": "mathml",
+      "sourceUrl": "https://www.w3.org/Math/RelaxNG/mathml3/mathml3-strict-content.rng",
+      "retrievedAt": "2026-12-18T08:01:26Z",
+      "bytes": 5364,
+      "sha256": "15685143a185d8ad1ca0025b2b1b5ea4df76afd5260becaa6f84a9398e0cef95",
+      "license": "W3C",
+      "licenseText": "third-party/licenses/w3c/W3C-2002.txt",
+      "includes": [],
+      "localPath": "schemas/mathml/3/mathml3-strict-content.rng"
+    },
+    {
+      "assetId": "mathml-3-common-rng",
+      "odfVersion": null,
+      "role": "mathml",
+      "sourceUrl": "https://www.w3.org/Math/RelaxNG/mathml3/mathml3-common.rng",
+      "retrievedAt": "2026-12-18T08:01:26Z",
+      "bytes": 6567,
+      "sha256": "f50511995a6035177a6a1d368fffaf621f4124e31b78871d96464bc6c1a6ff5a",
+      "license": "W3C",
+      "licenseText": "third-party/licenses/w3c/W3C-2002.txt",
+      "includes": [],
+      "localPath": "schemas/mathml/3/mathml3-common.rng"
     }
   ]
 }
