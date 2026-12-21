@@ -7,6 +7,8 @@ assets are recorded here.
 
 ### Native conformance
 
+- `odfvalidator` and `odfvalidator-capi` are now at 0.4.0. The C header
+  and `odfv_version()` report the same version.
 - The native validator checks formula content against the W3C MathML 3
   grammar, including root formulas. Legacy x-formula parts keep their
   warning.
