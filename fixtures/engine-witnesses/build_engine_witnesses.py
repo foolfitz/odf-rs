@@ -21,8 +21,8 @@ copied unchanged. The witnesses pin what the engine must decide:
   over 1 MiB. Apart from that, each part is valid. (The fifth limit,
   nesting depth, is beyond the package reader's own depth limit and is
   witnessed at the adapter level in odf-relaxng's tests.)
-- ``WITNESS-ERROR-THEN-LIMIT.odt``: a real error, then the long typed text
-  node: the part is invalid, with the error found before the limit.
+- ``WITNESS-ERROR-THEN-LIMIT.odt``: a real error before the same long
+  sequence of styles. The part stays invalid when the pattern table fills.
 
 Over 1 MiB of one repeated character compresses past the package reader's
 1000:1 ratio limit, so those parts also carry a paragraph of pseudo-random
@@ -110,6 +110,11 @@ PARAGRAPH = {
     "style:auto-text-indent": ["true", "false"],
 }
 TEXT = {
+    "style:font-size-asian": "pt", "style:font-size-complex": "pt",
+    "style:font-weight-asian": ["normal", "bold"], "style:font-weight-complex": ["normal", "bold"],
+    "style:font-style-asian": ["normal", "italic"], "style:font-style-complex": ["normal", "italic"],
+    "style:font-name": ["A", "B"], "style:font-name-asian": ["A", "B"],
+    "style:font-name-complex": ["A", "B"], "style:text-line-through-style": ["none", "solid"],
     "fo:font-size": "pt", "fo:letter-spacing": "cm", "style:text-position": "%",
     "fo:font-weight": ["normal", "bold", "100", "400", "700", "900"],
     "fo:font-style": ["normal", "italic", "oblique"],
@@ -143,10 +148,10 @@ def properties(rng: random.Random, table: dict) -> str:
     return " ".join(values)
 
 
-def many_patterns(count: int = 400, seed: int = 1) -> bytes:
+def many_patterns(count: int = 3_500, seed: int = 1, *, error_first: bool = False) -> bytes:
     """Styles whose properties are random subsets in random order: each
-    combination makes the engine derive new patterns, and a few hundred
-    exceed its table (the threshold is near 100 styles)."""
+    combination makes the engine derive new patterns, eventually filling
+    its 1,048,576-entry table."""
     rng = random.Random(seed)
     styles = "".join(
         f'<style:style style:name="P{index}" style:family="paragraph">'
@@ -155,6 +160,8 @@ def many_patterns(count: int = 400, seed: int = 1) -> bytes:
         for index in range(count)
     )
     body = "".join(f'<text:p text:style-name="P{index}">x</text:p>' for index in range(0, count, 7))
+    if error_first:
+        styles = "<text:no-such-element/>" + styles
     return content(body, styles)
 
 
@@ -168,7 +175,7 @@ def long_value() -> bytes:
     return content(f'<text:p text:style-name="{name}">x</text:p>{filler(2)}')
 
 
-def long_text(before: str = "") -> bytes:
+def long_text() -> bytes:
     """Only typed text is buffered whole by the engine, so the long text
     node is base64 data, as an image embedded in the part would be."""
     data = "A" * (MIB + 4)
@@ -178,7 +185,7 @@ def long_text(before: str = "") -> bytes:
         f"<office:binary-data>{data}</office:binary-data>"
         "</draw:image></draw:frame></text:p>"
     )
-    return content(f"{before}{frame}{filler(3)}")
+    return content(frame + filler(3))
 
 
 WITNESSES = {
@@ -194,7 +201,7 @@ WITNESSES = {
     "WITNESS-LIMIT-ATTRIBUTES.odt": ("odt", many_attributes),
     "WITNESS-LIMIT-ATTRIBUTE-VALUE.odt": ("odt", long_value),
     "WITNESS-LIMIT-TEXT.odt": ("odt", long_text),
-    "WITNESS-ERROR-THEN-LIMIT.odt": ("odt", lambda: long_text("<text:no-such-element/>")),
+    "WITNESS-ERROR-THEN-LIMIT.odt": ("odt", lambda: many_patterns(error_first=True)),
 }
 
 
@@ -233,7 +240,7 @@ def main() -> int:
         print(f"{target} {len(payload)} {fixtures[name]['sha256']}")
     lock = {
         "schemaVersion": 1,
-        "revision": "2026-12-17.1",
+        "revision": "2026-12-22.1",
         "bases": {
             kind: {"path": str(base), "sha256": hashlib.sha256(base.read_bytes()).hexdigest()}
             for kind, base in sorted(BASES.items())

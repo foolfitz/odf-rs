@@ -156,7 +156,7 @@ impl ValidationDiagnostic {
 }
 
 /// The cause of an [`AdapterError`] when the engine stopped at its limit on
-/// the patterns it derives while validating (65,536).
+/// the patterns it derives while validating (1,048,576).
 pub const ENGINE_LIMIT_PATTERNS: &str = "ENGINE_LIMIT_PATTERNS";
 /// The cause when the engine stopped at its limit on the attributes of one
 /// element, namespace declarations included.

@@ -31,8 +31,8 @@
    "sha256": "aa9457eac6f35aba8d87c31051a3cdd0e560b3d13f76473be3228a1eb123f915"
   },
   "WITNESS-ERROR-THEN-LIMIT.odt": {
-   "bytes": 15464,
-   "sha256": "be75a6f2a7763c64dd8b87045498786852e981679c975b4967ceed284452e258"
+   "bytes": 219726,
+   "sha256": "04893b478bd0b6f4695356969bbdd2285ee4bf49b3d6d2ae4c5b76497fbbee97"
   },
   "WITNESS-LIMIT-ATTRIBUTE-VALUE.odt": {
    "bytes": 15354,
@@ -43,8 +43,8 @@
    "sha256": "16e4b259294e62e87634e3b19a5b7b8c3eb2a1476f1590956653d8485951e865"
   },
   "WITNESS-LIMIT-PATTERNS.odt": {
-   "bytes": 27413,
-   "sha256": "41ed253eeacc5ae0de7f8c08488438bc24474fb2b97d881ee099a46f89cc1959"
+   "bytes": 219704,
+   "sha256": "9051b8ffa8560b8d9f8f7d981beb5af03f33e60984b88c247950d13a2ca77023"
   },
   "WITNESS-LIMIT-TEXT.odt": {
    "bytes": 15448,
@@ -52,6 +52,6 @@
   }
  },
  "note": "Synthetic fixtures; they carry no claim about any real-world document. Rebuild with fixtures/engine-witnesses/build_engine_witnesses.py; the module docstring says what each one witnesses.",
- "revision": "2026-12-17.1",
+ "revision": "2026-12-22.1",
  "schemaVersion": 1
 }

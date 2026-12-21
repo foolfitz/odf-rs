@@ -530,7 +530,7 @@ configurable by a request — they are compiled-in constants.
 | Protocol response / stdout size | 4,194,304 bytes (4 MiB) | `RESOURCE_RESPONSE_LIMIT` at the protocol layer; `VALIDATION_STDOUT_SIZE_EXCEEDED` for `odf-tool validate` |
 | Wall-clock deadline | 60 seconds | `DEADLINE_EXCEEDED` (core) / `RESOURCE_DEADLINE_EXCEEDED` (protocol) |
 | `repair` best-effort validation attempt threshold | 524,288 bytes (512 KiB) of validated XML | Not a rejection: the outcome is reported as undetermined, with cause `VALIDATION_NOT_ATTEMPTED_SIZE_LIMIT`, instead of starting the validation engine (see the `repair` action above) |
-| Validation engine: patterns derived while validating one part | 65,536 | `ENGINE_LIMIT_PATTERNS` |
+| Validation engine: patterns derived while validating one part | 1,048,576 | `ENGINE_LIMIT_PATTERNS` |
 | Validation engine: attributes of one element, namespace declarations included | 256 | `ENGINE_LIMIT_ATTRIBUTES` |
 | Validation engine: one attribute value | 1,048,576 bytes (1 MiB) | `ENGINE_LIMIT_ATTRIBUTE_VALUE` |
 | Validation engine: one text node of typed content (for example `office:binary-data`) | 1,048,576 bytes (1 MiB) | `ENGINE_LIMIT_TEXT` |

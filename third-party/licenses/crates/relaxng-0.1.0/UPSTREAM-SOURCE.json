@@ -2,14 +2,22 @@
   "crate": "relaxng",
   "version": "0.1.0",
   "git": "https://github.com/foolfitz/relaxng-rust",
-  "rev": "72d1cee9cd354bee5fd19d6c241ee929a8b67b28",
+  "rev": "8a9fbb6900eb2ba69427473252a7b35dc79828b0",
   "upstream": "https://github.com/dholroyd/relaxng-rust",
   "upstreamBase": "5bcd8b2e2183dbd908af3219d2ace8107894e9de",
   "changes": [
     {
       "path": "src/model/datatype/xsd.rs",
       "summary": "Accept literal brackets in anyURI queries and fragments as allowed by RFC 2396 as amended by RFC 2732."
+    },
+    {
+      "paths": [
+        "src/validator/coverage.rs",
+        "src/validator/mod.rs",
+        "src/validator/schema.rs"
+      ],
+      "summary": "Widen pattern IDs and the associated span and coverage keys to u32 and cap the pattern table at 1,048,576 entries."
     }
   ],
-  "note": "The rev is one commit on top of upstreamBase; that commit changes only the paths listed under changes. The license files in this directory are the upstream repository's, unchanged by that commit."
+  "note": "The rev is two commits on top of upstreamBase. Each entry describes one commit in order. Both license files are unchanged from upstream."
 }
