@@ -7,6 +7,12 @@ assets are recorded here.
 
 ### Native conformance
 
+- The native validator reports `ODF_DUPLICATE_ID` once per repeated ID
+  value in a document part for attribute uses confirmed against the ODF
+  Toolkit validator. The check requires a schema verdict. A duplicate
+  `xml:id` that stops XML parsing still leaves validation undetermined.
+  After filtering, ODF 1.1 ignores the extension attribute `xml:id`.
+  References to missing IDs remain unchecked.
 - `odfvalidator` and `odfvalidator-capi` are now at 0.4.0. The C header
   and `odfv_version()` report the same version.
 - The native validator checks formula content against the W3C MathML 3

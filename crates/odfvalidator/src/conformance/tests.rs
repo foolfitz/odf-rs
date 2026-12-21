@@ -3254,3 +3254,350 @@ fn a_position_after_a_leading_byte_order_mark_is_that_of_the_part_without_it() {
         assert_eq!(positions, expected, "{}", json(&report));
     }
 }
+
+// ID uniqueness is a conformance check on one schema-validated part.
+fn id_document(version: &str, body: &str) -> Vec<Entry> {
+    with(
+        document(version),
+        Entry::stored("content.xml", content_with(version, body)),
+    )
+}
+
+fn rectangles(first: &str, second: &str) -> String {
+    format!(
+        r#"<text:p xmlns:d="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">
+<d:rect {first} svg:x="0cm" svg:y="0cm" svg:width="1cm" svg:height="1cm"/>
+<d:rect {second} svg:x="0cm" svg:y="0cm" svg:width="1cm" svg:height="1cm"/>
+</text:p>"#
+    )
+}
+
+#[test]
+fn duplicate_id_excludes_modern_draw_ids() {
+    let draw = rectangles(r#"d:id="a" xml:id="first""#, r#"d:id="a" xml:id="second""#);
+    for mode in [strict(), extended()] {
+        for version in ["1.2", "1.3", "1.4"] {
+            assert_status(
+                &package_report(&id_document(version, &draw), mode),
+                Status::Valid,
+            );
+        }
+    }
+}
+
+#[test]
+fn duplicate_id_scope_is_one_part() {
+    let p = r#"<text:p xml:id="a"/>"#;
+    let styles = format!(
+        r#"<office:document-styles {DOCUMENT_NAMESPACES} office:version="1.4" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0">
+<office:master-styles><style:master-page style:name="Default" style:page-layout-name="P"><style:header>{p}</style:header></style:master-page></office:master-styles>
+</office:document-styles>"#
+    );
+    let entries = with(id_document("1.4", p), Entry::stored("styles.xml", styles));
+    for mode in [strict(), extended()] {
+        assert_status(&package_report(&entries, mode), Status::Valid);
+    }
+}
+
+#[test]
+fn duplicate_id_uses_filtered_content() {
+    // Use draw:id here. Duplicate xml:id would stop in Xot before filtering.
+    let shape =
+        r#"<draw:rect draw:id="a" svg:x="0cm" svg:y="0cm" svg:width="1cm" svg:height="1cm"/>"#;
+    let body = format!(
+        r#"<text:p xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">{shape}<x:f xmlns:x="urn:example:foreign" office:process-content="false">{shape}</x:f></text:p>"#
+    );
+    assert_status(
+        &package_report(&id_document("1.1", &body), extended()),
+        Status::Valid,
+    );
+    let retained = body.replace("false", "true");
+    let report = package_report(&id_document("1.1", &retained), extended());
+    assert_status(&report, Status::Invalid);
+    assert_eq!(
+        findings(&report),
+        [(
+            "ODF_DUPLICATE_ID",
+            Severity::Error,
+            Region::Other,
+            Some("content.xml")
+        )]
+    );
+    assert!(report.diagnostics[0].line.is_none());
+}
+
+#[test]
+fn duplicate_id_reports_each_repeated_value_once_in_a_subdocument() {
+    let body = concat!(
+        r#"<text:p xml:id="a"/>"#,
+        "\r\n",
+        r#"<text:p>漢字</text:p><text:p xml:id="&#97;"/>"#,
+        r#"<text:p xml:id="b"/><text:p xml:id="b"/><text:p xml:id="b"/>"#,
+    );
+    let entries = with_object(
+        "1.1",
+        TEXT,
+        &[
+            ("content.xml", &content_with("1.4", body)),
+            ("styles.xml", &styles("1.4")),
+        ],
+    );
+    for mode in [strict(), extended()] {
+        let report = package_report(&entries, mode);
+        if mode.conformance == Conformance::Extended {
+            assert_stopped(&report, UndeterminedKind::Other, "XML_TREE_PARSE_FAILED");
+            continue;
+        }
+        assert_status(&report, Status::Invalid);
+        assert_eq!(
+            findings(&report),
+            [(
+                "ODF_DUPLICATE_ID",
+                Severity::Error,
+                Region::Other,
+                Some("Object 1/content.xml")
+            ); 2],
+            "{}",
+            json(&report)
+        );
+        // The reference repeats "a" after one CRLF and 19 Unicode characters.
+        let first = &report.diagnostics[0];
+        assert_eq!((first.line, first.column), (Some(2), Some(20)));
+    }
+}
+
+#[test]
+fn duplicate_id_skips_wildcard_descendants() {
+    let p = r#"<text:p xml:id="a"/>"#;
+    let scripts = format!(
+        r#"<office:scripts xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0" xmlns:x="urn:example:foreign">
+<office:script script:language="x"><x:y><x:z/><x:w>t</x:w></x:y>{p}</office:script>
+</office:scripts><office:body>"#
+    );
+    let xml = content_with("1.4", p).replace("<office:body>", &scripts);
+    let entries = with(document("1.4"), Entry::stored("content.xml", xml));
+    assert_status(&package_report(&entries, strict()), Status::Valid);
+    assert_stopped(
+        &package_report(&entries, extended()),
+        UndeterminedKind::Other,
+        "XML_TREE_PARSE_FAILED",
+    );
+}
+
+#[test]
+fn duplicate_id_check_does_not_resolve_references() {
+    let body = r#"<text:list text:continue-list="missing"><text:list-item><text:p>x</text:p></text:list-item></text:list>"#;
+    for mode in [strict(), extended()] {
+        assert_status(
+            &package_report(&id_document("1.4", body), mode),
+            Status::Valid,
+        );
+    }
+}
+
+fn assert_duplicate_id(report: &ConformanceReport) {
+    assert_status(report, Status::Invalid);
+    assert_eq!(
+        findings(report),
+        [(
+            "ODF_DUPLICATE_ID",
+            Severity::Error,
+            Region::Other,
+            Some("content.xml")
+        )],
+        "{}",
+        json(report)
+    );
+    assert!(report.parts.iter().all(|part| part.schema_valid));
+    assert!(report.diagnostics[0].line.is_some());
+}
+
+fn animation_ids(version: &str, other: &str) -> Vec<Entry> {
+    let attr = if version == "1.1" {
+        "anim:id"
+    } else {
+        "xml:id"
+    };
+    let body = format!(
+        r#"<draw:page xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0" draw:master-page-name="M"><anim:par {attr}="a"><anim:seq {attr}="{other}"/></anim:par></draw:page>"#
+    );
+    presentation_with_ids(version, &body)
+}
+
+fn page_ids(version: &str, other: &str) -> Vec<Entry> {
+    let id = if version == "1.1" {
+        "draw:id"
+    } else {
+        "xml:id"
+    };
+    let page = |value: &str| {
+        format!(
+            r#"<draw:page xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" draw:master-page-name="M" {id}="{value}"/>"#
+        )
+    };
+    presentation_with_ids(version, &(page("a") + &page(other)))
+}
+
+fn presentation_with_ids(version: &str, body: &str) -> Vec<Entry> {
+    let xml = content_with(version, body).replace("office:text", "office:presentation");
+    let media = "application/vnd.oasis.opendocument.presentation";
+    vec![
+        Entry::stored(MIMETYPE, media),
+        Entry::stored("content.xml", xml),
+        Entry::stored("styles.xml", styles(version)),
+        Entry::stored(MANIFEST, typed_manifest(version, media, "")),
+    ]
+}
+
+// Each pair differs only in the second ID. Both JAR modes ignore 1.1
+// animations and numeric glue-point IDs, but report the other duplicates.
+#[test]
+fn duplicate_id_legacy_families_follow_the_jar() {
+    let change = |id: &str| {
+        format!(
+            r#"<text:changed-region text:id="{id}"><text:insertion><office:change-info xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>a</dc:creator><dc:date>2025-01-01T03:00:00</dc:date></office:change-info></text:insertion></text:changed-region>"#
+        )
+    };
+    for other in ["b", "a"] {
+        let rect = rectangles(r#"d:id="a""#, &format!(r#"d:id="{other}""#));
+        let forms = format!(
+            r#"<office:forms xmlns:form="urn:oasis:names:tc:opendocument:xmlns:form:1.0"><form:form form:name="abc"><form:hidden form:id="a"/><form:hidden form:id="{other}"/></form:form></office:forms>"#
+        );
+        let changes = format!(
+            "<text:tracked-changes>{}{}</text:tracked-changes>",
+            change("a"),
+            change(other)
+        );
+        let number = if other == "a" { 7 } else { 8 };
+        let glue = format!(
+            r#"<text:p xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">
+<draw:rect draw:id="a" svg:x="0cm" svg:y="0cm" svg:width="1cm" svg:height="1cm">
+<draw:glue-point draw:id="7" svg:x="0cm" svg:y="0cm"/>
+<draw:glue-point draw:id="{number}" svg:x="0cm" svg:y="0cm"/>
+</draw:rect></text:p>"#
+        );
+        for mode in [strict(), extended()] {
+            for body in [
+                &rect,
+                &rect.replace("d:rect", "d:frame"),
+                &rect.replace("d:rect", "d:page-thumbnail"),
+                &forms,
+                &changes,
+            ] {
+                let report = package_report(&id_document("1.1", body), mode);
+                if other == "a" {
+                    assert_duplicate_id(&report);
+                } else {
+                    assert_status(&report, Status::Valid);
+                }
+            }
+            let pages = package_report(&page_ids("1.1", other), mode);
+            if other == "a" {
+                assert_duplicate_id(&pages);
+            } else {
+                assert_status(&pages, Status::Valid);
+            }
+            assert_status(
+                &package_report(&id_document("1.1", &glue), mode),
+                Status::Valid,
+            );
+            assert_status(
+                &package_report(&animation_ids("1.1", other), mode),
+                Status::Valid,
+            );
+        }
+    }
+}
+
+#[test]
+fn duplicate_id_xml_id_in_legacy_text() {
+    for mode in [strict(), extended()] {
+        let same = r#"<text:p xml:id="a"/><text:p xml:id="a"/>"#;
+        let report = package_report(&id_document("1.1", same), mode);
+        assert_stopped(&report, UndeterminedKind::Other, "XML_TREE_PARSE_FAILED");
+
+        let distinct = r#"<text:p xml:id="a"/><text:p xml:id="b"/>"#;
+        assert_status(
+            &package_report(&id_document("1.1", distinct), mode),
+            Status::Valid,
+        );
+        // Ignore only the attribute. Keep unrelated failures on this part.
+        let bad = r#"<text:p xml:id='a' text:unknown='xml:id="x"'/>"#;
+        let report = package_report(&id_document("1.1", bad), mode);
+        assert_status(&report, Status::Invalid);
+        assert!(has_code(&report, "ODF_SCHEMA_INVALID"));
+        assert!(report.diagnostics.iter().all(|d| d.line.is_none()));
+    }
+}
+
+#[test]
+fn duplicate_id_modern_families_require_a_schema_verdict() {
+    for version in ["1.2", "1.3", "1.4"] {
+        for other in ["b", "a"] {
+            let rect = rectangles(r#"xml:id="a""#, &format!(r#"xml:id="{other}""#));
+            let p = format!(r#"<text:p xml:id="a"/><text:p xml:id="{other}"/>"#);
+            for entries in [
+                id_document(version, &p),
+                id_document(version, &rect),
+                id_document(version, &rect.replace("d:rect", "d:frame")),
+                id_document(version, &rect.replace("d:rect", "d:page-thumbnail")),
+                page_ids(version, other),
+                animation_ids(version, other),
+            ] {
+                let strict_report = package_report(&entries, strict());
+                let extended_report = package_report(&entries, extended());
+                if other == "a" {
+                    assert_duplicate_id(&strict_report);
+                    assert_stopped(
+                        &extended_report,
+                        UndeterminedKind::Other,
+                        "XML_TREE_PARSE_FAILED",
+                    );
+                } else {
+                    assert_status(&strict_report, Status::Valid);
+                    assert_status(&extended_report, Status::Valid);
+                }
+            }
+        }
+    }
+}
+
+fn page_and_animation_ids(other: &str) -> Vec<Entry> {
+    let body = format!(
+        r#"<draw:page xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0" draw:master-page-name="M" xml:id="a"><anim:par xml:id="{other}"/></draw:page>"#
+    );
+    presentation_with_ids("1.4", &body)
+}
+
+// A page and a nested animation share the same XML ID space in strict
+// ODF 1.4. Extended mode must still stop if parsing fails before filtering.
+#[test]
+fn duplicate_id_page_and_animation_share_one_part() {
+    for other in ["b", "a"] {
+        let entries = page_and_animation_ids(other);
+        let report = package_report(&entries, strict());
+        let filtered = package_report(&entries, extended());
+        if other == "a" {
+            assert_duplicate_id(&report);
+            assert_stopped(&filtered, UndeterminedKind::Other, "XML_TREE_PARSE_FAILED");
+        } else {
+            assert_status(&report, Status::Valid);
+            assert_status(&filtered, Status::Valid);
+        }
+    }
+}
+
+// The leading spaces let Xot parse both IDs. They compare equal as schema IDs.
+#[test]
+fn duplicate_id_filtered_page_and_animation() {
+    let entries = page_and_animation_ids("  a");
+    assert_status(&package_report(&entries, extended()), Status::Valid);
+    assert_duplicate_id(&package_report(&entries, strict()));
+}
+
+#[test]
+fn duplicate_id_filtered_nested_animations() {
+    let entries = animation_ids("1.4", "  a");
+    assert_status(&package_report(&entries, extended()), Status::Valid);
+    assert_duplicate_id(&package_report(&entries, strict()));
+}

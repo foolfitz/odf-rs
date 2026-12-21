@@ -37,6 +37,8 @@
 //! Anything that stops validation makes the report undetermined with that one
 //! diagnostic: no partial result, even if errors were found before.
 
+mod ids;
+
 use crate::disposition::{Action, OlderSeverity, disposition};
 use crate::{Canceller, Conformance};
 use flate2::{Decompress, FlushDecompress, Status as InflateStatus};
@@ -1227,9 +1229,17 @@ impl<R: Read + Seek> Run<'_, R> {
         let filtered;
         let mut rewritten = false;
         let xml = if filter {
-            let outcome = filter_foreign_content(xml, self.control)
-                .map_err(|error| stop_for(error, Some(name)))?;
-            match outcome.xml {
+            let mut text = filter_foreign_content(xml, self.control)
+                .map_err(|error| stop_for(error, Some(name)))?
+                .xml;
+            if schema.identity().odf_version == OdfVersion::V1_1
+                && let Some(clean) =
+                    ids::without_legacy_xml_ids(text.as_deref().unwrap_or(xml), self.control)
+                        .map_err(|error| stop_for(error, Some(name)))?
+            {
+                text = Some(clean);
+            }
+            match text {
                 None => xml,
                 Some(text) => {
                     rewritten = true;
@@ -1286,6 +1296,20 @@ impl<R: Read + Seek> Run<'_, R> {
                 message: schema_message(code, finding.engine_text),
                 cause: None,
             });
+        }
+        // ID uniqueness belongs to the conformance report. Preserve the
+        // schema verdict even if an otherwise valid part reuses an ID.
+        if schema.identity().role == SchemaRole::Document {
+            ids::check(
+                xml,
+                schema.identity().odf_version,
+                name,
+                filter,
+                rewritten,
+                self.control,
+                &mut self.diagnostics,
+            )
+            .map_err(|error| stop_for(error, Some(name)))?;
         }
         self.schema_invalid |= !report.schema_valid;
         self.parts.push(PartVerdict {

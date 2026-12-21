@@ -238,6 +238,7 @@ pub fn disposition(code: &str) -> Disposition {
         }
 
         // Row 14.
+        "ODF_DUPLICATE_ID" => error(14, "An ID value occurs more than once in this XML part"),
         "ODF_SCHEMA_INVALID" => error(
             14,
             "Element or value is not allowed by the selected ODF schema",

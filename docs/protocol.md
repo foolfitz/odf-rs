@@ -412,7 +412,29 @@ registry and the schema files cannot silently drift apart.
 
 ## Diagnostic code reference
 
-There are three, separately-scoped code vocabularies in this codebase.
+The native `odfvalidator` conformance report also has its own checks
+outside the `odf-tool` wire protocol. `ODF_DUPLICATE_ID` is an error in
+region `other` for each distinct ID value repeated in one XML part. It
+makes the report invalid while preserving the part's schema verdict.
+A position identifies the second occurrence unless the filter rewrote
+the XML.
+
+The check runs after a valid or invalid verdict from an ODF document
+schema, on the same XML, separately for each root and sub-document part.
+The selected schema must type the attribute as ID in every pattern for
+that element. The table in `crates/odfvalidator/src/conformance/ids/table.rs`
+limits this check to uses verified by duplicate and distinct ID pairs
+against the ODF Toolkit validator. Animation IDs qualify only in strict
+mode for ODF 1.2–1.4. Wildcard content, manifest, signature and MathML
+schemas, and references to missing IDs are outside this check.
+
+Foreign-content filtering runs first. When Xot encounters a repeated
+`xml:id` during parsing, the result remains undetermined with
+`XML_TREE_PARSE_FAILED`. The validator does not retry. For ODF 1.1 in
+both modes, a successful filter is followed by removal of the extension
+attribute `xml:id` from the native conformance copy before validation.
+
+The tool has three separately scoped code vocabularies.
 Each table below lists every variant of the corresponding enum, in
 source order, confirmed by counting the enum's variants directly in its
 source file.
