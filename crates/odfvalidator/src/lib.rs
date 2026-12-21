@@ -37,7 +37,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The RELAX NG engine behind `odf-relaxng`, as `<crate> <version>
 /// git:<first 12 characters of the commit>`. A test pins it to the package
 /// resolved in `Cargo.lock`.
-pub const ENGINE: &str = "relaxng 0.1.0 git:ebe069b0119f";
+pub const ENGINE: &str = "relaxng 0.1.0 git:41835e1dd4d0";
 
 /// `odfvalidator <version>; engine <engine>; schemas <schema lock revision>`.
 #[must_use]
@@ -169,6 +169,11 @@ mod tests {
         assert_eq!(packages.len(), 1, "{packages:?}");
         let (version, commit) = packages[0];
         assert_eq!(commit.len(), 40, "{commit}");
+        let source: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../third-party/licenses/crates/relaxng-0.1.0/UPSTREAM-SOURCE.json"
+        ))
+        .expect("the engine source record is valid JSON");
+        assert_eq!(source["rev"], commit);
         assert_eq!(ENGINE, format!("relaxng {version} git:{}", &commit[..12]));
     }
 

@@ -8,10 +8,10 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-# relaxng-rust from a fork: upstream main (0a50e73) plus one commit that
-# treats `^` and `$` in XSD patterns as literals. The full rev is the pin;
+# relaxng-rust from a fork: upstream 0349342 plus one commit that accepts
+# brackets in anyURI queries and fragments. The full rev is the pin;
 # see third-party/licenses/crates/relaxng-0.1.0/UPSTREAM-SOURCE.json.
-relaxng = { git = "https://github.com/foolfitz/relaxng-rust", rev = "ebe069b0119f17abebfc67e43374348f0a766254", default-features = false, features = ["validator"] }
+relaxng = { git = "https://github.com/foolfitz/relaxng-rust", rev = "41835e1dd4d037233422a817c0352b8668833735", default-features = false, features = ["validator"] }
 quick-xml = { version = "=0.41.0", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
