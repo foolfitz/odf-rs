@@ -207,6 +207,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
+name = "foldhash"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
+
+[[package]]
 name = "genawaiter"
 version = "0.99.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -650,13 +656,13 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "relaxng"
 version = "0.1.0"
-source = "git+https://github.com/foolfitz/relaxng-rust?rev=41835e1dd4d037233422a817c0352b8668833735#41835e1dd4d037233422a817c0352b8668833735"
+source = "git+https://github.com/foolfitz/relaxng-rust?rev=72d1cee9cd354bee5fd19d6c241ee929a8b67b28#72d1cee9cd354bee5fd19d6c241ee929a8b67b28"
 dependencies = [
  "bigdecimal",
  "codemap",
  "codemap-diagnostic",
  "fluent-uri",
- "fnv",
+ "foldhash",
  "lazy_static",
  "nom",
  "nom_locate",

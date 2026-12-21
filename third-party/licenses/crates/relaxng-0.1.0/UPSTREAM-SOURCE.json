@@ -2,9 +2,9 @@
   "crate": "relaxng",
   "version": "0.1.0",
   "git": "https://github.com/foolfitz/relaxng-rust",
-  "rev": "41835e1dd4d037233422a817c0352b8668833735",
+  "rev": "72d1cee9cd354bee5fd19d6c241ee929a8b67b28",
   "upstream": "https://github.com/dholroyd/relaxng-rust",
-  "upstreamBase": "03493421415bb541f9ed5911025cc972e10f7673",
+  "upstreamBase": "5bcd8b2e2183dbd908af3219d2ace8107894e9de",
   "changes": [
     {
       "path": "src/model/datatype/xsd.rs",

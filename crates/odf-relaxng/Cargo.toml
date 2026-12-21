@@ -8,10 +8,10 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-# relaxng-rust from a fork: upstream 0349342 plus one commit that accepts
+# relaxng-rust from a fork: upstream 5bcd8b2 plus one commit that accepts
 # brackets in anyURI queries and fragments. The full rev is the pin;
 # see third-party/licenses/crates/relaxng-0.1.0/UPSTREAM-SOURCE.json.
-relaxng = { git = "https://github.com/foolfitz/relaxng-rust", rev = "41835e1dd4d037233422a817c0352b8668833735", default-features = false, features = ["validator"] }
+relaxng = { git = "https://github.com/foolfitz/relaxng-rust", rev = "72d1cee9cd354bee5fd19d6c241ee929a8b67b28", default-features = false, features = ["validator"] }
 quick-xml = { version = "=0.41.0", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

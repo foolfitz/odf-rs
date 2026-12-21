@@ -6,47 +6,23 @@ use crate::{
     ENGINE_LIMIT_DEPTH, ENGINE_LIMIT_PATTERNS, ENGINE_LIMIT_TEXT, OdfVersion, SchemaAssetIdentity,
     SchemaCatalog, SchemaRole, ValidationDiagnostic, XmlPart,
 };
-use relaxng::model::{Compiler, DefineRule, Files, RelaxError, Syntax};
+use relaxng::model::{Compiler, Files, Model, RelaxError, Syntax};
 use relaxng::validator::{Explainer, Validator, ValidatorError, validate_slice};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
-type EngineModel = Rc<RefCell<Option<DefineRule>>>;
-
-/// A compiled validator with a pinned schema identity; the underlying
-/// engine type stays private.
-///
-/// The engine links a grammar's definitions to each other with
-/// reference-counted pointers, so a recursive grammar is a reference cycle
-/// the engine never frees. This value owns every definition and empties
-/// each one when it is dropped, which frees the cycle; that covers a schema
-/// with one `grammar` element, as every pinned asset is (a test checks it).
-/// Deliberately not `Clone`: the model is only lent to validators local to
-/// one call, and dropping any owner would empty the whole grammar.
+/// A compiled validator with a pinned schema identity. The underlying
+/// engine type stays private. The model owns the grammar's definitions
+/// in a single arena, with references stored as indices.
 pub struct OdfSchema {
     identity: SchemaAssetIdentity,
-    model: EngineModel,
-    /// Every definition of the compiled grammar.
-    definitions: Vec<EngineModel>,
-}
-
-impl Drop for OdfSchema {
-    fn drop(&mut self) {
-        // `definitions` holds a strong reference to each definition, so none
-        // is freed while another is borrowed here. One that is borrowed
-        // anyway is skipped and leaks: a panic here, possibly while the
-        // worker unwinds, would abort the host process.
-        for definition in &self.definitions {
-            if let Ok(mut slot) = definition.try_borrow_mut() {
-                let rule = slot.take();
-                drop(slot);
-                drop(rule);
-            }
-        }
-    }
+    model: Model,
+    // Preserve the pre-arena schema's thread and unwind auto traits
+    // without allocating a reference-counted object.
+    _local: PhantomData<std::rc::Rc<RefCell<()>>>,
 }
 
 impl std::fmt::Debug for OdfSchema {
@@ -261,7 +237,7 @@ impl OdfSchema {
     fn run_engine(&self, xml: &str) -> Result<Vec<ValidatorError>, AdapterError> {
         let errors = RefCell::new(Vec::new());
         let sink = |_: &Explainer<'_>, error: ValidatorError| errors.borrow_mut().push(error);
-        let mut validator = Validator::new(self.model.clone(), sink).map_err(|error| {
+        let mut validator = Validator::new(&self.model, sink).map_err(|error| {
             engine_limit(&error).map_or_else(
                 || self.tool_failure(),
                 |cause| AdapterError::engine_limit(cause, &self.identity.asset_id),
@@ -477,28 +453,18 @@ fn compile_schema(
         )
     };
     let mut compiler = Compiler::new(VerifiedText(files), Syntax::Xml);
-    let compiled = compiler
+    let model = compiler
         .compile(&identity.local_path)
-        .map_err(|_| failure())?;
-    // The schema owns the grammar before anything else can fail, so a
-    // failure below still frees it.
-    let schema = OdfSchema {
-        identity,
-        model: compiled.start,
-        definitions: compiled
-            .definitions
-            .into_iter()
-            .map(|definition| definition.pat_ref)
-            .collect(),
-    };
+        .map_err(|_| failure())?
+        .model;
     // Building a validator also builds the engine's pattern table; doing it
     // once here makes a schema the engine cannot use a compile-time failure.
-    Validator::new(
-        schema.model.clone(),
-        |_: &Explainer<'_>, _: ValidatorError| {},
-    )
-    .map_err(|_| schema.tool_failure())?;
-    Ok(schema)
+    Validator::new(&model, |_: &Explainer<'_>, _: ValidatorError| {}).map_err(|_| failure())?;
+    Ok(OdfSchema {
+        identity,
+        model,
+        _local: PhantomData,
+    })
 }
 
 /// Whether the engine accepts a whole document against a schema text, with
@@ -511,10 +477,10 @@ pub(crate) fn engine_accepts(schema_text: &str, xml: &str) -> bool {
     let model = Compiler::new(files, Syntax::Xml)
         .compile(&name)
         .unwrap()
-        .start;
+        .model;
     let errors = RefCell::new(0_usize);
     let sink = |_: &Explainer<'_>, _: ValidatorError| *errors.borrow_mut() += 1;
-    let mut validator = Validator::new(model, sink).unwrap();
+    let mut validator = Validator::new(&model, sink).unwrap();
     let finished = validate_slice(&mut validator, xml.as_bytes());
     drop(validator);
     finished.is_ok() && errors.into_inner() == 0
@@ -1199,114 +1165,6 @@ mod tests {
             "META-INF/manifest.xml" => XmlPart::Manifest,
             _ => panic!("unsupported fixed corpus part"),
         }
-    }
-
-    /// A schema whose second `grammar` element is nested in the first,
-    /// written with a prefix, as the 1.3 and 1.4 schemas are.
-    const NESTED_GRAMMAR: &str = r#"<rng:grammar xmlns:rng="http://relaxng.org/ns/structure/1.0">
-  <rng:start><rng:ref name="a"/></rng:start>
-  <rng:define name="a">
-    <rng:element name="a">
-      <rng:grammar><rng:start><rng:element name="b"><rng:empty/></rng:element></rng:start></rng:grammar>
-    </rng:element>
-  </rng:define>
-</rng:grammar>"#;
-
-    /// Every element named `grammar` in the RELAX NG namespace, whatever
-    /// its prefix, nested ones included.
-    fn relax_ng_grammar_count(text: &str) -> usize {
-        use quick_xml::events::Event;
-        use quick_xml::name::ResolveResult;
-        let mut reader = quick_xml::reader::NsReader::from_str(text);
-        let mut count = 0;
-        loop {
-            match reader.read_event().unwrap() {
-                Event::Start(element) | Event::Empty(element) => {
-                    let (namespace, local) = reader.resolver().resolve_element(element.name());
-                    if matches!(namespace, ResolveResult::Bound(namespace)
-                        if namespace.as_ref() == b"http://relaxng.org/ns/structure/1.0")
-                        && local.as_ref() == b"grammar"
-                    {
-                        count += 1;
-                    }
-                }
-                Event::Eof => return count,
-                _ => {}
-            }
-        }
-    }
-
-    /// The premise of [`OdfSchema`]'s drop: the compiler lists only the
-    /// definitions of the outermost grammar, so each pinned schema must
-    /// have exactly one.
-    #[test]
-    fn every_pinned_schema_has_exactly_one_grammar() {
-        assert_eq!(relax_ng_grammar_count(NESTED_GRAMMAR), 2);
-        let catalog = SchemaCatalog::embedded().unwrap();
-        for &version in OdfVersion::ALL {
-            for role in SchemaRole::for_version(version) {
-                let identity = catalog.asset(version, role).unwrap();
-                for (path, text) in catalog.schema_files(&identity.local_path).unwrap() {
-                    assert_eq!(relax_ng_grammar_count(&text), 1, "{}", path.display());
-                }
-            }
-        }
-    }
-
-    /// How many definitions the compiler lists for a schema text. The
-    /// compilation is emptied afterwards, so it frees its grammar too.
-    fn compiled_definition_count(catalog: &SchemaCatalog, name: &Path) -> usize {
-        let files = VerifiedText(catalog.schema_files(name).unwrap());
-        let compiled = Compiler::new(files, Syntax::Xml).compile(name).unwrap();
-        for definition in &compiled.definitions {
-            let rule = definition.pat_ref.borrow_mut().take();
-            drop(rule);
-        }
-        compiled.definitions.len()
-    }
-
-    /// The engine never frees a recursive grammar; dropping the schema
-    /// does, for every pinned `(version, role)`.
-    #[test]
-    fn a_dropped_schema_frees_its_whole_grammar() {
-        let catalog = SchemaCatalog::embedded().unwrap();
-        let mut outliving = Vec::new();
-        for &version in OdfVersion::ALL {
-            for role in SchemaRole::for_version(version) {
-                let schema = catalog.compile(version, role).unwrap();
-                let asset_id = schema.identity().asset_id.clone();
-                // The schema keeps every definition the compiler lists: count
-                // them in a compilation of the same text of its own.
-                assert_eq!(
-                    schema.definitions.len(),
-                    compiled_definition_count(&catalog, &schema.identity().local_path),
-                    "{asset_id}"
-                );
-                // ... and each of them once: no two are the same allocation
-                // (`Rc::ptr_eq`), so the count is one of distinct definitions.
-                let distinct = schema
-                    .definitions
-                    .iter()
-                    .map(Rc::as_ptr)
-                    .collect::<std::collections::BTreeSet<_>>();
-                assert_eq!(distinct.len(), schema.definitions.len(), "{asset_id}");
-                let definitions: Vec<_> = schema.definitions.iter().map(Rc::downgrade).collect();
-                // An empty list would make the check below hold trivially.
-                assert!(!definitions.is_empty(), "{asset_id}");
-                drop(schema);
-                let alive = definitions
-                    .iter()
-                    .filter(|definition| definition.upgrade().is_some())
-                    .count();
-                if alive > 0 {
-                    outliving.push(format!("{asset_id}: {alive} of {}", definitions.len()));
-                }
-            }
-        }
-        assert!(
-            outliving.is_empty(),
-            "definitions outlive the schema: {outliving:?}"
-        );
     }
 
     /// A start tag that lacks a required attribute is the element's error.

@@ -366,8 +366,7 @@ fn report_from_file(
 /// that fails is not kept, so the next call tries again and fails the same
 /// way.
 ///
-/// A compiled schema holds `Rc`s, so a cache never leaves the thread that
-/// made it.
+/// The cache stays on the thread that compiled its schemas.
 #[derive(Default)]
 pub(crate) struct SchemaCache {
     catalog: Option<SchemaCatalog>,

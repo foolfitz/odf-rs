@@ -19,12 +19,12 @@ assets are recorded here.
 ### Validation engine
 
 - **The RELAX NG engine is `relaxng` (relaxng-rust) instead of
-  `oxixml-relaxng`.** Upstream `0349342` treats `^` and `$` in XSD
+  `oxixml-relaxng`.** Upstream `5bcd8b2` treats `^` and `$` in XSD
   patterns as literals so that cell addresses such as `$Sheet1.$A$1`
   match. The pinned fork adds one commit to accept literal brackets in
   `anyURI` queries and fragments
   (`third-party/licenses/crates/relaxng-0.1.0/UPSTREAM-SOURCE.json`).
-  `odfvalidator` reports it as `relaxng 0.1.0 git:41835e1dd4d0`.
+  `odfvalidator` reports it as `relaxng 0.1.0 git:72d1cee9cd35`.
 - **Two kinds of verdict change.** An `xlink:href` the previous engine
   wrongly rejected as `anyURI` is accepted: a fragment
   with non-ASCII characters, unencoded or `%hh` (for example an internal
@@ -46,8 +46,8 @@ assets are recorded here.
   only the first bad attribute of a start tag, so an element with several
   bad attribute values gives one diagnostic instead of one per value.
   Verdicts are not affected.
-- **The engine's compiled grammar is a reference cycle** it never frees;
-  `odf-relaxng` frees it when the compiled schema is dropped.
+- The engine stores grammar definitions in an arena. Dropping the
+  compiled schema releases the arena, including recursive definitions.
 - The `validate` response shape is unchanged (`cause` was already a free
   string), so `capabilities.readContracts.validate` stays 3. Large
   `content.xml` and manifest parts are validated whole; the chunk planners'

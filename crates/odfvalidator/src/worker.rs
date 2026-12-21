@@ -6,8 +6,8 @@
 //! [`crate::conformance_report`] does first, then hands the open file to the
 //! worker and waits for the report: reading and validating never run on the
 //! calling thread. The worker keeps the embedded catalog and the schemas it
-//! compiled, keyed by (version, role), for as long as the validator lives:
-//! those hold `Rc`s, and never leave the worker.
+//! compiled, keyed by (version, role), for as long as the validator lives.
+//! The compiled schemas never leave the worker.
 //!
 //! The handle is `Send` and `Sync`. Calls on one validator from several
 //! threads at the same time open their sources on their own threads, then
