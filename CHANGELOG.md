@@ -13,8 +13,9 @@ assets are recorded here.
   `xml:id` that stops XML parsing still leaves validation undetermined.
   After filtering, ODF 1.1 ignores the extension attribute `xml:id`.
   References to missing IDs remain unchecked.
-- `odfvalidator` and `odfvalidator-capi` are now at 0.4.0. The C header
-  and `odfv_version()` report the same version.
+- `odfvalidator` and `odfvalidator-capi` are now at 0.5.0. The C header
+  and `odfv_version()` report the same version. This release includes
+  the arena-based validator, a larger pattern table and per-part ID checks.
 - The native validator checks formula content against the W3C MathML 3
   grammar, including root formulas. Legacy x-formula parts keep their
   warning.
