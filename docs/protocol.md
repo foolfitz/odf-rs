@@ -422,17 +422,22 @@ the XML.
 The check runs after a valid or invalid verdict from an ODF document
 schema, on the same XML, separately for each root and sub-document part.
 The selected schema must type the attribute as ID in every pattern for
-that element. The table in `crates/odfvalidator/src/conformance/ids/table.rs`
-limits this check to uses verified by duplicate and distinct ID pairs
-against the ODF Toolkit validator. Animation IDs qualify only in strict
-mode for ODF 1.2–1.4. Wildcard content, manifest, signature and MathML
-schemas, and references to missing IDs are outside this check.
+that element. `crates/odfvalidator/src/conformance/ids/table.rs` lists
+these uses; it is generated from the schemas, and each use is confirmed
+by a duplicate and a distinct document against the ODF Toolkit validator.
+Animation IDs count only in strict mode for ODF 1.2–1.4, because the
+Toolkit drops animations when it filters. Wildcard content, manifest,
+signature and MathML schemas, and references to missing IDs are outside
+this check.
 
-Foreign-content filtering runs first. When Xot encounters a repeated
-`xml:id` during parsing, the result remains undetermined with
-`XML_TREE_PARSE_FAILED`. The validator does not retry. For ODF 1.1 in
-both modes, a successful filter is followed by removal of the extension
-attribute `xml:id` from the native conformance copy before validation.
+Foreign-content filtering runs first, so an ID inside dropped content
+does not count. Xot refuses a repeated `xml:id` while it parses, before
+the filter can run. The native validator then filters a copy in which
+that attribute has another name, and restores the name before
+validation. `odf-tool` does not do this: its extended profile still
+reports `XML_TREE_PARSE_FAILED`. For ODF 1.1 in both modes, a successful
+filter is followed by removal of the extension attribute `xml:id` from
+the native conformance copy before validation.
 
 The tool has three separately scoped code vocabularies.
 Each table below lists every variant of the corresponding enum, in

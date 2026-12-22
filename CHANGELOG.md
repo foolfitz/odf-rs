@@ -8,11 +8,14 @@ assets are recorded here.
 ### Native conformance
 
 - The native validator reports `ODF_DUPLICATE_ID` once per repeated ID
-  value in a document part for attribute uses confirmed against the ODF
-  Toolkit validator. The check requires a schema verdict. A duplicate
-  `xml:id` that stops XML parsing still leaves validation undetermined.
-  After filtering, ODF 1.1 ignores the extension attribute `xml:id`.
+  value in a document part. It covers every attribute the schema types as
+  ID (87 elements in ODF 1.2–1.4; 0.5.0 covered 16), except on
+  animations, which the ODF Toolkit validator ignores in extended mode
+  and in ODF 1.1. Each use is confirmed against that validator.
   References to missing IDs remain unchecked.
+- A repeated `xml:id` no longer leaves extended validation undetermined.
+  The foreign-content filter runs first, and only the IDs it keeps are
+  compared. ODF 1.1 ignores the extension attribute `xml:id`.
 - `odfvalidator` and `odfvalidator-capi` are now at 0.5.0. The C header
   and `odfv_version()` report the same version. This release includes
   the arena-based validator, a larger pattern table and per-part ID checks.

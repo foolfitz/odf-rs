@@ -47,7 +47,6 @@ use odf_package::limits::{ExecutionControl, ResourceLimits};
 use odf_package::manifest::{ManifestReport, read_manifest};
 use odf_package::zipraw::{RawEntry, read_raw_zip_with_control};
 use odf_relaxng::{AdapterError, OdfSchema, OdfVersion, SchemaCatalog, SchemaRole, XmlPart};
-use odf_validation::foreign_content::filter_foreign_content;
 use odf_validation::validation::first_office_document_version;
 use odf_xml::xml::preflight_xml_for_part;
 use quick_xml::events::{BytesStart, Event};
@@ -1229,16 +1228,8 @@ impl<R: Read + Seek> Run<'_, R> {
         let filtered;
         let mut rewritten = false;
         let xml = if filter {
-            let mut text = filter_foreign_content(xml, self.control)
-                .map_err(|error| stop_for(error, Some(name)))?
-                .xml;
-            if schema.identity().odf_version == OdfVersion::V1_1
-                && let Some(clean) =
-                    ids::without_legacy_xml_ids(text.as_deref().unwrap_or(xml), self.control)
-                        .map_err(|error| stop_for(error, Some(name)))?
-            {
-                text = Some(clean);
-            }
+            let text = ids::filter(xml, schema.identity().odf_version, self.control)
+                .map_err(|error| stop_for(error, Some(name)))?;
             match text {
                 None => xml,
                 Some(text) => {

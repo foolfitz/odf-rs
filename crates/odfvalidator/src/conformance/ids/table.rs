@@ -5,11 +5,19 @@ use super::{OdfVersion, Rule};
 pub(super) fn rule(version: OdfVersion, uri: &[u8], name: &[u8], filter: bool) -> Option<Rule> {
     use OdfVersion::{V1_1, V1_2, V1_3, V1_4};
     match (version, uri, name) {
+        (V1_1, b"urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0",
+            b"cube" | b"extrude" | b"rotate" | b"scene" | b"sphere")
+            => Some(Rule::Id(b"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0")),
         (V1_1, b"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0",
-            b"frame" | b"page" | b"page-thumbnail" | b"rect")
+            b"caption" | b"circle" | b"connector" | b"control" | b"custom-shape" | b"ellipse" |
+            b"frame" | b"g" | b"line" | b"measure" | b"page" | b"page-thumbnail" | b"path" |
+            b"polygon" | b"polyline" | b"rect" | b"regular-polygon")
             => Some(Rule::Id(b"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0")),
         (V1_1, b"urn:oasis:names:tc:opendocument:xmlns:form:1.0",
-            b"hidden")
+            b"button" | b"checkbox" | b"combobox" | b"date" | b"file" | b"fixed-text" |
+            b"formatted-text" | b"frame" | b"generic-control" | b"grid" | b"hidden" | b"image" |
+            b"image-frame" | b"listbox" | b"number" | b"password" | b"radio" | b"text" |
+            b"textarea" | b"time" | b"value-range")
             => Some(Rule::Id(b"urn:oasis:names:tc:opendocument:xmlns:form:1.0")),
         (V1_1, b"urn:oasis:names:tc:opendocument:xmlns:office:1.0",
             b"meta")
@@ -37,22 +45,42 @@ pub(super) fn rule(version: OdfVersion, uri: &[u8], name: &[u8], filter: bool) -
             b"script")
             => Some(Rule::Wildcard),
         (V1_2 | V1_3 | V1_4, b"urn:oasis:names:tc:opendocument:xmlns:animation:1.0",
-            b"par" | b"seq") if !filter
+            b"audio" | b"command" | b"iterate" | b"par" | b"seq") if !filter
+            => Some(Rule::Id(b"http://www.w3.org/XML/1998/namespace")),
+        (V1_2 | V1_3 | V1_4, b"urn:oasis:names:tc:opendocument:xmlns:chart:1.0",
+            b"chart" | b"data-point" | b"plot-area" | b"series")
+            => Some(Rule::Id(b"http://www.w3.org/XML/1998/namespace")),
+        (V1_2 | V1_3 | V1_4, b"urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0",
+            b"cube" | b"extrude" | b"rotate" | b"scene" | b"sphere")
             => Some(Rule::Id(b"http://www.w3.org/XML/1998/namespace")),
         (V1_2 | V1_3 | V1_4, b"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0",
-            b"frame" | b"page" | b"page-thumbnail" | b"rect")
+            b"a" | b"applet" | b"caption" | b"circle" | b"connector" | b"control" |
+            b"custom-shape" | b"ellipse" | b"floating-frame" | b"frame" | b"g" | b"image" |
+            b"line" | b"measure" | b"object" | b"object-ole" | b"page" | b"page-thumbnail" |
+            b"path" | b"plugin" | b"polygon" | b"polyline" | b"rect" | b"regular-polygon" |
+            b"text-box")
             => Some(Rule::Id(b"http://www.w3.org/XML/1998/namespace")),
         (V1_2 | V1_3 | V1_4, b"urn:oasis:names:tc:opendocument:xmlns:form:1.0",
-            b"hidden")
+            b"button" | b"checkbox" | b"combobox" | b"date" | b"file" | b"fixed-text" |
+            b"formatted-text" | b"frame" | b"generic-control" | b"grid" | b"hidden" | b"image" |
+            b"image-frame" | b"listbox" | b"number" | b"password" | b"radio" | b"text" |
+            b"textarea" | b"time" | b"value-range")
             => Some(Rule::Id(b"http://www.w3.org/XML/1998/namespace")),
         (V1_2 | V1_3 | V1_4, b"urn:oasis:names:tc:opendocument:xmlns:office:1.0",
             b"annotation")
             => Some(Rule::Id(b"http://www.w3.org/XML/1998/namespace")),
+        (V1_2 | V1_3 | V1_4, b"urn:oasis:names:tc:opendocument:xmlns:presentation:1.0",
+            b"sound")
+            => Some(Rule::Id(b"http://www.w3.org/XML/1998/namespace")),
         (V1_2 | V1_3 | V1_4, b"urn:oasis:names:tc:opendocument:xmlns:table:1.0",
-            b"table" | b"table-cell")
+            b"covered-table-cell" | b"table" | b"table-cell" | b"table-column" | b"table-row")
             => Some(Rule::Id(b"http://www.w3.org/XML/1998/namespace")),
         (V1_2 | V1_3 | V1_4, b"urn:oasis:names:tc:opendocument:xmlns:text:1.0",
-            b"bookmark" | b"changed-region" | b"list" | b"list-item" | b"meta" | b"p")
+            b"alphabetical-index" | b"bibliography" | b"bookmark" | b"bookmark-start" |
+            b"changed-region" | b"h" | b"illustration-index" | b"index-title" | b"list" |
+            b"list-header" | b"list-item" | b"meta" | b"meta-field" | b"numbered-paragraph" |
+            b"object-index" | b"p" | b"section" | b"table-index" | b"table-of-content" |
+            b"user-index")
             => Some(Rule::Id(b"http://www.w3.org/XML/1998/namespace")),
         _ => None,
     }

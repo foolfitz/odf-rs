@@ -1,16 +1,21 @@
 //! ID uniqueness in a single ODF document part. The schema supplies the
 //! types. The table includes only ID uses confirmed by JAR fixture pairs.
+//! The foreign-content filter for the same parts is here too, because it
+//! must not stop at a repeated ID.
 
 use super::{ConformanceDiagnostic, Region, in_namespace, new_diagnostic};
 use odf_package::diagnostic::PackageError;
 use odf_package::limits::ExecutionControl;
 use odf_relaxng::OdfVersion;
+use odf_validation::foreign_content::filter_foreign_content;
 use quick_xml::events::Event;
 use quick_xml::name::{Namespace, ResolveResult};
 use quick_xml::reader::{NsReader, Reader};
 use std::collections::BTreeMap;
 
 mod table;
+
+const XML_ID: &str = "xml:id";
 
 enum Rule {
     Id(&'static [u8]),
@@ -111,14 +116,80 @@ pub(super) fn check(
     Ok(())
 }
 
-// The JAR filters xml:id as an extension attribute in ODF 1.1. Do this
-// only after the shared filter succeeds, so Xot parse failures still stop
-// validation. Use the original bytes for all other names and values.
-pub(super) fn without_legacy_xml_ids(
+/// The shared foreign-content filter, for a part that may repeat an
+/// `xml:id` and, in ODF 1.1, without that attribute.
+///
+/// Xot refuses a repeated `xml:id` while it parses, before the filter can
+/// drop foreign content. If that parse fails, filter a copy in which the
+/// attribute has a name Xot gives no meaning, then restore the name.
+/// Uniqueness is left to `check`, which sees only what the filter kept.
+/// The preflight has already refused one element with the attribute twice.
+///
+/// The JAR treats `xml:id` as an extension attribute in ODF 1.1, so there
+/// it is removed after the filter succeeds.
+pub(super) fn filter(
     xml: &str,
+    version: OdfVersion,
     control: &ExecutionControl,
 ) -> Result<Option<String>, PackageError> {
-    if !xml.contains("xml:id") {
+    let (text, alias) = match filter_foreign_content(xml, control) {
+        Ok(filtered) => (filtered.xml, None),
+        Err(error) => {
+            if error.diagnostic().code != "XML_TREE_PARSE_FAILED" {
+                return Err(error);
+            }
+            let alias = unused_name(xml, control)?;
+            let Some(masked) = replace_attribute(xml, XML_ID, &alias, control)? else {
+                return Err(error);
+            };
+            (filter_foreign_content(&masked, control)?.xml, Some(alias))
+        }
+    };
+    // If nothing was filtered, the caller's own text keeps its names.
+    let id = match (&text, &alias) {
+        (Some(_), Some(alias)) => alias,
+        _ => XML_ID,
+    };
+    let rename = if version == OdfVersion::V1_1 {
+        ""
+    } else {
+        XML_ID
+    };
+    if id == rename {
+        return Ok(text);
+    }
+    Ok(replace_attribute(text.as_deref().unwrap_or(xml), id, rename, control)?.or(text))
+}
+
+/// A short attribute name that starts like `xml:id` and does not occur in
+/// `xml`. It takes linear time, however many such names the text holds.
+pub(super) fn unused_name(xml: &str, control: &ExecutionControl) -> Result<String, PackageError> {
+    let prefix = format!("{XML_ID}_");
+    // Each occurrence takes at most one number, so one more number than
+    // there are occurrences leaves one free.
+    let mut taken = vec![false; xml.matches(&prefix).count() + 1];
+    for (at, _) in xml.match_indices(&prefix) {
+        control.check()?;
+        let rest = &xml[at + prefix.len()..];
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let number = rest[..digits].parse::<usize>().ok();
+        if let Some(slot) = number.and_then(|number| taken.get_mut(number)) {
+            *slot = true;
+        }
+    }
+    let free = taken.iter().position(|taken| !taken).unwrap_or_default();
+    Ok(format!("{prefix}{free}"))
+}
+
+/// `xml` with every attribute named `name` renamed, or removed if `rename`
+/// is empty; `None` if there is none. All other bytes are unchanged.
+fn replace_attribute(
+    xml: &str,
+    name: &str,
+    rename: &str,
+    control: &ExecutionControl,
+) -> Result<Option<String>, PackageError> {
+    if !xml.contains(name) {
         return Ok(None);
     }
     let failed = || PackageError::code("XML_TREE_PARSE_FAILED");
@@ -132,20 +203,24 @@ pub(super) fn without_legacy_xml_ids(
             Event::Start(start) | Event::Empty(start) => start,
             _ => continue,
         };
-        let Some(id) = start.try_get_attribute("xml:id").map_err(|_| failed())? else {
+        let Some(id) = start.try_get_attribute(name).map_err(|_| failed())? else {
             continue;
         };
-        // The slice reader borrows both slices from xml. Skip from the
-        // name through the closing quote, leaving surrounding space intact.
+        // The slice reader borrows both slices from xml.
         let offset = |ptr: *const u8| {
             ptr.addr()
                 .checked_sub(xml.as_ptr().addr())
                 .ok_or_else(failed)
         };
-        let from = offset(id.key.as_ref().as_ptr())?;
-        let quote = offset(id.value.as_ptr_range().end)?;
-        out.push_str(xml.get(cursor..from).ok_or_else(failed)?);
-        cursor = quote + 1;
+        let key = id.key.as_ref().as_ptr_range();
+        out.push_str(xml.get(cursor..offset(key.start)?).ok_or_else(failed)?);
+        out.push_str(rename);
+        cursor = if rename.is_empty() {
+            // Skip through the closing quote, leaving surrounding space.
+            offset(id.value.as_ptr_range().end)? + 1
+        } else {
+            offset(key.end)?
+        };
     }
     if cursor == 0 {
         return Ok(None);

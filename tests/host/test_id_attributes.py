@@ -65,30 +65,18 @@ def derive(schema):
                 elif pattern.find(RNG + "anyName") is not None:
                     wildcard.add(name)
 
-    # Intersect schema IDs with the combinations confirmed by a JAR
-    # duplicate/distinct pair. A new schema ID is not automatically eligible.
-    version = schema.parent.name
-    approved = {
-        "draw:frame", "draw:page", "draw:page-thumbnail", "draw:rect", "form:hidden",
-        "office:annotation", "text:changed-region",
-    }
-    if version in ("1.2", "1.3", "1.4"):
-        approved.update({
-            "anim:par", "anim:seq", "table:table", "table:table-cell",
-            "text:bookmark", "text:list", "text:list-item", "text:meta", "text:p",
-        })
-    assert not approved & wildcard, approved & wildcard
+    # Every ID the schemas type is confirmed by a JAR duplicate/distinct
+    # pair, except ODF 1.1 animations: the JAR filters them in both modes.
+    # A schema change alters the table, so new uses need new pairs.
+    anim = "anim:" if schema.parent.name == "1.1" else None
     result = {expand(name): "" for name in wildcard}
-    if version == "1.1":
-        for element in approved:
-            family = element.split(":")[0]
-            attr = {"form": "form:id", "text": "text:id"}.get(family, "draw:id")
-            assert kinds[element, attr] == {True}
-            result[expand(element)] = expand(attr)[0]
-    elif version in ("1.2", "1.3", "1.4"):
-        for element in approved:
-            assert kinds[element, "xml:id"] == {True}
-            result[expand(element)] = expand("xml:id")[0]
+    for (element, attribute), typed in kinds.items():
+        assert len(typed) == 1, (element, attribute)
+        if typed == {False} or (anim and element.startswith(anim)):
+            continue
+        # The check looks for the local name "id" in one namespace.
+        assert attribute.endswith(":id") and expand(element) not in result, (element, attribute)
+        result[expand(element)] = expand(attribute)[0]
     return result
 
 

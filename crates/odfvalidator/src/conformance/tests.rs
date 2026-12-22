@@ -3301,7 +3301,6 @@ fn duplicate_id_scope_is_one_part() {
 
 #[test]
 fn duplicate_id_uses_filtered_content() {
-    // Use draw:id here. Duplicate xml:id would stop in Xot before filtering.
     let shape =
         r#"<draw:rect draw:id="a" svg:x="0cm" svg:y="0cm" svg:width="1cm" svg:height="1cm"/>"#;
     let body = format!(
@@ -3344,10 +3343,6 @@ fn duplicate_id_reports_each_repeated_value_once_in_a_subdocument() {
     );
     for mode in [strict(), extended()] {
         let report = package_report(&entries, mode);
-        if mode.conformance == Conformance::Extended {
-            assert_stopped(&report, UndeterminedKind::Other, "XML_TREE_PARSE_FAILED");
-            continue;
-        }
         assert_status(&report, Status::Invalid);
         assert_eq!(
             findings(&report),
@@ -3376,12 +3371,9 @@ fn duplicate_id_skips_wildcard_descendants() {
     );
     let xml = content_with("1.4", p).replace("<office:body>", &scripts);
     let entries = with(document("1.4"), Entry::stored("content.xml", xml));
-    assert_status(&package_report(&entries, strict()), Status::Valid);
-    assert_stopped(
-        &package_report(&entries, extended()),
-        UndeterminedKind::Other,
-        "XML_TREE_PARSE_FAILED",
-    );
+    for mode in [strict(), extended()] {
+        assert_status(&package_report(&entries, mode), Status::Valid);
+    }
 }
 
 #[test]
@@ -3513,8 +3505,10 @@ fn duplicate_id_legacy_families_follow_the_jar() {
 fn duplicate_id_xml_id_in_legacy_text() {
     for mode in [strict(), extended()] {
         let same = r#"<text:p xml:id="a"/><text:p xml:id="a"/>"#;
-        let report = package_report(&id_document("1.1", same), mode);
-        assert_stopped(&report, UndeterminedKind::Other, "XML_TREE_PARSE_FAILED");
+        assert_status(
+            &package_report(&id_document("1.1", same), mode),
+            Status::Valid,
+        );
 
         let distinct = r#"<text:p xml:id="a"/><text:p xml:id="b"/>"#;
         assert_status(
@@ -3531,33 +3525,165 @@ fn duplicate_id_xml_id_in_legacy_text() {
 }
 
 #[test]
-fn duplicate_id_modern_families_require_a_schema_verdict() {
+fn duplicate_id_modern_families_follow_the_jar() {
+    let shape = |name: &str, attributes: &str| {
+        format!(
+            r#"<text:p xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"><draw:{name} {attributes}/></text:p>"#
+        )
+    };
+    let place = r#"svg:x="0cm" svg:y="0cm" svg:width="1cm" svg:height="1cm""#;
+    let line = r#"svg:x1="0cm" svg:y1="0cm" svg:x2="1cm" svg:y2="1cm""#;
+    // One document holds every family. Each repeats, or does not repeat,
+    // the ID of a paragraph of its own.
+    let families = |other: &str| {
+        let id = |n: usize| format!(r#"xml:id="{other}{n}""#);
+        [
+            format!("<text:p {}/>", id(0)),
+            format!(r#"<text:h text:outline-level="1" {}/>"#, id(1)),
+            format!(
+                r#"<text:section text:name="s" {}><text:p/></text:section>"#,
+                id(2)
+            ),
+            format!(
+                "<text:list><text:list-header {}><text:p/></text:list-header></text:list>",
+                id(3)
+            ),
+            format!(
+                r#"<table:table table:name="t" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><table:table-column/><table:table-row {}><table:table-cell/></table:table-row></table:table>"#,
+                id(4)
+            ),
+            shape("rect", &format!("{} {place}", id(5))),
+            shape("frame", &format!("{} {place}", id(6))),
+            shape("page-thumbnail", &format!("{} {place}", id(7))),
+            shape("custom-shape", &format!("{} {place}", id(8))),
+            shape("ellipse", &format!("{} {place}", id(9))),
+            shape("line", &format!("{} {line}", id(10))),
+            shape("g", &id(11)),
+        ]
+    };
     for version in ["1.2", "1.3", "1.4"] {
         for other in ["b", "a"] {
-            let rect = rectangles(r#"xml:id="a""#, &format!(r#"xml:id="{other}""#));
-            let p = format!(r#"<text:p xml:id="a"/><text:p xml:id="{other}"/>"#);
-            for entries in [
-                id_document(version, &p),
-                id_document(version, &rect),
-                id_document(version, &rect.replace("d:rect", "d:frame")),
-                id_document(version, &rect.replace("d:rect", "d:page-thumbnail")),
-                page_ids(version, other),
-                animation_ids(version, other),
+            let families = families(other);
+            let body = (0..families.len())
+                .map(|n| format!(r#"<text:p xml:id="a{n}"/>"#))
+                .chain(families.iter().cloned())
+                .collect::<String>();
+            for (entries, repeated, in_extended) in [
+                (id_document(version, &body), families.len(), true),
+                (page_ids(version, other), 1, true),
+                // The JAR drops animations when it filters.
+                (animation_ids(version, other), 1, false),
             ] {
-                let strict_report = package_report(&entries, strict());
-                let extended_report = package_report(&entries, extended());
-                if other == "a" {
-                    assert_duplicate_id(&strict_report);
-                    assert_stopped(
-                        &extended_report,
-                        UndeterminedKind::Other,
-                        "XML_TREE_PARSE_FAILED",
+                for mode in [strict(), extended()] {
+                    let report = package_report(&entries, mode);
+                    let counts = in_extended || mode.conformance == Conformance::Strict;
+                    let expected = if other == "a" && counts { repeated } else { 0 };
+                    let codes = report
+                        .diagnostics
+                        .iter()
+                        .map(|diagnostic| diagnostic.code.as_str())
+                        .collect::<Vec<_>>();
+                    assert_eq!(
+                        codes,
+                        vec!["ODF_DUPLICATE_ID"; expected],
+                        "{}",
+                        json(&report)
                     );
-                } else {
-                    assert_status(&strict_report, Status::Valid);
-                    assert_status(&extended_report, Status::Valid);
+                    let status = if expected > 0 {
+                        Status::Invalid
+                    } else {
+                        Status::Valid
+                    };
+                    assert_status(&report, status);
                 }
             }
+        }
+    }
+}
+
+// Xot stops at a repeated xml:id before the filter runs. The filter still
+// has to decide what counts, and to leave every other name and value alone.
+#[test]
+fn duplicate_id_is_judged_after_filtering() {
+    let p = r#"<text:p xml:id="a"/>"#;
+    let foreign = |keep: bool, content: &str| {
+        format!(
+            r#"<x:f xmlns:x="urn:example:foreign" office:process-content="{keep}">{content}</x:f>"#
+        )
+    };
+    for (body, repeated) in [
+        (format!("{p}{}", foreign(false, p)), false),
+        (format!("{p}{}", foreign(true, p)), true),
+        (format!("{p}{p}{}", foreign(false, "x")), true),
+        // Elements with content, and any white space around the attribute.
+        (r#"<text:p xml:id="a">x</text:p>"#.repeat(2), true),
+        ("<text:p\nxml:id\t=\r\n'a'>x</text:p>".repeat(2), true),
+        (format!("{}{p}", foreign(false, &format!("{p}{p}"))), false),
+    ] {
+        let report = package_report(&id_document("1.4", &body), extended());
+        if repeated {
+            assert_status(&report, Status::Invalid);
+            assert_eq!(report.diagnostics.len(), 1, "{}", json(&report));
+            assert_eq!(report.diagnostics[0].code, "ODF_DUPLICATE_ID");
+            let rewritten = body.contains("x:f");
+            assert_eq!(report.diagnostics[0].line.is_none(), rewritten);
+        } else {
+            assert_status(&report, Status::Valid);
+        }
+    }
+    // ODF 1.1 drops the attribute under its temporary name too.
+    let legacy = format!("{p}{p}{}", foreign(false, "x"));
+    for mode in [strict(), extended()] {
+        assert_status(
+            &package_report(&id_document("1.1", &legacy), mode),
+            Status::Valid,
+        );
+    }
+
+    // The same words in text, in values and as a real attribute name.
+    let text = format!(
+        r#"{p}<text:p text:style-name="S">xml:id_0 xml:id="a" xml:id&#95;1</text:p>{}"#,
+        foreign(false, p)
+    );
+    assert_status(
+        &package_report(&id_document("1.4", &text), extended()),
+        Status::Valid,
+    );
+    let named = format!(r#"{p}<text:p xml:id_0="a"/>{}"#, foreign(false, p));
+    let report = package_report(&id_document("1.4", &named), extended());
+    assert_status(&report, Status::Invalid);
+    assert!(has_code(&report, "ODF_SCHEMA_INVALID"), "{}", json(&report));
+
+    // The temporary name is free, and stays short whatever the text holds.
+    for (text, name) in [
+        (String::new(), "xml:id_0"),
+        (format!("xml:id{}", "_".repeat(100_000)), "xml:id_0"),
+        (
+            "xml:id_0 xml:id_01 xml:id_1x xml:id_3".to_owned(),
+            "xml:id_2",
+        ),
+    ] {
+        let control = ExecutionControl::default();
+        assert_eq!(ids::unused_name(&text, &control).unwrap(), name);
+    }
+
+    // One element with the attribute twice is malformed, not a repeated ID.
+    for twice in [
+        r#"<text:p xml:id="a" xml:id="a"/>"#,
+        r#"<text:p xml:id="a" xmlns:y="http://www.w3.org/XML/1998/namespace" y:id="a"/>"#,
+    ] {
+        let body = format!("{p}{p}{twice}");
+        for mode in [strict(), extended()] {
+            let report = package_report(&id_document("1.4", &body), mode);
+            assert_ne!(report.status, Status::Valid, "{}", json(&report));
+            assert!(
+                report
+                    .diagnostics
+                    .iter()
+                    .all(|diagnostic| diagnostic.code.starts_with("XML_")),
+                "{}",
+                json(&report)
+            );
         }
     }
 }
@@ -3570,7 +3696,7 @@ fn page_and_animation_ids(other: &str) -> Vec<Entry> {
 }
 
 // A page and a nested animation share the same XML ID space in strict
-// ODF 1.4. Extended mode must still stop if parsing fails before filtering.
+// ODF 1.4. Extended mode ignores the animation, as the JAR does.
 #[test]
 fn duplicate_id_page_and_animation_share_one_part() {
     for other in ["b", "a"] {
@@ -3579,11 +3705,10 @@ fn duplicate_id_page_and_animation_share_one_part() {
         let filtered = package_report(&entries, extended());
         if other == "a" {
             assert_duplicate_id(&report);
-            assert_stopped(&filtered, UndeterminedKind::Other, "XML_TREE_PARSE_FAILED");
         } else {
             assert_status(&report, Status::Valid);
-            assert_status(&filtered, Status::Valid);
         }
+        assert_status(&filtered, Status::Valid);
     }
 }
 
