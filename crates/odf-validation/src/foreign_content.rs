@@ -285,16 +285,18 @@ impl Filter<'_> {
     }
 
     /// Phase two: apply. Foreign elements are processed **in reverse
-    /// order**, so nested ones are finished before their ancestors.
+    /// order**.
     fn apply(&mut self, xot: &mut Xot) -> Result<()> {
         for node in std::mem::take(&mut self.strip) {
             self.strip_foreign_attributes(xot, node);
         }
+        // Left on, every removed element copies the text on both sides of it
+        // into one node, which is quadratic. Neighbouring text nodes
+        // serialize to the same bytes as one node.
+        xot.set_text_consolidation(false);
         for entry in std::mem::take(&mut self.foreign).into_iter().rev() {
+            self.control.check()?;
             if entry.keep_content {
-                // Take `first_child` one at a time: `insert_before` may
-                // merge and free a text node right after it moves, so
-                // the children cannot be collected into a list up front.
                 // Each iteration removes one child, so this loop is
                 // guaranteed to terminate.
                 while let Some(child) = xot.first_child(entry.node) {
@@ -446,6 +448,48 @@ mod tests {
         r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#,
         r#">"#,
     );
+
+    #[test]
+    fn a_cancel_stops_the_second_phase() {
+        let mut xot = Xot::new();
+        let document = xot
+            .parse(&format!(
+                "{HEADER}<text:p>a<loext:x/>b</text:p></office:document-content>"
+            ))
+            .unwrap();
+        let root = xot.document_element(document).unwrap();
+        let control = control();
+        let mut filter = Filter {
+            rules: Rules::Schemas,
+            control: &control,
+            elements: 0,
+            attributes: 0,
+            namespaces: BTreeSet::new(),
+            foreign: Vec::new(),
+            strip: Vec::new(),
+        };
+        filter.decide(&xot, root, false).unwrap();
+        control
+            .cancellation_handle()
+            .store(true, std::sync::atomic::Ordering::Release);
+        let error = filter.apply(&mut xot).unwrap_err();
+        assert_eq!(error.diagnostic().code, "CANCELLED");
+    }
+
+    /// Text split by many foreign elements: 20 seconds and more when each
+    /// removal copied the text on both sides of it.
+    #[test]
+    fn text_split_by_many_foreign_elements_is_filtered_in_linear_time() {
+        let cell = "<loext:x/>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+        let xml = format!(
+            "{HEADER}<text:p>{}</text:p></office:document-content>",
+            cell.repeat(150_000)
+        );
+        let started = std::time::Instant::now();
+        let filtered = filter(&xml).xml.unwrap();
+        assert!(started.elapsed().as_secs() < 15, "{:?}", started.elapsed());
+        assert!(filtered.contains(&format!("<text:p>{}</text:p>", "x".repeat(32 * 150_000))));
+    }
 
     /// Extracts the content between `<text:p>…</text:p>`.
     ///

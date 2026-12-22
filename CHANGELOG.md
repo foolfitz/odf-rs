@@ -27,6 +27,10 @@ assets are recorded here.
   - A document of which only Basic libraries, pictures or other entries
     the report does not read are encrypted is validated. One whose own
     content is encrypted stays undetermined.
+- The foreign-content filter, also behind `odf-tool`'s `extended-odf`
+  profile, takes linear time on text split by many foreign elements and
+  checks the deadline while it removes them. A 19 KB package could hold it
+  for 20 seconds.
 - `odfvalidator` and `odfvalidator-capi` are now at 0.5.2. The C header
   and `odfv_version()` report the same version. 0.5.0 introduced the
   arena-based validator, a larger pattern table and per-part ID checks;
