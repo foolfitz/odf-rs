@@ -38,12 +38,24 @@ pub struct ManifestEntry {
 /// Callers must not pass any other ODF XML stream into this function;
 /// this module does not provide a writer.
 pub fn read_manifest<R: BufRead>(input: R, max_file_entries: u64) -> Result<ManifestReport> {
+    read_manifest_with_namespaces(input, max_file_entries, MAX_NAMESPACE_DECLARATIONS)
+}
+
+/// [`read_manifest`] with another limit on the namespace declarations of
+/// one element. Beyond the limit a manifest is `ODF_MANIFEST_XML_INVALID`,
+/// so a caller that has to tell a limit from a mistake checks it first.
+#[doc(hidden)]
+pub fn read_manifest_with_namespaces<R: BufRead>(
+    input: R,
+    max_file_entries: u64,
+    max_namespace_declarations: usize,
+) -> Result<ManifestReport> {
     let mut reader = NsReader::from_reader(input);
     reader.config_mut().check_comments = true;
     reader.config_mut().check_end_names = true;
     reader
         .resolver_mut()
-        .set_max_declarations_per_element(MAX_NAMESPACE_DECLARATIONS);
+        .set_max_declarations_per_element(max_namespace_declarations);
 
     let mut buffer = Vec::new();
     let mut file_entries: Vec<ManifestEntry> = Vec::new();
@@ -356,6 +368,25 @@ mod tests {
                 .unwrap_err()
                 .to_string(),
             "LIMIT_MANIFEST_ENTRY_COUNT_EXCEEDED"
+        );
+    }
+
+    #[test]
+    fn read_manifest_still_refuses_65_namespace_declarations() {
+        let xml = |count: usize| {
+            let more = (1..count)
+                .map(|i| format!(" xmlns:n{i}='u:{i}'"))
+                .collect::<String>();
+            format!(
+                "<m:manifest xmlns:m='urn:oasis:names:tc:opendocument:xmlns:manifest:1.0'{more}></m:manifest>"
+            )
+        };
+        assert!(read_manifest(xml(64).as_bytes(), 10).is_ok());
+        assert_eq!(
+            read_manifest(xml(65).as_bytes(), 10)
+                .unwrap_err()
+                .to_string(),
+            "ODF_MANIFEST_XML_INVALID"
         );
     }
 }

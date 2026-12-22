@@ -164,8 +164,8 @@ pub const ENGINE_LIMIT_ATTRIBUTES: &str = "ENGINE_LIMIT_ATTRIBUTES";
 /// The cause when the engine stopped at its limit on the length of one
 /// attribute value (8 MiB).
 pub const ENGINE_LIMIT_ATTRIBUTE_VALUE: &str = "ENGINE_LIMIT_ATTRIBUTE_VALUE";
-/// The cause when the engine stopped at its limit on the length of one text
-/// node (8 MiB).
+/// The cause when the engine stopped at its limit on the length of typed text
+/// between two tags (8 MiB).
 pub const ENGINE_LIMIT_TEXT: &str = "ENGINE_LIMIT_TEXT";
 /// The cause when the engine stopped at its limit on element nesting
 /// (1,024).

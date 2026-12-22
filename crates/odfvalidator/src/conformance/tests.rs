@@ -130,6 +130,19 @@ struct Entry {
     size: u32,
     local_extra: Vec<u8>,
     central_extra: Vec<u8>,
+    form: Form,
+}
+
+/// How an entry's headers are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Form {
+    /// Both headers say the same, whatever `flags` says.
+    Plain,
+    /// As fflate streams: the sizes and the CRC-32 are in a data descriptor
+    /// that only the local header announces.
+    LocalDescriptor,
+    /// ZIP64 in both headers, with a 24-byte data descriptor.
+    Zip64,
 }
 
 impl Entry {
@@ -144,6 +157,7 @@ impl Entry {
             size: u32::try_from(data.len()).unwrap(),
             local_extra: Vec::new(),
             central_extra: Vec::new(),
+            form: Form::Plain,
         }
     }
 
@@ -217,6 +231,11 @@ impl Entry {
         self.central_extra = extra.to_vec();
         self
     }
+
+    fn form(mut self, form: Form) -> Self {
+        self.form = form;
+        self
+    }
 }
 
 /// A raw deflate stream of `data`, ended as `flush` says.
@@ -244,52 +263,109 @@ fn crc32(data: &[u8]) -> u32 {
 }
 
 fn zip(entries: &[Entry]) -> Vec<u8> {
+    zip_with_end(entries, false)
+}
+
+/// [`zip`], with a ZIP64 end record that has every value if `zip64`.
+fn zip_with_end(entries: &[Entry], zip64: bool) -> Vec<u8> {
     let u16le = |value: usize| u16::try_from(value).unwrap().to_le_bytes();
     let mut out = Vec::new();
     let mut central = Vec::new();
     for entry in entries {
         let offset = u32::try_from(out.len()).unwrap();
+        let packed = u32::try_from(entry.payload.len()).unwrap();
+        let mut local = (entry.flags, entry.crc32, packed, entry.size);
+        let mut in_central = (entry.flags, packed, entry.size, offset);
+        let mut local_extra = entry.local_extra.clone();
+        let mut central_extra = entry.central_extra.clone();
+        let mut descriptor = Vec::new();
+        if entry.form != Form::Plain {
+            local = (entry.flags | 8, 0, 0, 0);
+            descriptor.extend_from_slice(&0x0807_4b50_u32.to_le_bytes());
+            descriptor.extend_from_slice(&entry.crc32.to_le_bytes());
+        }
+        if entry.form == Form::LocalDescriptor {
+            descriptor.extend_from_slice(&packed.to_le_bytes());
+            descriptor.extend_from_slice(&entry.size.to_le_bytes());
+        }
+        if entry.form == Form::Zip64 {
+            let (packed, size) = (u64::from(packed), u64::from(entry.size));
+            descriptor.extend_from_slice(&packed.to_le_bytes());
+            descriptor.extend_from_slice(&size.to_le_bytes());
+            (local.2, local.3) = (u32::MAX, u32::MAX);
+            local_extra.extend_from_slice(&[1, 0, 16, 0]);
+            local_extra.extend_from_slice(&[0; 16]);
+            in_central = (entry.flags | 8, u32::MAX, u32::MAX, u32::MAX);
+            central_extra.extend_from_slice(&[1, 0, 24, 0]);
+            for value in [size, packed, u64::from(offset)] {
+                central_extra.extend_from_slice(&value.to_le_bytes());
+            }
+        }
         let header = |signature: u32, out: &mut Vec<u8>| {
             out.extend_from_slice(&signature.to_le_bytes());
         };
         // Local header.
         header(0x0403_4b50, &mut out);
         out.extend_from_slice(&20_u16.to_le_bytes()); // version needed
-        out.extend_from_slice(&entry.flags.to_le_bytes());
+        out.extend_from_slice(&local.0.to_le_bytes());
         out.extend_from_slice(&entry.method.to_le_bytes());
         out.extend_from_slice(&0_u16.to_le_bytes()); // time
         out.extend_from_slice(&0x21_u16.to_le_bytes()); // date: 1980-01-01
-        out.extend_from_slice(&entry.crc32.to_le_bytes());
-        out.extend_from_slice(&u32::try_from(entry.payload.len()).unwrap().to_le_bytes());
-        out.extend_from_slice(&entry.size.to_le_bytes());
+        out.extend_from_slice(&local.1.to_le_bytes());
+        out.extend_from_slice(&local.2.to_le_bytes());
+        out.extend_from_slice(&local.3.to_le_bytes());
         out.extend_from_slice(&u16le(entry.name.len()));
-        out.extend_from_slice(&u16le(entry.local_extra.len()));
+        out.extend_from_slice(&u16le(local_extra.len()));
         out.extend_from_slice(entry.name.as_bytes());
-        out.extend_from_slice(&entry.local_extra);
+        out.extend_from_slice(&local_extra);
         out.extend_from_slice(&entry.payload);
+        out.extend_from_slice(&descriptor);
         // Central header.
         header(0x0201_4b50, &mut central);
         central.extend_from_slice(&20_u16.to_le_bytes()); // made by: MS-DOS
         central.extend_from_slice(&20_u16.to_le_bytes());
-        central.extend_from_slice(&entry.flags.to_le_bytes());
+        central.extend_from_slice(&in_central.0.to_le_bytes());
         central.extend_from_slice(&entry.method.to_le_bytes());
         central.extend_from_slice(&0_u16.to_le_bytes());
         central.extend_from_slice(&0x21_u16.to_le_bytes());
         central.extend_from_slice(&entry.crc32.to_le_bytes());
-        central.extend_from_slice(&u32::try_from(entry.payload.len()).unwrap().to_le_bytes());
-        central.extend_from_slice(&entry.size.to_le_bytes());
+        central.extend_from_slice(&in_central.1.to_le_bytes());
+        central.extend_from_slice(&in_central.2.to_le_bytes());
         central.extend_from_slice(&u16le(entry.name.len()));
-        central.extend_from_slice(&u16le(entry.central_extra.len()));
+        central.extend_from_slice(&u16le(central_extra.len()));
         central.extend_from_slice(&0_u16.to_le_bytes()); // comment
         central.extend_from_slice(&0_u16.to_le_bytes()); // disk
         central.extend_from_slice(&0_u16.to_le_bytes()); // internal attributes
         central.extend_from_slice(&0_u32.to_le_bytes()); // external attributes
-        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(&in_central.3.to_le_bytes());
         central.extend_from_slice(entry.name.as_bytes());
-        central.extend_from_slice(&entry.central_extra);
+        central.extend_from_slice(&central_extra);
     }
     let central_offset = u32::try_from(out.len()).unwrap();
     out.extend_from_slice(&central);
+    if zip64 {
+        let record = out.len() as u64;
+        out.extend_from_slice(&0x0606_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&44_u64.to_le_bytes());
+        out.extend_from_slice(&[45, 0, 45, 0]); // made by, needed
+        out.extend_from_slice(&[0; 8]); // disks
+        for value in [
+            entries.len() as u64,
+            entries.len() as u64,
+            central.len() as u64,
+            u64::from(central_offset),
+        ] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&0x0706_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&record.to_le_bytes());
+        out.extend_from_slice(&1_u32.to_le_bytes());
+        out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&[0xff; 16]);
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        return out;
+    }
     out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
     out.extend_from_slice(&0_u16.to_le_bytes());
     out.extend_from_slice(&0_u16.to_le_bytes());
@@ -760,6 +836,131 @@ fn row_1_an_entry_that_is_not_read_is_checked_by_its_headers_only() {
     assert!(report.diagnostics.is_empty(), "{}", json(&report));
 }
 
+/// The forms the raw reader reads for validation only. What each one needs
+/// is tested in `odf_package::zipraw`; here, that the report uses them.
+#[test]
+fn row_1_the_zip_forms_other_writers_produce_are_validated() {
+    let schemas = &mut SchemaCache::default();
+    let mut verdict = |bytes: Vec<u8>, options: ConformanceOptions| {
+        let control = ExecutionControl::new(options.deadline);
+        report_from_reader(&mut Cursor::new(bytes), &options, &control, schemas)
+    };
+    // Every entry, but in the ZIP64 form not `mimetype`, which may have no
+    // extra field.
+    let written = |form: Form, content_xml: &str| {
+        document("1.3")
+            .into_iter()
+            .map(|entry| match entry.name.as_str() {
+                MIMETYPE if form == Form::Zip64 => entry,
+                "content.xml" => Entry::deflated("content.xml", content_xml).form(form),
+                _ => entry.form(form),
+            })
+            .collect::<Vec<_>>()
+    };
+    let bad = content_with("1.3", "<text:no-such-element/>");
+    for (form, zip64_end) in [
+        (Form::LocalDescriptor, false),
+        (Form::Zip64, false),
+        (Form::Zip64, true),
+        (Form::Plain, true),
+    ] {
+        let label = format!("{form:?} {zip64_end}");
+        let good = zip_with_end(&written(form, &content("1.3")), zip64_end);
+        for options in [strict(), extended()] {
+            let report = verdict(good.clone(), options);
+            assert_status(&report, Status::Valid);
+            assert_eq!(validated(&report).len(), 3, "{label}");
+            // Reading the package is not finding it valid.
+            let bad = zip_with_end(&written(form, &bad), zip64_end);
+            let report = verdict(bad, options);
+            assert_status(&report, Status::Invalid);
+            assert!(has_code(&report, "ODF_SCHEMA_INVALID"), "{label}");
+        }
+        // Only the validator reads them.
+        assert!(
+            odf_package::zipraw::read_raw_zip(&mut Cursor::new(good)).is_err(),
+            "{label}"
+        );
+    }
+    // The ZIP64 field in the mimetype entry's header is an extra field.
+    let entries = with(
+        document("1.3"),
+        Entry::stored(MIMETYPE, TEXT).form(Form::Zip64),
+    );
+    let report = package_report(&entries, strict());
+    assert_status(&report, Status::Invalid);
+    assert!(has_code(&report, "ODF_MIMETYPE_EXTRA_FIELD"));
+    // An entry with neither its descriptor nor ZIP64 sizes to go by.
+    let mut bytes = zip(&written(Form::LocalDescriptor, &content("1.3")));
+    let descriptor = bytes
+        .windows(4)
+        .position(|window| window == [0x50, 0x4b, 7, 8])
+        .unwrap();
+    bytes[descriptor + 8] ^= 1;
+    let report = verdict(bytes, strict());
+    assert_stopped(
+        &report,
+        UndeterminedKind::Other,
+        "ZIP_DATA_DESCRIPTOR_MISMATCH",
+    );
+}
+
+/// A flag announces a data descriptor and there is none: the data decides,
+/// also for an entry that is not read otherwise.
+#[test]
+fn row_1_every_entry_without_its_descriptor_is_decompressed() {
+    let schemas = &mut SchemaCache::default();
+    let picture = |entry: Entry| {
+        with(
+            with(
+                document("1.3"),
+                Entry::stored(
+                    MANIFEST,
+                    manifest("1.3", &file_entry("Pictures/a.png", "image/png")),
+                ),
+            ),
+            entry,
+        )
+    };
+    // The first one in the LibreOffice document is an empty file, deflated:
+    // its CRC-32 and its size are zero.
+    for entry in [
+        Entry::stored("Pictures/a.png", PNG),
+        Entry::deflated("Pictures/a.png", PNG),
+        Entry::deflated("Pictures/a.png", []),
+        Entry::stored("Pictures/a.png", []),
+    ] {
+        let report = cached_report(&picture(entry.flags(8)), strict(), schemas);
+        assert_status(&report, Status::Valid);
+    }
+    let wrong = [
+        (
+            Entry::stored("Pictures/a.png", PNG).crc(crc32(PNG) ^ 1),
+            "ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR",
+        ),
+        (
+            Entry::deflated("Pictures/a.png", PNG).size(PNG.len() as u32 + 1),
+            "ENTRY_ACTUAL_SIZE_MISMATCH",
+        ),
+        (
+            Entry::stored("Pictures/a.png", PNG).method(8),
+            "ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR",
+        ),
+        (
+            Entry::stored("Pictures/a.png", PNG).method(12),
+            "ZIP_COMPRESSION_UNSUPPORTED",
+        ),
+    ];
+    for (entry, code) in wrong {
+        let report = cached_report(&picture(entry.clone().flags(8)), strict(), schemas);
+        let diagnostic = assert_stopped(&report, UndeterminedKind::Other, code);
+        assert_eq!(diagnostic.part.as_deref(), Some("Pictures/a.png"));
+        // The control: with no flag, nothing asks for the data.
+        let report = cached_report(&picture(entry), strict(), schemas);
+        assert_eq!(report.undetermined_kind, None, "{}", json(&report));
+    }
+}
+
 #[test]
 fn row_2_each_limit_on_what_the_central_directory_declares_stops_validation() {
     // More entries than the limit.
@@ -855,8 +1056,10 @@ fn row_2_a_pending_cancel_wins_at_every_entry_read_and_in_the_sub_document_selec
         &[Entry::stored("Object 1/content.xml", "x").method(99)],
     ));
     let control = ExecutionControl::new(crate::default_deadline());
-    let raw = read_raw_zip_with_control(&mut reader, &control).unwrap();
-    let model = read_manifest(
+    let raw = read_raw_zip_for_validation(&mut reader, &control, 10_000)
+        .unwrap()
+        .report;
+    let model = odf_package::manifest::read_manifest(
         manifest("1.3", &file_entry("Object 1/", SPREADSHEET)).as_bytes(),
         100,
     )
@@ -909,10 +1112,12 @@ fn row_1_the_payload_buffer_follows_what_arrives_not_what_is_declared() {
     // An entry that declares 1 MiB.
     let bytes = zip(&[Entry::deflate_stream("a", "", b"x".to_vec()).size(1 << 20)]);
     let control = ExecutionControl::new(crate::default_deadline());
-    let raw = read_raw_zip_with_control(&mut Cursor::new(bytes), &control).unwrap();
+    let raw = read_raw_zip_for_validation(&mut Cursor::new(bytes), &control, 10_000)
+        .unwrap()
+        .report;
     let entry = &raw.entries[0];
     assert_eq!(entry.uncompressed_bytes, 1 << 20);
-    let payload = Payload::new(entry);
+    let payload = Payload::new(entry, true);
     assert!(
         payload.bytes.capacity() <= READ_CHUNK,
         "{}",
@@ -924,11 +1129,36 @@ fn row_1_the_payload_buffer_follows_what_arrives_not_what_is_declared() {
         uncompressed_bytes: 10,
         ..entry.clone()
     };
-    let mut payload = Payload::new(&small);
+    let mut payload = Payload::new(&small, true);
     payload.push(b"1234").unwrap();
     let error = payload.push(b"5678901").unwrap_err();
     assert_eq!(error.diagnostic().code, "ENTRY_ACTUAL_SIZE_MISMATCH");
     assert_eq!(payload.bytes, b"1234");
+    // An entry that is only checked is not kept, and checked all the same.
+    let checked = |crc32: u32, chunks: &[&[u8]]| {
+        let entry = RawEntry {
+            crc32,
+            ..small.clone()
+        };
+        let mut payload = Payload::new(&entry, false);
+        for chunk in chunks {
+            payload.push(chunk)?;
+        }
+        assert_eq!(payload.bytes.capacity(), 0);
+        payload.finish()
+    };
+    let crc32 = crc32fast::hash(b"1234567890");
+    assert_eq!(checked(crc32, &[b"1234", b"567890"]).unwrap(), b"");
+    const SIZE: &str = "ENTRY_ACTUAL_SIZE_MISMATCH";
+    const CRC: &str = "ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR";
+    for (crc32, chunks, code) in [
+        (crc32, ["1234", ""], SIZE),
+        (crc32, ["1234", "5678901"], SIZE),
+        (crc32 ^ 1, ["1234", "567890"], CRC),
+    ] {
+        let error = checked(crc32, &chunks.map(str::as_bytes)).unwrap_err();
+        assert_eq!(error.diagnostic().code, code);
+    }
 }
 
 #[test]
@@ -1038,6 +1268,65 @@ fn row_6_xml_the_preflight_does_not_read_is_undetermined() {
     assert_eq!(diagnostic.part.as_deref(), Some("content.xml"));
 }
 
+/// Python's ElementTree declares `us-ascii`.
+#[test]
+fn row_6_an_ascii_declaration_is_read_if_every_byte_is_ascii() {
+    let schemas = &mut SchemaCache::default();
+    let declared =
+        |encoding: &str, body: &str| content_with("1.3", body).replacen("UTF-8", encoding, 1);
+    let body = "<text:p>&#x4e2d;</text:p>";
+    for encoding in ["us-ascii", "US-ASCII", "ascii", "Ascii"] {
+        let entries = document("1.3")
+            .into_iter()
+            .map(|entry| match entry.name.as_str() {
+                MIMETYPE => entry,
+                "content.xml" => Entry::stored("content.xml", declared(encoding, body)),
+                name => Entry::stored(
+                    name,
+                    String::from_utf8(entry.payload.clone())
+                        .unwrap()
+                        .replacen("UTF-8", encoding, 1),
+                ),
+            })
+            .collect::<Vec<_>>();
+        for options in [strict(), extended()] {
+            let report = cached_report(&entries, options, schemas);
+            assert_status(&report, Status::Valid);
+            assert_eq!(validated(&report).len(), 3, "{}", json(&report));
+        }
+        // It is read, so what is wrong in it is found, also after the
+        // foreign-content filter rewrote it.
+        let bad = declared(
+            encoding,
+            r#"<text:p xmlns:x="urn:x" x:a="1"/><text:no-such-element/>"#,
+        );
+        for options in [strict(), extended()] {
+            let entries = with(document("1.3"), Entry::stored("content.xml", bad.clone()));
+            let report = cached_report(&entries, options, schemas);
+            assert_status(&report, Status::Invalid);
+        }
+        // One other byte, in the text, a comment, or as a BOM.
+        for xml in [
+            declared(encoding, "<text:p>中</text:p>"),
+            declared(encoding, "<text:p/><!-- é -->"),
+            format!("\u{feff}{}", declared(encoding, body)),
+        ] {
+            let entries = with(document("1.3"), Entry::stored("content.xml", xml));
+            let report = cached_report(&entries, strict(), schemas);
+            assert_stopped(&report, UndeterminedKind::Other, "XML_ENCODING_UNSUPPORTED");
+        }
+    }
+    // Other names, though every byte is ASCII.
+    for encoding in ["ISO-8859-1", "windows-1252", "ANSI_X3.4-1968", "Big5", ""] {
+        let entries = with(
+            document("1.3"),
+            Entry::stored("content.xml", declared(encoding, body)),
+        );
+        let report = cached_report(&entries, strict(), schemas);
+        assert_stopped(&report, UndeterminedKind::Other, "XML_ENCODING_UNSUPPORTED");
+    }
+}
+
 #[test]
 fn row_6_a_reference_in_a_namespace_declaration_is_undetermined() {
     let office = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
@@ -1106,7 +1395,7 @@ fn row_6_a_reference_in_a_namespace_declaration_is_undetermined() {
 
 #[test]
 fn row_7_an_unsupported_declared_version_is_undetermined_unless_forced() {
-    for declared in ["1.5", "1", ""] {
+    for declared in ["1.5", "1", " "] {
         let entries = vec![
             Entry::stored(MIMETYPE, TEXT),
             Entry::stored("content.xml", content(declared)),
@@ -1129,6 +1418,91 @@ fn row_7_an_unsupported_declared_version_is_undetermined_unless_forced() {
         assert_status(&forced, Status::Invalid);
         assert!(has_code(&forced, "ODF_SCHEMA_INVALID"), "{}", json(&forced));
         assert_eq!(forced.odf_version.as_deref(), Some(declared));
+    }
+}
+
+/// `office:version=""` selects ODF 1.1, as no version does. The schemas from
+/// 1.2 on would not allow the value; the 1.1 schema takes any string.
+#[test]
+fn row_7_an_empty_version_is_none() {
+    let entries = vec![
+        Entry::stored(MIMETYPE, TEXT),
+        Entry::stored("content.xml", content("")),
+        Entry::stored("styles.xml", styles("")),
+        Entry::stored(MANIFEST, manifest("1.1", "")),
+    ];
+    for options in [strict(), extended()] {
+        let report = package_report(&entries, options);
+        assert_status(&report, Status::Valid);
+        assert_eq!(report.odf_version.as_deref(), Some(""));
+        // It is validated: content ODF 1.1 does not have is an error.
+        let newer = with(
+            entries.clone(),
+            Entry::stored(
+                "content.xml",
+                content_with("", r#"<text:p xml:id="a"/><text:no-such-element/>"#),
+            ),
+        );
+        assert_status(&package_report(&newer, options), Status::Invalid);
+    }
+}
+
+/// More namespace declarations on one element than the readers take is a
+/// limit, in every part; up to it the manifest is read like the others.
+#[test]
+fn row_2_too_many_namespace_declarations_are_a_limit() {
+    let schemas = &mut SchemaCache::default();
+    let declare = |xml: String, count: usize| {
+        let declarations = (0..count).fold(String::new(), |mut text, index| {
+            use std::fmt::Write as _;
+            write!(text, r#" xmlns:n{index}="urn:n:{index}""#).unwrap();
+            text
+        });
+        xml.replacen(" xmlns:", &format!("{declarations} xmlns:"), 1)
+    };
+    for (part, xml, own) in [
+        ("content.xml", content("1.3"), 2),
+        ("styles.xml", styles("1.3"), 2),
+        (MANIFEST, manifest("1.3", ""), 1),
+    ] {
+        for (total, status) in [
+            (64, Status::Valid),
+            (65, Status::Valid),
+            (200, Status::Valid),
+            (257, Status::Undetermined),
+            (1_000, Status::Undetermined),
+        ] {
+            let xml = declare(xml.clone(), total - own);
+            let entries = with(document("1.3"), Entry::stored(part, xml));
+            for options in [strict(), extended()] {
+                let report = cached_report(&entries, options, schemas);
+                assert_eq!(report.status, status, "{part} {total}: {}", json(&report));
+                if status == Status::Undetermined {
+                    let diagnostic =
+                        assert_stopped(&report, UndeterminedKind::Other, "XML_LIMIT_NAMESPACES");
+                    assert_eq!(diagnostic.part.as_deref(), Some(part));
+                }
+            }
+        }
+    }
+    // The media type comes from a manifest whose reader refused it (row 13).
+    let entry = r#"<manifest:file-entry manifest:full-path="x"/>"#;
+    for (total, code) in [(65, None), (257, Some("XML_LIMIT_NAMESPACES"))] {
+        let xml = declare(manifest("1.3", entry), total - 1);
+        let entries = without(
+            with(document("1.3"), Entry::stored(MANIFEST, xml)),
+            MIMETYPE,
+        );
+        let report = cached_report(&entries, strict(), schemas);
+        match code {
+            None => {
+                assert_status(&report, Status::Invalid);
+                assert!(has_code(&report, "ODF_MANIFEST_MEDIA_TYPE_MISSING"));
+            }
+            Some(code) => {
+                assert_stopped(&report, UndeterminedKind::Other, code);
+            }
+        }
     }
 }
 
@@ -1440,9 +1814,8 @@ fn row_10_the_manifest_gives_no_media_type_through_xml_its_reader_refuses() {
     // reader runs.
     let missing = r#"<manifest:file-entry manifest:full-path="Pictures/a.png"/>"#;
     let refused = "<!-- a -- b -->";
-    // A row 12 refusal the preflight takes, so the recovery scan meets it:
-    // more than 64 namespace declarations on one element, which the
-    // reader's parser refuses.
+    // More than 64 namespace declarations on one element, which an editor's
+    // manifest reader refuses under row 12, are read here.
     let declarations = (0..65)
         .map(|index| format!(r#" xmlns:p{index}="urn:p{index}""#))
         .collect::<String>();
@@ -1454,23 +1827,23 @@ fn row_10_the_manifest_gives_no_media_type_through_xml_its_reader_refuses() {
         after_root(&format!("{missing}{refused}")),
         // Control: the comment alone gives no value (row 11).
         before_root(refused),
-        // Through the recovery scan: row 13, a row 12 refusal, `/`; and
-        // `/` first.
-        before_root(&format!("{missing}{declared}")),
-        after_root(&format!("{missing}{declared}")),
     ] {
         let report = package_report(&no_mimetype(broken.clone()), strict());
         let diagnostic = assert_stopped(&report, UndeterminedKind::NotOdf, "ODF_MIMETYPE_NOT_ODF");
         assert_eq!(diagnostic.region, Region::Mimetype, "{}", &broken[..300]);
     }
-    // Control: with a comment the reader takes, row 13 still gives the
-    // value.
-    let report = package_report(
-        &no_mimetype(before_root(&format!("{missing}<!-- a - b -->"))),
-        strict(),
-    );
-    assert_status(&report, Status::Invalid);
-    assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+    // Control: with a comment the reader takes, or with those declarations,
+    // row 13 still gives the value.
+    for read in [
+        before_root(&format!("{missing}<!-- a - b -->")),
+        before_root(&format!("{missing}{declared}")),
+        after_root(&format!("{missing}{declared}")),
+    ] {
+        let report = package_report(&no_mimetype(read), strict());
+        assert_status(&report, Status::Invalid);
+        assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+        assert!(has_code(&report, "ODF_MANIFEST_MEDIA_TYPE_MISSING"));
+    }
 }
 
 #[test]
@@ -1496,7 +1869,7 @@ fn row_13_recovery_stops_where_the_reader_would_stop_under_rows_6_and_2() {
             "&amp;".to_owned(),
             "ODF_MANIFEST_ENTITY_REFERENCE_FORBIDDEN",
         ),
-        (deep, "ODF_MANIFEST_DEPTH_EXCEEDED"),
+        (deep.clone(), "ODF_MANIFEST_DEPTH_EXCEEDED"),
         (many, "LIMIT_MANIFEST_ENTRY_COUNT_EXCEEDED"),
     ] {
         // After a usable `/` and an entry without its media type.
@@ -1517,28 +1890,20 @@ fn row_13_recovery_stops_where_the_reader_would_stop_under_rows_6_and_2() {
         let read = package_report(&no_mimetype(after_root(&inserted)), strict());
         assert_eq!(json(&recovered), json(&read));
     }
-    // The first refusal in document order decides: a reference before a
-    // row 12 refusal (more than 64 namespace declarations on one element,
-    // which the preflight takes) stops; the row 12 refusal before the
-    // reference gives no value.
-    let declarations = (0..65)
-        .map(|index| format!(r#" xmlns:p{index}="urn:p{index}""#))
-        .collect::<String>();
-    let refused = format!("<d{declarations}/>");
-    let report = package_report(
-        &no_mimetype(after_root(&format!("{missing}&amp;{refused}"))),
-        strict(),
-    );
-    assert_stopped(
-        &report,
-        UndeterminedKind::Other,
-        "ODF_MANIFEST_ENTITY_REFERENCE_FORBIDDEN",
-    );
-    let report = package_report(
-        &no_mimetype(after_root(&format!("{missing}{refused}&amp;"))),
-        strict(),
-    );
-    assert_stopped(&report, UndeterminedKind::NotOdf, "ODF_MIMETYPE_NOT_ODF");
+    // The first refusal in document order decides.
+    for (inserted, code) in [
+        (
+            format!("{missing}&amp;{deep}"),
+            "ODF_MANIFEST_ENTITY_REFERENCE_FORBIDDEN",
+        ),
+        (
+            format!("{missing}{deep}&amp;"),
+            "ODF_MANIFEST_DEPTH_EXCEEDED",
+        ),
+    ] {
+        let report = package_report(&no_mimetype(after_root(&inserted)), strict());
+        assert_stopped(&report, UndeterminedKind::Other, code);
+    }
 }
 
 #[test]
@@ -1689,6 +2054,60 @@ fn row_11_a_part_that_is_not_well_formed_is_an_error_and_the_rest_is_validated()
     let parts = validated(&report);
     assert!(parts.contains(&"styles.xml"), "{}", json(&report));
     assert!(!parts.contains(&"content.xml"), "{}", json(&report));
+}
+
+/// The declared XML version: 1.0 and 1.1 are the only ones there are.
+#[test]
+fn row_11_another_xml_version_is_not_well_formed() {
+    let schemas = &mut SchemaCache::default();
+    for part in ["content.xml", "styles.xml", MANIFEST] {
+        let with_declaration = |declaration: &str| {
+            let mut entries = document("1.3");
+            let entry = entries.iter_mut().find(|entry| entry.name == part).unwrap();
+            let xml = String::from_utf8(entry.payload.clone()).unwrap().replacen(
+                r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+                declaration,
+                1,
+            );
+            *entry = Entry::stored(part, xml);
+            entries
+        };
+        // XML 1.1 is read, but not by the foreign-content filter.
+        let report = cached_report(
+            &with_declaration(r#"<?xml version="1.1"?>"#),
+            strict(),
+            schemas,
+        );
+        assert_status(&report, Status::Valid);
+        for options in [strict(), extended()] {
+            for declaration in [
+                "",
+                "<?xml version='1.0'?>",
+                r#"<?xml version="1.0" standalone="yes"?>"#,
+            ] {
+                let report = cached_report(&with_declaration(declaration), options, schemas);
+                assert_status(&report, Status::Valid);
+            }
+            for declaration in [
+                r#"<?xml version="1.2"?>"#,
+                r#"<?xml version="1.2" encoding="UTF-8"?>"#,
+                r#"<?xml version="2.0"?>"#,
+                r#"<?xml version="1.0 "?>"#,
+                r#"<?xml version=""?>"#,
+                r#"<?xml encoding="UTF-8"?>"#,
+            ] {
+                let report = cached_report(&with_declaration(declaration), options, schemas);
+                assert_status(&report, Status::Invalid);
+                assert_eq!(
+                    findings(&report)[0].0,
+                    "XML_MALFORMED",
+                    "{declaration} {}",
+                    json(&report)
+                );
+                assert!(!validated(&report).contains(&part), "{declaration}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -4016,4 +4435,136 @@ fn duplicate_id_filtered_nested_animations() {
     let entries = animation_ids("1.4", "  a");
     assert_status(&package_report(&entries, extended()), Status::Valid);
     assert_duplicate_id(&package_report(&entries, strict()));
+}
+
+fn picture(name: &str) -> Entry {
+    Entry::stored(name, PNG)
+}
+
+/// A document with two pictures.
+fn with_pictures(first: Entry, second: Entry) -> Vec<Entry> {
+    let files =
+        file_entry("Pictures/a.png", "image/png") + &file_entry("Pictures/b.png", "image/png");
+    with(
+        with(
+            with(
+                document("1.3"),
+                Entry::stored(MANIFEST, manifest("1.3", &files)),
+            ),
+            first,
+        ),
+        second,
+    )
+}
+
+#[test]
+fn row_1_each_of_two_entries_without_a_descriptor_is_checked() {
+    let bad = |name| picture(name).crc(crc32(PNG) ^ 1).flags(8);
+    for (a, b, part) in [
+        (
+            picture("Pictures/a.png").flags(8),
+            bad("Pictures/b.png"),
+            "Pictures/b.png",
+        ),
+        (
+            bad("Pictures/a.png"),
+            picture("Pictures/b.png").flags(8),
+            "Pictures/a.png",
+        ),
+    ] {
+        let report = package_report(&with_pictures(a, b), strict());
+        let diagnostic = assert_stopped(
+            &report,
+            UndeterminedKind::Other,
+            "ZIP_ENTRY_DECOMPRESSION_OR_CRC_ERROR",
+        );
+        assert_eq!(diagnostic.part.as_deref(), Some(part));
+    }
+}
+
+#[test]
+fn row_1_the_data_of_an_entry_comes_after_rows_2_5_and_8() {
+    let bad = |name| picture(name).crc(crc32(PNG) ^ 1);
+    let report = package_report(
+        &with_pictures(bad("Pictures/a.png").flags(9), picture("Pictures/b.png")),
+        strict(),
+    );
+    assert_stopped(
+        &report,
+        UndeterminedKind::Other,
+        "UNSUPPORTED_ENCRYPTED_ENTRY",
+    );
+    let report = package_report(
+        &with_pictures(bad("Pictures/a.png").flags(8), picture("../b.png")),
+        strict(),
+    );
+    assert_stopped(&report, UndeterminedKind::Other, "ZIP_ENTRY_PATH_INVALID");
+    let report = package_report(
+        &with_pictures(
+            bad("Pictures/a.png").flags(8),
+            picture("Pictures/b.png").size(300 << 20),
+        ),
+        strict(),
+    );
+    assert_stopped(
+        &report,
+        UndeterminedKind::Other,
+        "LIMIT_ENTRY_SIZE_EXCEEDED",
+    );
+}
+
+#[test]
+fn row_2_a_zip64_entry_count_over_the_limit() {
+    let mut bytes = zip_with_end(&document("1.3"), true);
+    let record = bytes.len() - 22 - 20 - 56;
+    for at in [24, 32] {
+        bytes[record + at..record + at + 8].copy_from_slice(&u64::MAX.to_le_bytes());
+    }
+    let options = strict();
+    let control = ExecutionControl::new(options.deadline);
+    let report = report_from_reader(
+        &mut Cursor::new(bytes),
+        &options,
+        &control,
+        &mut SchemaCache::default(),
+    );
+    assert_stopped(
+        &report,
+        UndeterminedKind::Other,
+        "LIMIT_ENTRY_COUNT_EXCEEDED",
+    );
+}
+
+#[test]
+fn row_11_a_wrong_end_tag() {
+    let xml = content("1.3").replace("</office:body>", "</office:bodx>");
+    let report = package_report(
+        &with(document("1.3"), Entry::stored("content.xml", xml)),
+        strict(),
+    );
+    assert_status(&report, Status::Invalid);
+    assert_eq!(findings(&report)[0].0, "XML_MALFORMED");
+}
+
+#[test]
+fn row_7_an_empty_version_is_1_1_and_not_1_0() {
+    // ODF 1.1 introduced text:soft-page-break.
+    let body = "<text:p>a<text:soft-page-break/>b</text:p>";
+    let entries = |version: &str| {
+        vec![
+            Entry::stored(MIMETYPE, TEXT),
+            Entry::stored("content.xml", content_with(version, body)),
+            Entry::stored("styles.xml", styles(version)),
+            Entry::stored(MANIFEST, manifest("1.1", "")),
+        ]
+    };
+    assert_status(&package_report(&entries(""), strict()), Status::Valid);
+    assert_status(&package_report(&entries("1.0"), strict()), Status::Invalid);
+}
+
+#[test]
+fn rows_1_and_2_know_the_new_codes() {
+    use crate::disposition::disposition;
+    assert_eq!(disposition("ZIP64_RECORD_INVALID").row, 1);
+    assert_eq!(disposition("XML_LIMIT_NAMESPACES").row, 2);
 }

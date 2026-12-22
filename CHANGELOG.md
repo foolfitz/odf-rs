@@ -27,6 +27,25 @@ assets are recorded here.
   - A document of which only Basic libraries, pictures or other entries
     the report does not read are encrypted is validated. One whose own
     content is encrypted stays undetermined.
+- The native validator reads more of what other programs write (0.5.3).
+  `odf-tool` is unchanged.
+  - ZIP64 packages on one disk, for example from Python's `force_zip64`,
+    Info-ZIP's `-fz`, node archiver, ZipStream-PHP and Commons Compress.
+    The two end records must agree, and so must all ZIP64 sizes.
+  - Headers of an entry that need different versions to extract (Java's
+    ZIP file system), and a data descriptor only the local header
+    announces (fflate). A descriptor that both headers announce and
+    that is absent is accepted if the local header is complete and the
+    entry's data match it.
+  - XML parts declared as `US-ASCII` (Python's ElementTree), if every byte
+    is ASCII.
+  - An empty `office:version` selects ODF 1.1, as no version does.
+- Two native verdicts are corrected (0.5.3). A manifest with more than 64
+  namespace declarations on one element is read instead of invalid; more
+  than 256, in any part the report reads, is a limit
+  (`XML_LIMIT_NAMESPACES`), not an error. An XML declaration without a
+  version, or with one other than 1.0 and 1.1, is an error in both modes:
+  extended validation was undetermined, and strict validation accepted 1.2.
 - The foreign-content filter, also behind `odf-tool`'s `extended-odf`
   profile, takes linear time on text split by many foreign elements and
   checks the deadline while it removes them. A 19 KB package could hold it
@@ -49,8 +68,8 @@ assets are recorded here.
   patterns as literals so that cell addresses such as `$Sheet1.$A$1`
   match. The pinned fork accepts literal brackets in `anyURI` queries
   and fragments, raises the pattern limit from 65,536 to 1,048,576, and
-  raises the limits on one attribute value and one typed text node from
-  1 MiB to 8 MiB, for `odf-tool` too
+  raises the limits on one attribute value and on typed text between two
+  tags from 1 MiB to 8 MiB, for `odf-tool` too
   (`third-party/licenses/crates/relaxng-0.1.0/UPSTREAM-SOURCE.json`).
   `odfvalidator` reports it as `relaxng 0.1.0 git:1c35daab47d1`.
 - **Two kinds of verdict change.** An `xlink:href` the previous engine

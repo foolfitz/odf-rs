@@ -1,7 +1,7 @@
 use crate::diagnostic::{Diagnostic, PackageError, Result};
 use crate::limits::{ExecutionControl, ResourceLimits};
 use quick_xml::events::{BytesStart, Event};
-use quick_xml::name::ResolveResult;
+use quick_xml::name::{NamespaceError, ResolveResult};
 use quick_xml::reader::NsReader;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -113,7 +113,38 @@ pub fn preflight_xml_for_part(
     part: &str,
     control: &ExecutionControl,
 ) -> Result<XmlScanReport> {
-    preflight_xml_with_limits_for_part(xml, part, control, &ResourceLimits::default())
+    preflight_xml_with_limits_for_part(xml, part, control, &ResourceLimits::default(), Purpose::Any)
+}
+
+/// [`preflight_xml_for_part`] for a caller that only validates the part. It
+/// differs in the XML declaration and in one limit:
+///
+/// - The encoding may also be `US-ASCII` or `ASCII`, if every byte of the
+///   part is ASCII: such a part is the same text in UTF-8.
+/// - A declaration without a version, or with one other than 1.0 and 1.1,
+///   is `XML_MALFORMED`.
+/// - Too many namespace declarations on one element are
+///   `XML_LIMIT_NAMESPACES` rather than `XML_MALFORMED`: the part may well
+///   be well-formed.
+pub fn preflight_xml_for_validation(
+    xml: &[u8],
+    part: &str,
+    control: &ExecutionControl,
+) -> Result<XmlScanReport> {
+    preflight_xml_with_limits_for_part(
+        xml,
+        part,
+        control,
+        &ResourceLimits::default(),
+        Purpose::Validation,
+    )
+}
+
+/// What the part is preflighted for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Any,
+    Validation,
 }
 
 pub fn preflight_xml_with_limits(
@@ -121,7 +152,7 @@ pub fn preflight_xml_with_limits(
     control: &ExecutionControl,
     limits: &ResourceLimits,
 ) -> Result<XmlScanReport> {
-    preflight_xml_with_limits_for_part(xml, "content.xml", control, limits)
+    preflight_xml_with_limits_for_part(xml, "content.xml", control, limits, Purpose::Any)
 }
 
 fn preflight_xml_with_limits_for_part(
@@ -129,6 +160,7 @@ fn preflight_xml_with_limits_for_part(
     part: &str,
     control: &ExecutionControl,
     limits: &ResourceLimits,
+    purpose: Purpose,
 ) -> Result<XmlScanReport> {
     let text = std::str::from_utf8(xml).map_err(|_| part_error("XML_ENCODING_UNSUPPORTED"))?;
     let mut reader = NsReader::from_str(text);
@@ -144,22 +176,45 @@ fn preflight_xml_with_limits_for_part(
         max_name_bytes: 0,
     };
     let mut depth = 0_u64;
+    // Asked once: a malformed part can have any number of declarations.
+    let mut is_ascii = None;
 
     loop {
         control.check()?;
-        let event = reader
-            .read_event()
-            .map_err(|_| part_error("XML_MALFORMED"))?;
+        let event = reader.read_event().map_err(|error| match error {
+            quick_xml::Error::Namespace(NamespaceError::TooManyDeclarations(limit))
+                if purpose == Purpose::Validation =>
+            {
+                let limit = limit as u64;
+                PackageError::new(
+                    Diagnostic::error("XML_LIMIT_NAMESPACES")
+                        .part(part)
+                        .boundary("xmlNamespacesPerElement", limit + 1, limit),
+                )
+            }
+            _ => part_error("XML_MALFORMED"),
+        })?;
         report.event_count += 1;
         match event {
             Event::Decl(declaration) => {
+                if purpose == Purpose::Validation
+                    && !declaration
+                        .version()
+                        .is_ok_and(|version| matches!(version.as_ref(), b"1.0" | b"1.1"))
+                {
+                    return Err(part_error("XML_MALFORMED"));
+                }
                 if let Some(encoding) = declaration.encoding() {
                     let encoding = encoding.map_err(|_| part_error("XML_MALFORMED"))?;
                     let encoding = std::str::from_utf8(encoding.as_ref())
                         .map_err(|_| part_error("XML_ENCODING_UNSUPPORTED"))?;
-                    if !encoding.eq_ignore_ascii_case("utf-8")
-                        && !encoding.eq_ignore_ascii_case("utf8")
-                    {
+                    let is_one_of =
+                        |names: [&str; 2]| names.iter().any(|n| encoding.eq_ignore_ascii_case(n));
+                    let supported = is_one_of(["utf-8", "utf8"])
+                        || purpose == Purpose::Validation
+                            && is_one_of(["us-ascii", "ascii"])
+                            && *is_ascii.get_or_insert_with(|| xml.is_ascii());
+                    if !supported {
                         return Err(part_error("XML_ENCODING_UNSUPPORTED"));
                     }
                 }
@@ -778,6 +833,15 @@ mod tests {
     use std::io::Read;
     use std::path::PathBuf;
     use zip::ZipArchive;
+
+    /// Whether the whole part is ASCII is asked once, not per declaration.
+    #[test]
+    fn many_ascii_declarations_take_linear_time() {
+        let declaration = r#"<?xml version="1.0" encoding="us-ascii"?>"#;
+        let xml = format!("<a>{}</a>", declaration.repeat(200_000));
+        let control = ExecutionControl::new(std::time::Duration::from_secs(10));
+        preflight_xml_for_validation(xml.as_bytes(), "content.xml", &control).expect("in time");
+    }
 
     // ---- Fidelity of already-parsed values ----
 
@@ -1462,5 +1526,67 @@ mod tests {
                 dynamic_case.after_text_sha256
             );
         }
+    }
+
+    fn with_namespaces(count: usize) -> String {
+        let more = (0..count)
+            .map(|i| format!(" xmlns:n{i}='u:{i}'"))
+            .collect::<String>();
+        format!("<a{more}/>")
+    }
+
+    /// What the two entry points for any purpose say.
+    fn for_any_purpose(xml: &str) -> [std::result::Result<(), String>; 2] {
+        [
+            preflight_xml(xml.as_bytes(), &ExecutionControl::default())
+                .map(drop)
+                .map_err(|error| error.to_string()),
+            preflight_xml_for_part(xml.as_bytes(), "p", &ExecutionControl::default())
+                .map(drop)
+                .map_err(|error| error.to_string()),
+        ]
+    }
+
+    #[test]
+    fn the_editing_preflight_is_unchanged() {
+        let err = |code: &str| [Err(code.to_owned()), Err(code.to_owned())];
+        assert_eq!(for_any_purpose(&with_namespaces(257)), err("XML_MALFORMED"));
+        assert_eq!(
+            for_any_purpose("<?xml version='1.0' encoding='us-ascii'?><a/>"),
+            err("XML_ENCODING_UNSUPPORTED")
+        );
+        assert_eq!(
+            for_any_purpose("<?xml version='1.2'?><a/>"),
+            [Ok(()), Ok(())]
+        );
+        assert_eq!(
+            for_any_purpose("<?xml version='1.0' encoding='utf8'?><a/>"),
+            [Ok(()), Ok(())]
+        );
+    }
+
+    #[test]
+    fn the_validation_preflight_names_the_limit() {
+        let error = preflight_xml_for_validation(
+            with_namespaces(257).as_bytes(),
+            "p",
+            &ExecutionControl::default(),
+        )
+        .unwrap_err();
+        let expected = Diagnostic::error("XML_LIMIT_NAMESPACES")
+            .part("p")
+            .boundary("xmlNamespacesPerElement", 257, 256);
+        assert_eq!(error.diagnostic(), &expected);
+        assert!(
+            preflight_xml_for_validation(
+                with_namespaces(256).as_bytes(),
+                "p",
+                &ExecutionControl::default()
+            )
+            .is_ok()
+        );
+        let error = preflight_xml_for_validation(b"<a></b>", "p", &ExecutionControl::default())
+            .unwrap_err();
+        assert_eq!(error.to_string(), "XML_MALFORMED");
     }
 }

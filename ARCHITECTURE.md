@@ -97,7 +97,10 @@ is reachable as `odf_core::<module>`.
 
 - **`zipraw`** (`odf-package`) — an independent, from-scratch reader of a ZIP archive's
   end-of-central-directory, central directory, and local headers, used
-  to cross-check the results the `zip` crate's own decoder produces.
+  to cross-check the results the `zip` crate's own decoder produces. A
+  separate entry point, used by `odfvalidator` only, also reads ZIP64 and
+  three header forms other writers produce; everything that may rewrite a
+  package refuses them.
 - **`manifest`** (`odf-package`) — parses and validates `META-INF/manifest.xml` with a
   bounded, namespace-aware `quick-xml` reader (fixed depth and namespace
   declaration limits).

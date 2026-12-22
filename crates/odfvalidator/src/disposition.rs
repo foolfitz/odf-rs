@@ -95,7 +95,7 @@ const RESOURCE_STOP: &str =
     "Validation stopped at a fixed resource limit, the deadline, or a cancellation";
 const TOOL_FAILURE: &str = "The validator could not produce a trustworthy verdict";
 const UNREAD_XML: &str = "The XML part uses a construct this validator does not read: a DTD, an undeclared entity, \
-     XInclude, or an encoding other than UTF-8";
+     XInclude, or an encoding other than UTF-8 and ASCII";
 const NOT_WELL_FORMED: &str = "The XML part is not well-formed or not namespace-well-formed";
 const MANIFEST_UNREADABLE: &str = "META-INF/manifest.xml cannot be read as a manifest";
 
@@ -109,6 +109,7 @@ pub fn disposition(code: &str) -> Disposition {
         | "ZIP_EOCD_MISSING"
         | "ZIP_MULTI_DISK_UNSUPPORTED"
         | "ZIP64_UNSUPPORTED"
+        | "ZIP64_RECORD_INVALID"
         | "ZIP_CENTRAL_DIRECTORY_BOUNDARY"
         | "ZIP_CENTRAL_HEADER_INVALID"
         | "ZIP_CENTRAL_HEADER_TRUNCATED"
@@ -150,6 +151,7 @@ pub fn disposition(code: &str) -> Disposition {
         | "XML_LIMIT_DEPTH"
         | "XML_LIMIT_NAME_BYTES"
         | "XML_LIMIT_ATTRIBUTES"
+        | "XML_LIMIT_NAMESPACES"
         | "LIMIT_SOURCE_SIZE_EXCEEDED"
         | "LIMIT_ENTRY_COUNT_EXCEEDED"
         | "LIMIT_ENTRY_SIZE_EXCEEDED"

@@ -437,12 +437,13 @@ that attribute has another name, and restores the name before
 validation. `odf-tool` does not do this: its extended profile still
 reports `XML_TREE_PARSE_FAILED`.
 
-Four more rules of the native report follow the ODF Toolkit validator and
+More rules of the native report follow the ODF Toolkit validator and
 differ from `odf-tool`:
 
 - ODF 1.0 documents are validated, with the ODF 1.0 schemas. A document
-  without a version is ODF 1.1. Any other declared version, such as 1.5,
-  leaves the report undetermined with `ODF_VERSION_UNSUPPORTED`.
+  without a version, or with an empty one, is ODF 1.1. Any other declared
+  version, such as 1.5, leaves the report undetermined with
+  `ODF_VERSION_UNSUPPORTED`; here the ODF Toolkit validator gives a verdict.
 - `date`, `time` and `dateTime` values are checked by shape, not by range:
   `0000-00-00T10:42:44` is accepted.
 - The foreign-content filter also drops animations, MathML and names in no
@@ -454,6 +455,22 @@ differ from `odf-tool`:
   report reads: a part of the document or of a sub-document, `mimetype`, a
   file in `META-INF/`, a directory or the whole package. A document whose
   Basic libraries or pictures alone are encrypted is validated as usual.
+- Packages in ZIP64 form on one disk are read, as are entries whose two
+  headers need different versions to extract, or whose data descriptor only
+  the local header announces. A descriptor that both headers announce may be
+  absent if the local header has the CRC-32 and both sizes outside a ZIP64
+  field; the entry is then decompressed and compared with them even if the
+  report does not use it. A ZIP64 end record with optional data, or a ZIP64
+  record or field that does not hold exactly what the classic fields leave
+  to it, is `ZIP64_RECORD_INVALID`; ZIP64 sizes that differ from those in
+  the central directory are `ZIP_LOCAL_CENTRAL_SIZE_CRC_MISMATCH`. Either
+  leaves the report undetermined.
+- An XML part may declare `US-ASCII` or `ASCII` if every byte of it is
+  ASCII. A declaration without a version, or with one other than 1.0 and
+  1.1, is `XML_MALFORMED`.
+- More than 256 namespace declarations on one element of a part the report
+  reads, the manifest included, leave the report undetermined with
+  `XML_LIMIT_NAMESPACES`. The ODF Toolkit validator has no such limit.
 
 The tool has three separately scoped code vocabularies.
 Each table below lists every variant of the corresponding enum, in
@@ -576,7 +593,7 @@ configurable by a request — they are compiled-in constants.
 | Validation engine: patterns derived while validating one part | 1,048,576 | `ENGINE_LIMIT_PATTERNS` |
 | Validation engine: attributes of one element, namespace declarations included | 256 | `ENGINE_LIMIT_ATTRIBUTES` |
 | Validation engine: one attribute value | 8,388,608 bytes (8 MiB) | `ENGINE_LIMIT_ATTRIBUTE_VALUE` |
-| Validation engine: one text node of typed content (for example `office:binary-data`) | 8,388,608 bytes (8 MiB) | `ENGINE_LIMIT_TEXT` |
+| Validation engine: typed text between two tags (for example in `office:binary-data`) | 8,388,608 bytes (8 MiB) | `ENGINE_LIMIT_TEXT` |
 | Validation engine: element nesting | 1,024 (the XML nesting depth limit above stops a package first) | `ENGINE_LIMIT_DEPTH` |
 
 The last five are the RELAX NG engine's own (`relaxng`, see

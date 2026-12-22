@@ -9,7 +9,23 @@ const EOCD_SIGNATURE: u32 = 0x0605_4b50;
 const CENTRAL_SIGNATURE: u32 = 0x0201_4b50;
 const LOCAL_SIGNATURE: u32 = 0x0403_4b50;
 const DATA_DESCRIPTOR_SIGNATURE: u32 = 0x0807_4b50;
+const ZIP64_EOCD_SIGNATURE: u32 = 0x0606_4b50;
+const ZIP64_LOCATOR_SIGNATURE: u32 = 0x0706_4b50;
 const ZIP64_EXTRA_ID: u16 = 0x0001;
+const HAS_DESCRIPTOR: u16 = 0x0008;
+
+/// Which archives are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    /// The form an editor may rewrite: no ZIP64, and both headers of an
+    /// entry have the same version, flags, method and time.
+    Exact,
+    /// Also what [`read_raw_zip_for_validation`] describes.
+    Validation {
+        /// Checked before a ZIP64 entry count is used.
+        max_entries: u64,
+    },
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,13 +92,38 @@ struct CentralEntry {
     central_record_sha256: String,
 }
 
+/// The end of the archive, with every ZIP64 value resolved.
 #[derive(Debug)]
 struct Eocd {
+    /// Where the central directory must end.
     offset: u64,
+    entries: u64,
+    central_size: u64,
+    central_offset: u64,
+    comment: Vec<u8>,
+}
+
+/// The classic end record's own fields.
+struct ClassicEnd {
+    offset: u64,
+    disk: u16,
+    central_disk: u16,
+    disk_entries: u16,
     entries: u16,
     central_size: u32,
     central_offset: u32,
-    comment: Vec<u8>,
+}
+
+/// What [`read_raw_zip_for_validation`] returns.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidationZip {
+    pub report: RawZipReport,
+    /// Indexes into `report.entries` of the entries that announce a data
+    /// descriptor and have none. Nothing here has compared their data with
+    /// their headers: the caller must decompress each of them and check its
+    /// size and CRC-32, whether or not it uses the entry.
+    pub without_descriptor: Vec<usize>,
 }
 
 /// Reads a non-ZIP64, single-disk ZIP archive, computing a SHA-256 for
@@ -99,13 +140,47 @@ pub fn read_raw_zip_with_control<R: Read + Seek>(
     reader: &mut R,
     control: &ExecutionControl,
 ) -> Result<RawZipReport> {
+    read_archive(reader, control, Reading::Exact).map(|archive| archive.report)
+}
+
+/// [`read_raw_zip`] for a caller that only validates. It also reads four
+/// forms that writers of ODF packages produce, and checks what they add
+/// against the central directory:
+///
+/// - ZIP64, on one disk. The end records must agree with each other, and a
+///   ZIP64 field must hold exactly the values its header leaves to it; a
+///   local one may instead repeat both sizes if there is no descriptor.
+/// - Two headers of an entry that need different versions to extract.
+/// - A data descriptor that only the local header announces. The sizes in
+///   that header are zero or the right ones.
+/// - A data descriptor that both headers announce and that is absent, if
+///   the local header has the CRC-32 and both sizes, not in a ZIP64 field.
+///   See [`ValidationZip::without_descriptor`].
+///
+/// An archive in one of these forms is not one to rewrite: [`read_raw_zip`]
+/// refuses them all. A ZIP64 end record with more than `max_entries`
+/// entries is refused before its central directory is read.
+#[doc(hidden)]
+pub fn read_raw_zip_for_validation<R: Read + Seek>(
+    reader: &mut R,
+    control: &ExecutionControl,
+    max_entries: u64,
+) -> Result<ValidationZip> {
+    read_archive(reader, control, Reading::Validation { max_entries })
+}
+
+fn read_archive<R: Read + Seek>(
+    reader: &mut R,
+    control: &ExecutionControl,
+    reading: Reading,
+) -> Result<ValidationZip> {
     control.check()?;
     let source_bytes = reader
         .seek(SeekFrom::End(0))
         .map_err(|_| PackageError::code("ZIP_IO_ERROR"))?;
-    let eocd = read_eocd(reader, source_bytes)?;
-    let central_offset = u64::from(eocd.central_offset);
-    let central_bytes = u64::from(eocd.central_size);
+    let eocd = read_eocd(reader, source_bytes, reading)?;
+    let central_offset = eocd.central_offset;
+    let central_bytes = eocd.central_size;
     if central_offset
         .checked_add(central_bytes)
         .is_none_or(|end| end != eocd.offset)
@@ -114,22 +189,26 @@ pub fn read_raw_zip_with_control<R: Read + Seek>(
     }
 
     let (central_entries, central_sha) =
-        read_central_entries(reader, &eocd, source_bytes, control)?;
-    let entries = read_local_entries(reader, central_entries, central_offset, control)?;
+        read_central_entries(reader, &eocd, source_bytes, control, reading)?;
+    let (entries, without_descriptor) =
+        read_local_entries(reader, central_entries, central_offset, control, reading)?;
 
-    Ok(RawZipReport {
-        source_bytes,
-        entry_count: u64::from(eocd.entries),
-        central_directory_offset: central_offset,
-        central_directory_bytes: central_bytes,
-        central_directory_sha256: central_sha,
-        archive_comment_sha256: sha256(&eocd.comment),
-        archive_comment_bytes: eocd.comment.len() as u64,
-        entries,
+    Ok(ValidationZip {
+        report: RawZipReport {
+            source_bytes,
+            entry_count: eocd.entries,
+            central_directory_offset: central_offset,
+            central_directory_bytes: central_bytes,
+            central_directory_sha256: central_sha,
+            archive_comment_sha256: sha256(&eocd.comment),
+            archive_comment_bytes: eocd.comment.len() as u64,
+            entries,
+        },
+        without_descriptor,
     })
 }
 
-fn read_eocd<R: Read + Seek>(reader: &mut R, source_bytes: u64) -> Result<Eocd> {
+fn read_eocd<R: Read + Seek>(reader: &mut R, source_bytes: u64, reading: Reading) -> Result<Eocd> {
     if source_bytes < 22 {
         return Err(PackageError::code("ZIP_EOCD_MISSING"));
     }
@@ -154,26 +233,103 @@ fn read_eocd<R: Read + Seek>(reader: &mut R, source_bytes: u64) -> Result<Eocd> 
         }
     }
     let pos = chosen.ok_or_else(|| PackageError::code("ZIP_EOCD_MISSING"))?;
-    let disk = le_u16(&tail[pos + 4..pos + 6]);
-    let central_disk = le_u16(&tail[pos + 6..pos + 8]);
-    let disk_entries = le_u16(&tail[pos + 8..pos + 10]);
-    let entries = le_u16(&tail[pos + 10..pos + 12]);
-    let central_size = le_u32(&tail[pos + 12..pos + 16]);
-    let central_offset = le_u32(&tail[pos + 16..pos + 20]);
-    if disk != 0 || central_disk != 0 || disk_entries != entries {
+    let end = ClassicEnd {
+        offset: source_bytes - tail_len as u64 + pos as u64,
+        disk: le_u16(&tail[pos + 4..pos + 6]),
+        central_disk: le_u16(&tail[pos + 6..pos + 8]),
+        disk_entries: le_u16(&tail[pos + 8..pos + 10]),
+        entries: le_u16(&tail[pos + 10..pos + 12]),
+        central_size: le_u32(&tail[pos + 12..pos + 16]),
+        central_offset: le_u32(&tail[pos + 16..pos + 20]),
+    };
+    let comment = tail[pos + 22..].to_vec();
+    if let Reading::Validation { max_entries } = reading
+        && let Some(eocd) = read_zip64_end(reader, &end, comment.clone(), max_entries)?
+    {
+        return Ok(eocd);
+    }
+    if end.disk != 0 || end.central_disk != 0 || end.disk_entries != end.entries {
         return Err(PackageError::code("ZIP_MULTI_DISK_UNSUPPORTED"));
     }
-    if entries == u16::MAX || central_size == u32::MAX || central_offset == u32::MAX {
+    if end.entries == u16::MAX || end.central_size == u32::MAX || end.central_offset == u32::MAX {
         return Err(PackageError::code("ZIP64_UNSUPPORTED"));
     }
 
     Ok(Eocd {
-        offset: source_bytes - tail_len as u64 + pos as u64,
+        offset: end.offset,
+        entries: u64::from(end.entries),
+        central_size: u64::from(end.central_size),
+        central_offset: u64::from(end.central_offset),
+        comment,
+    })
+}
+
+const ZIP64_LOCATOR_BYTES: usize = 20;
+/// A ZIP64 end record without the optional data after it, which is not read.
+const ZIP64_EOCD_BYTES: usize = 56;
+
+/// The ZIP64 end record, if a locator stands right before the classic one.
+/// Some readers use the locator whenever it is there, others only when a
+/// classic field asks for it, so the two records must give the same values:
+/// a classic field either leaves its value to ZIP64 or repeats it.
+fn read_zip64_end<R: Read + Seek>(
+    reader: &mut R,
+    end: &ClassicEnd,
+    comment: Vec<u8>,
+    max_entries: u64,
+) -> Result<Option<Eocd>> {
+    let Some(locator_offset) = end.offset.checked_sub(ZIP64_LOCATOR_BYTES as u64) else {
+        return Ok(None);
+    };
+    let locator = read_at::<ZIP64_LOCATOR_BYTES, _>(reader, locator_offset)?;
+    if le_u32(&locator[0..4]) != ZIP64_LOCATOR_SIGNATURE {
+        return Ok(None);
+    }
+    let invalid = || PackageError::code("ZIP64_RECORD_INVALID");
+    let offset = le_u64(&locator[8..16]);
+    if le_u32(&locator[4..8]) != 0
+        || le_u32(&locator[16..20]) != 1
+        || offset.checked_add(ZIP64_EOCD_BYTES as u64) != Some(locator_offset)
+    {
+        return Err(invalid());
+    }
+    let record = read_at::<ZIP64_EOCD_BYTES, _>(reader, offset)?;
+    let disk_entries = le_u64(&record[24..32]);
+    let entries = le_u64(&record[32..40]);
+    let central_size = le_u64(&record[40..48]);
+    let central_offset = le_u64(&record[48..56]);
+    let agrees16 = |classic: u16, value: u64| classic == u16::MAX || u64::from(classic) == value;
+    let agrees32 = |classic: u32, value: u64| classic == u32::MAX || u64::from(classic) == value;
+    if le_u32(&record[0..4]) != ZIP64_EOCD_SIGNATURE
+        || le_u64(&record[4..12]) != ZIP64_EOCD_BYTES as u64 - 12
+        || le_u32(&record[16..20]) != 0
+        || le_u32(&record[20..24]) != 0
+        || disk_entries != entries
+        || !agrees16(end.disk, 0)
+        || !agrees16(end.central_disk, 0)
+        || !agrees16(end.disk_entries, entries)
+        || !agrees16(end.entries, entries)
+        || !agrees32(end.central_size, central_size)
+        || !agrees32(end.central_offset, central_offset)
+    {
+        return Err(invalid());
+    }
+    if entries > max_entries {
+        return Err(PackageError::new(
+            Diagnostic::error("LIMIT_ENTRY_COUNT_EXCEEDED").boundary(
+                "entries",
+                entries,
+                max_entries,
+            ),
+        ));
+    }
+    Ok(Some(Eocd {
+        offset,
         entries,
         central_size,
         central_offset,
-        comment: tail[pos + 22..].to_vec(),
-    })
+        comment,
+    }))
 }
 
 fn read_central_entries<R: Read + Seek>(
@@ -181,9 +337,10 @@ fn read_central_entries<R: Read + Seek>(
     eocd: &Eocd,
     source_bytes: u64,
     control: &ExecutionControl,
+    reading: Reading,
 ) -> Result<(Vec<CentralEntry>, String)> {
-    let central_offset = u64::from(eocd.central_offset);
-    let central_size = u64::from(eocd.central_size);
+    let central_offset = eocd.central_offset;
+    let central_size = eocd.central_size;
     if central_offset > source_bytes || central_size > source_bytes - central_offset {
         return Err(PackageError::code("ZIP_CENTRAL_DIRECTORY_BOUNDARY"));
     }
@@ -191,11 +348,13 @@ fn read_central_entries<R: Read + Seek>(
         .seek(SeekFrom::Start(central_offset))
         .map_err(|_| PackageError::code("ZIP_IO_ERROR"))?;
 
-    let mut entries = Vec::with_capacity(usize::from(eocd.entries));
+    // No more than the directory has room for, whatever count it claims.
+    let possible = eocd.entries.min(central_size / 46);
+    let mut entries = Vec::with_capacity(usize::try_from(possible).unwrap_or(0));
     let mut central_hasher = Sha256::new();
     let mut consumed = 0u64;
     let mut offsets = BTreeSet::new();
-    for central_index in 0..u64::from(eocd.entries) {
+    for central_index in 0..eocd.entries {
         control.check()?;
         let fixed = read_hashed::<46, _>(reader, &mut central_hasher)?;
         consumed += 46;
@@ -209,21 +368,20 @@ fn read_central_entries<R: Read + Seek>(
         let modified_time = le_u16(&fixed[12..14]);
         let modified_date = le_u16(&fixed[14..16]);
         let crc32 = le_u32(&fixed[16..20]);
-        let compressed_bytes = u64::from(le_u32(&fixed[20..24]));
-        let uncompressed_bytes = u64::from(le_u32(&fixed[24..28]));
+        let compressed_field = le_u32(&fixed[20..24]);
+        let uncompressed_field = le_u32(&fixed[24..28]);
         let name_len = usize::from(le_u16(&fixed[28..30]));
         let extra_len = usize::from(le_u16(&fixed[30..32]));
         let comment_len = usize::from(le_u16(&fixed[32..34]));
         let disk_start = le_u16(&fixed[34..36]);
         let internal_attributes = le_u16(&fixed[36..38]);
         let external_attributes = le_u32(&fixed[38..42]);
-        let local_header_offset = u64::from(le_u32(&fixed[42..46]));
-        if disk_start != 0 {
+        let offset_field = le_u32(&fixed[42..46]);
+        if disk_start != 0 && !(disk_start == u16::MAX && reading != Reading::Exact) {
             return Err(PackageError::code("ZIP_MULTI_DISK_UNSUPPORTED"));
         }
-        if compressed_bytes == u64::from(u32::MAX)
-            || uncompressed_bytes == u64::from(u32::MAX)
-            || local_header_offset == u64::from(u32::MAX)
+        if reading == Reading::Exact
+            && [compressed_field, uncompressed_field, offset_field].contains(&u32::MAX)
         {
             return Err(PackageError::code("ZIP64_UNSUPPORTED"));
         }
@@ -244,7 +402,13 @@ fn read_central_entries<R: Read + Seek>(
         let name_bytes = variable[..name_len].to_vec();
         let extra = &variable[name_len..name_len + extra_len];
         let comment = &variable[name_len + extra_len..];
-        validate_extra(extra)?;
+        // The ZIP64 field has the values the header leaves to it, in this
+        // order, and nothing else.
+        let mut zip64 = Zip64Values::new(zip64_extra(extra, reading)?);
+        let uncompressed_bytes = zip64.resolve(uncompressed_field)?;
+        let compressed_bytes = zip64.resolve(compressed_field)?;
+        let local_header_offset = zip64.resolve(offset_field)?;
+        zip64.finish(disk_start)?;
         let name = decode_name(&name_bytes, flags)?;
         if !offsets.insert(local_header_offset) {
             return Err(PackageError::code("ZIP_LOCAL_HEADER_ALIAS"));
@@ -285,7 +449,8 @@ fn read_local_entries<R: Read + Seek>(
     entries: Vec<CentralEntry>,
     central_offset: u64,
     control: &ExecutionControl,
-) -> Result<Vec<RawEntry>> {
+    reading: Reading,
+) -> Result<(Vec<RawEntry>, Vec<usize>)> {
     let mut physical = entries
         .iter()
         .enumerate()
@@ -306,6 +471,7 @@ fn read_local_entries<R: Read + Seek>(
     }
 
     let mut output = Vec::with_capacity(entries.len());
+    let mut without_descriptor = Vec::new();
     for (index, entry) in entries.into_iter().enumerate() {
         control.check()?;
         reader
@@ -324,12 +490,15 @@ fn read_local_entries<R: Read + Seek>(
         let modified_time = le_u16(&fixed[10..12]);
         let modified_date = le_u16(&fixed[12..14]);
         let local_crc32 = le_u32(&fixed[14..18]);
-        let local_compressed = u64::from(le_u32(&fixed[18..22]));
-        let local_uncompressed = u64::from(le_u32(&fixed[22..26]));
+        let compressed_field = le_u32(&fixed[18..22]);
+        let uncompressed_field = le_u32(&fixed[22..26]);
         let name_len = usize::from(le_u16(&fixed[26..28]));
         let extra_len = usize::from(le_u16(&fixed[28..30]));
-        if local_version_needed != entry.version_needed
-            || flags != entry.flags
+        // A descriptor that only the local header announces must be there.
+        let same_flags = flags == entry.flags
+            || reading != Reading::Exact && flags == entry.flags | HAS_DESCRIPTOR;
+        if (local_version_needed != entry.version_needed && reading == Reading::Exact)
+            || !same_flags
             || method != entry.method
             || modified_time != entry.modified_time
             || modified_date != entry.modified_date
@@ -351,8 +520,26 @@ fn read_local_entries<R: Read + Seek>(
             ));
         }
         let local_extra = &variable[name_len..];
-        validate_extra(local_extra)?;
-        let has_descriptor = flags & 0x0008 != 0;
+        let zip64 = zip64_extra(local_extra, reading)?;
+        let has_descriptor = flags & HAS_DESCRIPTOR != 0;
+        // The local field always has both sizes, and it alone tells a
+        // reader that the descriptor's sizes are 64-bit. Commons Compress
+        // reserves it before it knows the sizes, and leaves it there when
+        // they fit the header after all: then both say the same.
+        let wide = zip64.is_some();
+        let classic = (u64::from(compressed_field), u64::from(uncompressed_field));
+        let left_to_zip64 = (compressed_field, uncompressed_field) == (u32::MAX, u32::MAX);
+        let (local_compressed, local_uncompressed) = match zip64 {
+            None => classic,
+            Some(values) => {
+                let sizes = (values.len() == 16)
+                    .then(|| (le_u64(&values[8..16]), le_u64(&values[0..8])))
+                    .filter(|sizes| left_to_zip64 || !has_descriptor && *sizes == classic);
+                sizes.ok_or_else(|| {
+                    PackageError::new(Diagnostic::error("ZIP64_RECORD_INVALID").part(&entry.name))
+                })?
+            }
+        };
         if !has_descriptor
             && (local_crc32 != entry.crc32
                 || local_compressed != entry.compressed_bytes
@@ -365,6 +552,18 @@ fn read_local_entries<R: Read + Seek>(
         if has_descriptor && local_crc32 != 0 && local_crc32 != entry.crc32 {
             return Err(PackageError::new(
                 Diagnostic::error("ZIP_LOCAL_DESCRIPTOR_CRC_MISMATCH").part(entry.name),
+            ));
+        }
+        // Sizes that are left to the descriptor are zero. This is asked only
+        // of the headers the exact reader refuses: it does not compare them.
+        let left_or_same = |local: u64, central: u64| local == 0 || local == central;
+        if has_descriptor
+            && (wide || flags != entry.flags)
+            && !(left_or_same(local_compressed, entry.compressed_bytes)
+                && left_or_same(local_uncompressed, entry.uncompressed_bytes))
+        {
+            return Err(PackageError::new(
+                Diagnostic::error("ZIP_LOCAL_CENTRAL_SIZE_CRC_MISMATCH").part(entry.name),
             ));
         }
         let data_start = entry
@@ -381,8 +580,19 @@ fn read_local_entries<R: Read + Seek>(
             ));
         }
         let descriptor_bytes = boundary - data_end;
-        let descriptor = if has_descriptor {
-            read_descriptor(reader, data_end, descriptor_bytes, &entry)?
+        let descriptor_absent = reading != Reading::Exact
+            && descriptor_bytes == 0
+            && has_descriptor
+            && entry.flags & HAS_DESCRIPTOR != 0
+            && !wide
+            && local_crc32 == entry.crc32
+            && local_compressed == entry.compressed_bytes
+            && local_uncompressed == entry.uncompressed_bytes;
+        let descriptor = if descriptor_absent {
+            without_descriptor.push(index);
+            None
+        } else if has_descriptor {
+            read_descriptor(reader, data_end, descriptor_bytes, wide, &entry)?
         } else if descriptor_bytes == 0 {
             None
         } else {
@@ -427,20 +637,27 @@ fn read_local_entries<R: Read + Seek>(
             data_descriptor_bytes: descriptor_bytes,
         });
     }
-    Ok(output)
+    Ok((output, without_descriptor))
 }
 
+/// A data descriptor of `len` bytes: a CRC-32 and two sizes, of 8 bytes each
+/// if `wide` and 4 otherwise, after a signature if there is room for one.
 fn read_descriptor<R: Read + Seek>(
     reader: &mut R,
     offset: u64,
     len: u64,
+    wide: bool,
     entry: &CentralEntry,
 ) -> Result<Option<String>> {
-    if !matches!(len, 12 | 16) {
-        return Err(PackageError::new(
-            Diagnostic::error("ZIP_DATA_DESCRIPTOR_INVALID").part(&entry.name),
-        ));
-    }
+    let signed = match (len, wide) {
+        (12, false) | (20, true) => false,
+        (16, false) | (24, true) => true,
+        _ => {
+            return Err(PackageError::new(
+                Diagnostic::error("ZIP_DATA_DESCRIPTOR_INVALID").part(&entry.name),
+            ));
+        }
+    };
     reader
         .seek(SeekFrom::Start(offset))
         .map_err(|_| PackageError::code("ZIP_IO_ERROR"))?;
@@ -448,7 +665,7 @@ fn read_descriptor<R: Read + Seek>(
     reader
         .read_exact(&mut bytes)
         .map_err(|_| PackageError::code("ZIP_DATA_DESCRIPTOR_INVALID"))?;
-    let value = if len == 16 {
+    let value = if signed {
         if le_u32(&bytes[0..4]) != DATA_DESCRIPTOR_SIGNATURE {
             return Err(PackageError::new(
                 Diagnostic::error("ZIP_DATA_DESCRIPTOR_INVALID").part(&entry.name),
@@ -458,9 +675,17 @@ fn read_descriptor<R: Read + Seek>(
     } else {
         &bytes[..]
     };
+    let (compressed_bytes, uncompressed_bytes) = if wide {
+        (le_u64(&value[4..12]), le_u64(&value[12..20]))
+    } else {
+        (
+            u64::from(le_u32(&value[4..8])),
+            u64::from(le_u32(&value[8..12])),
+        )
+    };
     if le_u32(&value[0..4]) != entry.crc32
-        || u64::from(le_u32(&value[4..8])) != entry.compressed_bytes
-        || u64::from(le_u32(&value[8..12])) != entry.uncompressed_bytes
+        || compressed_bytes != entry.compressed_bytes
+        || uncompressed_bytes != entry.uncompressed_bytes
     {
         return Err(PackageError::new(
             Diagnostic::error("ZIP_DATA_DESCRIPTOR_MISMATCH").part(&entry.name),
@@ -469,7 +694,11 @@ fn read_descriptor<R: Read + Seek>(
     Ok(Some(sha256(&bytes)))
 }
 
-fn validate_extra(extra: &[u8]) -> Result<()> {
+/// Checks that `extra` is a sequence of whole fields, and returns the
+/// contents of its ZIP64 field. [`Reading::Exact`] refuses that field; no
+/// header has two.
+fn zip64_extra(extra: &[u8], reading: Reading) -> Result<Option<&[u8]>> {
+    let mut zip64 = None;
     let mut pos = 0usize;
     while pos < extra.len() {
         if extra.len() - pos < 4 {
@@ -482,11 +711,62 @@ fn validate_extra(extra: &[u8]) -> Result<()> {
             return Err(PackageError::code("ZIP_EXTRA_FIELD_INVALID"));
         }
         if id == ZIP64_EXTRA_ID {
-            return Err(PackageError::code("ZIP64_UNSUPPORTED"));
+            if reading == Reading::Exact {
+                return Err(PackageError::code("ZIP64_UNSUPPORTED"));
+            }
+            if zip64.replace(&extra[pos..pos + len]).is_some() {
+                return Err(PackageError::code("ZIP64_RECORD_INVALID"));
+            }
         }
         pos += len;
     }
-    Ok(())
+    Ok(zip64)
+}
+
+/// The values of a central directory entry's ZIP64 field, taken in order by
+/// the header fields that hold their type's largest value.
+struct Zip64Values<'a> {
+    field: Option<&'a [u8]>,
+    taken: usize,
+}
+
+impl<'a> Zip64Values<'a> {
+    fn new(field: Option<&'a [u8]>) -> Self {
+        Self { field, taken: 0 }
+    }
+
+    fn take(&mut self, len: usize) -> Result<&'a [u8]> {
+        let value = self
+            .field
+            .and_then(|field| field.get(self.taken..self.taken + len))
+            .ok_or_else(|| PackageError::code("ZIP64_RECORD_INVALID"))?;
+        self.taken += len;
+        Ok(value)
+    }
+
+    fn resolve(&mut self, field: u32) -> Result<u64> {
+        if field == u32::MAX {
+            self.take(8).map(le_u64)
+        } else {
+            Ok(u64::from(field))
+        }
+    }
+
+    /// The disk number is the last value. A field that was not asked for, or
+    /// that holds more than was asked for, may mean something else to
+    /// another reader.
+    fn finish(mut self, disk_start: u16) -> Result<()> {
+        if disk_start == u16::MAX && le_u32(self.take(4)?) != 0 {
+            return Err(PackageError::code("ZIP_MULTI_DISK_UNSUPPORTED"));
+        }
+        if self
+            .field
+            .is_some_and(|field| field.len() != self.taken || self.taken == 0)
+        {
+            return Err(PackageError::code("ZIP64_RECORD_INVALID"));
+        }
+        Ok(())
+    }
 }
 
 fn decode_name(bytes: &[u8], flags: u16) -> Result<String> {
@@ -520,6 +800,15 @@ fn sha256_region<R: Read + Seek>(
         remaining -= take as u64;
     }
     Ok(hex_digest(<[u8; 32]>::from(hasher.finalize())))
+}
+
+fn read_at<const N: usize, R: Read + Seek>(reader: &mut R, offset: u64) -> Result<[u8; N]> {
+    let mut bytes = [0u8; N];
+    reader
+        .seek(SeekFrom::Start(offset))
+        .and_then(|_| reader.read_exact(&mut bytes))
+        .map_err(|_| PackageError::code("ZIP_IO_ERROR"))?;
+    Ok(bytes)
 }
 
 fn read_hashed<const N: usize, R: Read>(reader: &mut R, hasher: &mut Sha256) -> Result<[u8; N]> {
@@ -560,6 +849,13 @@ fn le_u16(bytes: &[u8]) -> u16 {
 fn le_u32(bytes: &[u8]) -> u32 {
     u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
 }
+
+fn le_u64(bytes: &[u8]) -> u64 {
+    u64::from(le_u32(&bytes[0..4])) | u64::from(le_u32(&bytes[4..8])) << 32
+}
+
+#[cfg(test)]
+mod validation_tests;
 
 #[cfg(test)]
 mod tests {

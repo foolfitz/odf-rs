@@ -14,6 +14,7 @@
 //! 3. the limits on the entry count, the declared sizes and the compression
 //!    ratio;
 //! 4. unsafe and duplicate entry names (row 5); encrypted entries (row 8);
+//!    the data of every entry whose data descriptor is absent (row 1);
 //! 5. the package media type (row 10);
 //! 6. the manifest: presence (row 18), preflight and `check_structure`,
 //!    the manifest reader, whether it declares anything this report reads
@@ -45,13 +46,13 @@ use crate::{Canceller, Conformance};
 use flate2::{Decompress, FlushDecompress, Status as InflateStatus};
 use odf_package::diagnostic::{Diagnostic, PackageError};
 use odf_package::limits::{ExecutionControl, ResourceLimits};
-use odf_package::manifest::{ManifestReport, read_manifest};
-use odf_package::zipraw::{RawEntry, read_raw_zip_with_control};
+use odf_package::manifest::{ManifestReport, read_manifest_with_namespaces};
+use odf_package::zipraw::{RawEntry, read_raw_zip_for_validation};
 use odf_relaxng::{
     AdapterError, InstantRules, OdfSchema, OdfVersion, SchemaCatalog, SchemaRole, XmlPart,
 };
 use odf_validation::validation::first_office_document_version;
-use odf_xml::xml::preflight_xml_for_part;
+use odf_xml::xml::preflight_xml_for_validation;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::{Namespace, ResolveResult};
 use quick_xml::reader::NsReader;
@@ -234,7 +235,7 @@ pub struct ConformanceReport {
     /// first of `meta.xml`, `settings.xml` and `content.xml` that exists,
     /// unchanged. `None` if it declares none, or if validation stopped
     /// before it was read. Without a forced version, a document that
-    /// declares none is validated with the ODF 1.1 schemas, which
+    /// declares none, or an empty one, is validated with the ODF 1.1 schemas, which
     /// `parts[].schema_asset_id` shows. A forced version does not change
     /// this field.
     pub odf_version: Option<String>,
@@ -296,8 +297,8 @@ impl ConformanceReport {
 ///
 /// Sizes, CRC-32 and deflate completeness are checked only for the entries
 /// the report reads: `mimetype`, the manifest, the root document's four
-/// parts and those of the sub-documents it validates. The other entries are
-/// not decoded or checked against their sizes and CRC-32, but the raw ZIP
+/// parts, those of the sub-documents it validates, and every entry whose
+/// announced data descriptor is absent. The other entries are not decoded or checked against their sizes and CRC-32, but the raw ZIP
 /// pass may still read their bytes, and a failure to read them stops
 /// validation. A valid report does not mean that every entry can be
 /// decoded.
@@ -647,8 +648,10 @@ impl<R: Read + Seek> Run<'_, R> {
         }
 
         // 2. The raw ZIP structure.
-        let raw = read_raw_zip_with_control(self.reader, self.control)
-            .map_err(|error| stop_for(error, None))?;
+        let archive =
+            read_raw_zip_for_validation(self.reader, self.control, self.limits.max_entries)
+                .map_err(|error| stop_for(error, None))?;
+        let raw = archive.report;
 
         // 3. Limits on what the central directory declares.
         if raw.entry_count > self.limits.max_entries {
@@ -692,6 +695,12 @@ impl<R: Read + Seek> Run<'_, R> {
             if entry.flags & ENCRYPTION_FLAGS != 0 {
                 return Err(stop("UNSUPPORTED_ENCRYPTED_ENTRY", Some(&entry.name)));
             }
+        }
+        // Row 1: with its data descriptor missing, only an entry's data can
+        // show that its headers are right. This is asked of every such
+        // entry, also of one the report does not read otherwise.
+        for index in archive.without_descriptor {
+            self.decode_entry(&raw.entries[index], false)?;
         }
         let by_name = raw
             .entries
@@ -1171,8 +1180,10 @@ impl<R: Read + Seek> Run<'_, R> {
     }
 
     /// The version a document's schemas are selected for: the forced one,
-    /// otherwise the declared one, otherwise 1.1. A declared version
-    /// without a schema stops validation (row 7).
+    /// otherwise the declared one, otherwise 1.1. An empty `office:version`
+    /// counts as none, as in the ODF Toolkit validator; the schemas still see
+    /// the attribute. A declared version without a schema stops validation
+    /// (row 7).
     fn selected_version(
         &self,
         declared: Option<&str>,
@@ -1181,7 +1192,7 @@ impl<R: Read + Seek> Run<'_, R> {
         match self.options.schema {
             SchemaSelection::Force(version) => Ok(version),
             SchemaSelection::Declared => match declared {
-                None => Ok(OdfVersion::V1_1),
+                None | Some("") => Ok(OdfVersion::V1_1),
                 Some(value) => {
                     parse_version(value).ok_or_else(|| stop("ODF_VERSION_UNSUPPORTED", routing))
                 }
@@ -1192,12 +1203,17 @@ impl<R: Read + Seek> Run<'_, R> {
     /// Reads a part that must be read. A method other than stored or
     /// deflate stops validation (row 9).
     fn read_entry(&mut self, entry: &RawEntry) -> Result<Vec<u8>, Abort> {
+        self.decode_entry(entry, true)
+    }
+
+    /// [`read_entry`](Self::read_entry), or only its checks unless `keep`.
+    fn decode_entry(&mut self, entry: &RawEntry, keep: bool) -> Result<Vec<u8>, Abort> {
         // A cancel or the deadline wins over what this entry would give.
         self.check()?;
         if !matches!(entry.compression_method, 0 | 8) {
             return Err(stop("ZIP_COMPRESSION_UNSUPPORTED", Some(&entry.name)));
         }
-        self.inflate(entry)
+        self.inflate(entry, keep)
             .map_err(|error| stop_for(error, Some(&entry.name)))
     }
 
@@ -1207,13 +1223,13 @@ impl<R: Read + Seek> Run<'_, R> {
     /// `zip` crate's archive reader is not used: it refuses a whole archive
     /// when one entry has a method it does not know, and row 17 needs the
     /// other entries.
-    fn inflate(&mut self, entry: &RawEntry) -> Result<Vec<u8>, PackageError> {
+    fn inflate(&mut self, entry: &RawEntry, keep: bool) -> Result<Vec<u8>, PackageError> {
         self.control.check()?;
         self.reader
             .seek(SeekFrom::Start(entry.data_start))
             .map_err(|_| PackageError::code("SOURCE_IO_ERROR"))?;
         let mut payload = (&mut *self.reader).take(entry.compressed_bytes);
-        let mut sink = Payload::new(entry);
+        let mut sink = Payload::new(entry, keep);
         if entry.compression_method == 8 {
             read_deflated(&mut payload, &mut sink, self.control)?;
         } else {
@@ -1225,7 +1241,7 @@ impl<R: Read + Seek> Run<'_, R> {
     /// The checks a part passes before any other reader looks at it: the
     /// shared preflight, then `check_structure`.
     fn preflight(&self, bytes: &[u8], part: &str) -> Result<(), PackageError> {
-        preflight_xml_for_part(bytes, part, self.control)?;
+        preflight_xml_for_validation(bytes, part, self.control)?;
         check_structure(bytes, part, self.control)
     }
 
@@ -1238,7 +1254,11 @@ impl<R: Read + Seek> Run<'_, R> {
                 model: None,
             },
             Ok(_) => {
-                let model = read_manifest(bytes.as_slice(), self.limits.max_entries);
+                let model = read_manifest_with_namespaces(
+                    bytes.as_slice(),
+                    self.limits.max_entries,
+                    MANIFEST_MAX_NAMESPACE_DECLARATIONS,
+                );
                 ManifestRead {
                     bytes,
                     preflight: None,
@@ -1259,7 +1279,7 @@ impl<R: Read + Seek> Run<'_, R> {
         filter: bool,
     ) -> Result<(), Abort> {
         self.check()?;
-        // The preflight accepts UTF-8 only.
+        // The preflight accepts UTF-8 and ASCII only.
         let xml =
             std::str::from_utf8(bytes).map_err(|_| stop("XML_ENCODING_UNSUPPORTED", Some(name)))?;
         let filtered;
@@ -1355,20 +1375,25 @@ const READ_CHUNK: usize = 64 * 1024;
 /// CRC-32.
 struct Payload<'a> {
     entry: &'a RawEntry,
+    /// Empty unless `keep`.
     bytes: Vec<u8>,
+    keep: bool,
+    length: u64,
     crc: crc32fast::Hasher,
 }
 
 impl<'a> Payload<'a> {
-    fn new(entry: &'a RawEntry) -> Self {
+    fn new(entry: &'a RawEntry, keep: bool) -> Self {
         // The declared size is only a claim: start small and grow with what
         // actually arrives.
         let capacity = usize::try_from(entry.uncompressed_bytes)
             .unwrap_or(usize::MAX)
-            .min(READ_CHUNK);
+            .min(if keep { READ_CHUNK } else { 0 });
         Self {
             entry,
             bytes: Vec::with_capacity(capacity),
+            keep,
+            length: 0,
             crc: crc32fast::Hasher::new(),
         }
     }
@@ -1379,16 +1404,19 @@ impl<'a> Payload<'a> {
 
     /// More than the declared size is a mismatch, found before it is kept.
     fn push(&mut self, chunk: &[u8]) -> Result<(), PackageError> {
-        if (self.bytes.len() + chunk.len()) as u64 > self.entry.uncompressed_bytes {
+        self.length += chunk.len() as u64;
+        if self.length > self.entry.uncompressed_bytes {
             return Err(self.error("ENTRY_ACTUAL_SIZE_MISMATCH"));
         }
-        self.bytes.extend_from_slice(chunk);
+        if self.keep {
+            self.bytes.extend_from_slice(chunk);
+        }
         self.crc.update(chunk);
         Ok(())
     }
 
     fn finish(self) -> Result<Vec<u8>, PackageError> {
-        if self.bytes.len() as u64 != self.entry.uncompressed_bytes {
+        if self.length != self.entry.uncompressed_bytes {
             return Err(self.error("ENTRY_ACTUAL_SIZE_MISMATCH"));
         }
         if self.crc.clone().finalize() != self.entry.crc32 {
@@ -1648,10 +1676,13 @@ fn media_type_from_manifest(
     })
 }
 
-/// The manifest reader's limits (`odf_package::manifest`), repeated for
+/// The manifest reader's depth limit (`odf_package::manifest`), repeated for
 /// [`root_media_type`].
 const MANIFEST_MAX_DEPTH: u64 = 64;
-const MANIFEST_MAX_NAMESPACE_DECLARATIONS: usize = 64;
+/// As many as the preflight allows, so neither reader of the manifest ever
+/// takes one with more than its own limit for one with a mistake.
+const MANIFEST_MAX_NAMESPACE_DECLARATIONS: usize =
+    quick_xml::name::DEFAULT_MAX_DECLARATIONS_PER_ELEMENT;
 
 /// The media type of the first `manifest:file-entry` whose
 /// `manifest:full-path` is `/` and that has a `manifest:media-type`, for a
