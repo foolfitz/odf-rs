@@ -50,10 +50,11 @@ assets are recorded here.
   profile, takes linear time on text split by many foreign elements and
   checks the deadline while it removes them. A 19 KB package could hold it
   for 20 seconds.
-- `odfvalidator` and `odfvalidator-capi` are now at 0.5.2. The C header
+- `odfvalidator` and `odfvalidator-capi` are now at 0.5.3. The C header
   and `odfv_version()` report the same version. 0.5.0 introduced the
   arena-based validator, a larger pattern table and per-part ID checks;
-  0.5.1 completes the ID checks; 0.5.2 adds the four cases above.
+  0.5.1 completes the ID checks; 0.5.2 adds the four cases above; 0.5.3
+  reads more packages, as described above.
 - The native validator checks formula content against the W3C MathML 3
   grammar, including root formulas. Legacy x-formula parts keep their
   warning.
