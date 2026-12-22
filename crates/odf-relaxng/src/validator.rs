@@ -83,6 +83,45 @@ pub struct ValidationReport {
     pub diagnostics: Vec<ValidationDiagnostic>,
 }
 
+/// How the engine reads the XSD types `date`, `time` and `dateTime`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstantRules {
+    /// As XSD defines them.
+    Xsd,
+    /// As the ODF Toolkit validator reads them: only the shape is checked,
+    /// never the range of a field, so `0000-00-00T10:42:44`, which LibreOffice
+    /// has written for a time without a date, is accepted.
+    ShapeOnly,
+}
+
+const DATE_SHAPE: &str = "-?[0-9]{4,}-[0-9]{2}-[0-9]{2}";
+const TIME_SHAPE: &str = r"[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?";
+const ZONE_SHAPE: &str = r"(Z|[+\-][0-9]{2}:[0-9]{2})?";
+
+/// `schema` with every use of the three types replaced by a pattern for its
+/// shape. `token` collapses white space as the three types do. `None` if one
+/// of the types is used in a form this does not replace.
+fn with_instant_shapes(mut schema: String) -> Option<String> {
+    for (name, shape) in [
+        ("dateTime", format!("{DATE_SHAPE}T{TIME_SHAPE}{ZONE_SHAPE}")),
+        ("date", format!("{DATE_SHAPE}{ZONE_SHAPE}")),
+        ("time", format!("{TIME_SHAPE}{ZONE_SHAPE}")),
+    ] {
+        for prefix in ["", "rng:"] {
+            schema = schema.replace(
+                &format!(r#"<{prefix}data type="{name}"/>"#),
+                &format!(
+                    r#"<{prefix}data type="token"><{prefix}param name="pattern">{shape}</{prefix}param></{prefix}data>"#
+                ),
+            );
+        }
+        if schema.contains(&format!(r#"type="{name}""#)) {
+            return None;
+        }
+    }
+    Some(schema)
+}
+
 impl SchemaCatalog {
     /// Reads, re-verifies, and compiles the schema for a fixed `(version, role)` routing.
     ///
@@ -95,10 +134,37 @@ impl SchemaCatalog {
         version: OdfVersion,
         role: SchemaRole,
     ) -> Result<OdfSchema, AdapterError> {
+        self.compile_with(version, role, InstantRules::Xsd)
+    }
+
+    /// [`Self::compile`] with the given reading of dates and times. The
+    /// asset is verified before it is changed, and the schema keeps the
+    /// identity of the asset.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::compile`].
+    pub fn compile_with(
+        &self,
+        version: OdfVersion,
+        role: SchemaRole,
+        instants: InstantRules,
+    ) -> Result<OdfSchema, AdapterError> {
         let identity = self.asset(version, role).ok_or_else(|| {
             AdapterError::tool_failure(DiagnosticCode::OdfSchemaAssetMissing, None)
         })?;
-        compile_schema(identity.clone(), self.schema_files(&identity.local_path)?)
+        let mut files = self.schema_files(&identity.local_path)?;
+        if instants == InstantRules::ShapeOnly {
+            for text in files.values_mut() {
+                *text = with_instant_shapes(std::mem::take(text)).ok_or_else(|| {
+                    AdapterError::tool_failure(
+                        DiagnosticCode::OdfValidatorFailure,
+                        Some(&identity.asset_id),
+                    )
+                })?;
+            }
+        }
+        compile_schema(identity.clone(), files)
     }
 }
 
@@ -550,10 +616,44 @@ mod tests {
             .schema_valid
     }
 
+    /// Every use of the three types in the locked schemas is replaced, and
+    /// nothing else is: the rest of the schema is untouched.
+    #[test]
+    fn instant_shapes_replace_every_date_and_time_type() {
+        let catalog = SchemaCatalog::load_from_repository_root(repository_root()).unwrap();
+        for &version in OdfVersion::WITH_SCHEMAS {
+            for role in SchemaRole::for_version(version) {
+                let (_, text) = catalog.read_verified_asset(version, role).unwrap();
+                let shapes = with_instant_shapes(text.clone()).unwrap();
+                let uses =
+                    text.matches(r#"type="date"#).count() + text.matches(r#"type="time""#).count();
+                assert_eq!(
+                    shapes.matches(ZONE_SHAPE).count(),
+                    uses,
+                    "{version:?} {role:?}"
+                );
+                if role == SchemaRole::Document {
+                    assert!(uses >= 3, "{version:?}: {uses}");
+                }
+                catalog
+                    .compile_with(version, role, InstantRules::ShapeOnly)
+                    .unwrap();
+            }
+        }
+        // A use in another form is refused rather than left as it is.
+        for schema in [
+            r#"<data type="date" />"#,
+            r#"<data type="time"></data>"#,
+            r#"<x:data type="dateTime"/>"#,
+        ] {
+            assert_eq!(with_instant_shapes(schema.to_owned()), None, "{schema}");
+        }
+    }
+
     #[test]
     fn all_canonical_schemas_compile() {
         let catalog = SchemaCatalog::load_from_repository_root(repository_root()).unwrap();
-        for version in OdfVersion::ALL.iter().copied() {
+        for version in OdfVersion::WITH_SCHEMAS.iter().copied() {
             for role in SchemaRole::for_version(version) {
                 let schema = catalog.compile(version, role).unwrap();
                 assert_eq!(schema.identity().odf_version, version);

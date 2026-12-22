@@ -24,5 +24,6 @@ pub use schema_lock::{
 };
 pub use types::{OdfVersion, SchemaRole, XmlPart};
 pub use validator::{
-    ENGINE_TEXT_MAX_BYTES, EngineTextFinding, EngineTextReport, OdfSchema, ValidationReport,
+    ENGINE_TEXT_MAX_BYTES, EngineTextFinding, EngineTextReport, InstantRules, OdfSchema,
+    ValidationReport,
 };

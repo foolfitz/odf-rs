@@ -1,8 +1,11 @@
 use serde::{Deserialize, Serialize};
 
-/// The set of ODF versions this adapter accepts.
+/// The set of ODF versions this adapter has schemas for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum OdfVersion {
+    /// ODF 1.0. Only the conformance report validates it; see [`Self::ALL`].
+    #[serde(rename = "1.0")]
+    V1_0,
     /// ODF 1.1. A document with no `office:version` attribute also routes here.
     #[serde(rename = "1.1")]
     V1_1,
@@ -18,17 +21,23 @@ pub enum OdfVersion {
 }
 
 impl OdfVersion {
-    /// The full set of accepted versions. The version strings are hand-written
-    /// exactly once, in this enum's serde renames; this constant enumerates
-    /// them, and the rest of the surface is derived from it or pinned by
-    /// tests. The test below checks this constant closed against the enum's
-    /// own source text.
+    /// The full set of versions `odf-tool` and the editing gate accept. ODF
+    /// 1.0 is not one of them. The version strings are hand-written exactly
+    /// once, in this enum's serde renames; this constant and
+    /// [`Self::WITH_SCHEMAS`] enumerate them, and the rest of the surface is
+    /// derived from the two or pinned by tests. The test below checks them
+    /// closed against the enum's own source text.
     pub const ALL: &'static [Self] = &[Self::V1_1, Self::V1_2, Self::V1_3, Self::V1_4];
+
+    /// Every version the catalog has schemas for: [`Self::ALL`] and ODF 1.0.
+    pub const WITH_SCHEMAS: &'static [Self] =
+        &[Self::V1_0, Self::V1_1, Self::V1_2, Self::V1_3, Self::V1_4];
 
     /// Returns the version string used by the lock.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::V1_0 => "1.0",
             Self::V1_1 => "1.1",
             Self::V1_2 => "1.2",
             Self::V1_3 => "1.3",
@@ -146,9 +155,10 @@ mod odf_version_enum_closure {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// `ALL` is closed to the enum's own text: variant count == rename count == |ALL|, the rename
-    /// strings equal ALL's `as_str` set, and each rename string deserialises to a variant with
-    /// that `as_str`. Adding a variant without adding it to ALL turns this red.
+    /// `WITH_SCHEMAS` is closed to the enum's own text: variant count == rename count ==
+    /// |WITH_SCHEMAS|, the rename strings equal its `as_str` set, and each rename string
+    /// deserialises to a variant with that `as_str`. Adding a variant without adding it there
+    /// turns this red. `ALL` is the same list without ODF 1.0.
     #[test]
     fn all_matches_enum_variants_and_round_trips() {
         const SRC: &str = include_str!("types.rs");
@@ -172,8 +182,17 @@ mod odf_version_enum_closure {
             variants,
             "every variant carries a serde rename"
         );
-        assert_eq!(OdfVersion::ALL.len(), variants, "ALL lists every variant");
-        let from_all: BTreeSet<&str> = OdfVersion::ALL.iter().map(|v| v.as_str()).collect();
+        assert_eq!(
+            OdfVersion::WITH_SCHEMAS.len(),
+            variants,
+            "WITH_SCHEMAS lists every variant"
+        );
+        assert_eq!(OdfVersion::WITH_SCHEMAS[0], OdfVersion::V1_0);
+        assert_eq!(&OdfVersion::WITH_SCHEMAS[1..], OdfVersion::ALL);
+        let from_all: BTreeSet<&str> = OdfVersion::WITH_SCHEMAS
+            .iter()
+            .map(|v| v.as_str())
+            .collect();
         let from_text: BTreeSet<&str> = renames.iter().copied().collect();
         assert_eq!(from_all, from_text);
         for r in &renames {

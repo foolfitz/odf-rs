@@ -1977,6 +1977,10 @@ mod tests {
                 continue;
             }
             let version_text = asset["odfVersion"].as_str().unwrap();
+            // The table serves the editing gate, which refuses ODF 1.0.
+            if version_text == OdfVersion::V1_0.as_str() {
+                continue;
+            }
             let version = parse_version(version_text).unwrap_or_else(|| {
                 panic!("schema lock has an unsupported version: {version_text}")
             });

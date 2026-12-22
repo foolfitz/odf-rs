@@ -1,14 +1,40 @@
 {
   "schemaVersion": 1,
-  "lockRevision": "2026-12-18.2",
-  "generatedAt": "2026-12-18T08:10:27Z",
-  "generatedBy": "Manual update from the published W3C MathML 3 and OASIS digital signature schemas",
+  "lockRevision": "2026-12-22.1",
+  "generatedAt": "2026-12-22T08:07:04Z",
+  "generatedBy": "Manual update from the published OASIS ODF 1.0 schemas",
   "policy": {
     "runtimeNetworkAccess": false,
     "unlistedAssetsAllowed": false,
     "mathmlIncluded": true
   },
   "assets": [
+    {
+      "assetId": "odf-1.0-document-rng",
+      "odfVersion": "1.0",
+      "role": "document",
+      "sourceUrl": "https://www.oasis-open.org/committees/download.php/12571/OpenDocument-schema-v1.0-os.rng",
+      "retrievedAt": "2026-12-22T08:07:04Z",
+      "bytes": 541983,
+      "sha256": "1284ae860f4a72f591b99f21fc0356b87ac30ad95dc457f7d7a5421658a5423f",
+      "license": "LicenseRef-OASIS-IPR-Policy-14.1-14.2",
+      "licenseText": "third-party/licenses/oasis/OASIS-IPR-Policy.html",
+      "includes": [],
+      "localPath": "schemas/odf/1.0/OpenDocument-v1.0-schema.rng"
+    },
+    {
+      "assetId": "odf-1.0-manifest-rng",
+      "odfVersion": "1.0",
+      "role": "manifest",
+      "sourceUrl": "https://www.oasis-open.org/committees/download.php/12570/OpenDocument-manifest-schema-v1.0-os.rng",
+      "retrievedAt": "2026-12-22T08:07:04Z",
+      "bytes": 3102,
+      "sha256": "3e594a25c71525602496ff1807409ec9701af09d9ec62ea9685c2aab166dfd1b",
+      "license": "LicenseRef-OASIS-IPR-Policy-14.1-14.2",
+      "licenseText": "third-party/licenses/oasis/OASIS-IPR-Policy.html",
+      "includes": [],
+      "localPath": "schemas/odf/1.0/OpenDocument-v1.0-manifest-schema.rng"
+    },
     {
       "assetId": "odf-1.1-document-rng",
       "odfVersion": "1.1",

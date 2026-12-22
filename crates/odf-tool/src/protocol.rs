@@ -3145,8 +3145,10 @@ mod odf_version_schema_and_request_parity {
                 a["role"].as_str().unwrap().to_owned(),
             ));
         }
+        // ODF 1.0 is locked for the native conformance report only.
         let expected: BTreeSet<(String, String)> = all()
             .into_iter()
+            .chain(["1.0".to_owned()])
             .flat_map(|v| ["document", "manifest"].map(|r| (v.clone(), r.to_owned())))
             .chain(["1.2", "1.3", "1.4"].map(|v| (v.to_owned(), "dsig".to_owned())))
             .collect();

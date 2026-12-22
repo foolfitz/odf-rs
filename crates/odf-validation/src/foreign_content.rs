@@ -579,9 +579,9 @@ mod tests {
     /// cross-checks them against the runtime list in both directions.
     #[test]
     fn namespace_list_matches_schema_lock_versions_bidirectionally() {
-        // The accepted set is derived from `OdfVersion::ALL`, not hand-written.
+        // The accepted set is derived from the enum, not hand-written.
         fn parse_version(value: &str) -> Option<OdfVersion> {
-            OdfVersion::ALL
+            OdfVersion::WITH_SCHEMAS
                 .iter()
                 .copied()
                 .find(|version| version.as_str() == value)

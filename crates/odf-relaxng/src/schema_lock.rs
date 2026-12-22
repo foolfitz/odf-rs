@@ -9,10 +9,10 @@ use std::fmt::Write;
 use std::path::{Component, Path, PathBuf};
 
 /// The schema lock revision pinned by this executable.
-pub const SCHEMA_LOCK_REVISION: &str = "2026-12-18.2";
+pub const SCHEMA_LOCK_REVISION: &str = "2026-12-22.1";
 /// The SHA-256 of `schemas/schema-lock.json` pinned by this executable.
 pub const SCHEMA_LOCK_SHA256: &str =
-    "0d38a3cc59980f40400e1390967138ee1cc24e91cc9bade8d8f69e82159427a8";
+    "e3382ac067baac1053734bf4d6cae6cdd81b97dbedfc21f99c14e2a7481543b3";
 const RNG_NAMESPACE: &[u8] = b"http://relaxng.org/ns/structure/1.0";
 
 /// The schema lock compiled into this executable, for [`SchemaCatalog::embedded`].
@@ -20,6 +20,14 @@ const EMBEDDED_LOCK: &[u8] = include_bytes!("../../../schemas/schema-lock.json")
 /// The schema files the lock pins, keyed by their `localPath`, compiled into
 /// this executable for [`SchemaCatalog::embedded`].
 const EMBEDDED_ASSETS: &[(&str, &[u8])] = &[
+    (
+        "schemas/odf/1.0/OpenDocument-v1.0-schema.rng",
+        include_bytes!("../../../schemas/odf/1.0/OpenDocument-v1.0-schema.rng"),
+    ),
+    (
+        "schemas/odf/1.0/OpenDocument-v1.0-manifest-schema.rng",
+        include_bytes!("../../../schemas/odf/1.0/OpenDocument-v1.0-manifest-schema.rng"),
+    ),
     (
         "schemas/odf/1.1/OpenDocument-v1.1-schema.rng",
         include_bytes!("../../../schemas/odf/1.1/OpenDocument-v1.1-schema.rng"),
@@ -326,7 +334,7 @@ fn validate_lock_assets(
             let versions = asset
                 .odf_version
                 .as_ref()
-                .map_or(OdfVersion::ALL, std::slice::from_ref);
+                .map_or(OdfVersion::WITH_SCHEMAS, std::slice::from_ref);
             for &version in versions {
                 let identity = SchemaAssetIdentity {
                     asset_id: asset.asset_id.clone(),
@@ -360,7 +368,7 @@ fn validate_lock_assets(
             return Err(missing());
         }
     }
-    let expected: BTreeSet<_> = OdfVersion::ALL
+    let expected: BTreeSet<_> = OdfVersion::WITH_SCHEMAS
         .iter()
         .copied()
         .flat_map(|version| SchemaRole::for_version(version).map(move |role| (version, role)))
@@ -492,7 +500,7 @@ mod tests {
     fn the_fixed_lock_loads_all_schemas_with_complete_routing() {
         let catalog = SchemaCatalog::load_from_repository_root(repository_root()).unwrap();
         assert_eq!(catalog.lock_revision(), SCHEMA_LOCK_REVISION);
-        for version in OdfVersion::ALL.iter().copied() {
+        for version in OdfVersion::WITH_SCHEMAS.iter().copied() {
             for role in SchemaRole::for_version(version) {
                 let asset = catalog.asset(version, role).unwrap();
                 assert_eq!(asset.odf_version, version);
@@ -509,7 +517,7 @@ mod tests {
         let catalog = SchemaCatalog::embedded().unwrap();
         assert_eq!(catalog.lock_revision(), SCHEMA_LOCK_REVISION);
         let mut compiled = 0;
-        for version in OdfVersion::ALL.iter().copied() {
+        for version in OdfVersion::WITH_SCHEMAS.iter().copied() {
             for role in SchemaRole::for_version(version) {
                 let schema = catalog.compile(version, role).unwrap();
                 assert_eq!(schema.identity().odf_version, version);
@@ -517,7 +525,7 @@ mod tests {
                 compiled += 1;
             }
         }
-        assert_eq!(compiled, 15);
+        assert_eq!(compiled, 18);
     }
 
     #[test]
