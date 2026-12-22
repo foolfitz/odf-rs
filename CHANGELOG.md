@@ -16,9 +16,10 @@ assets are recorded here.
 - A repeated `xml:id` no longer leaves extended validation undetermined.
   The foreign-content filter runs first, and only the IDs it keeps are
   compared. ODF 1.1 ignores the extension attribute `xml:id`.
-- `odfvalidator` and `odfvalidator-capi` are now at 0.5.0. The C header
-  and `odfv_version()` report the same version. This release includes
-  the arena-based validator, a larger pattern table and per-part ID checks.
+- `odfvalidator` and `odfvalidator-capi` are now at 0.5.1. The C header
+  and `odfv_version()` report the same version. 0.5.0 introduced the
+  arena-based validator, a larger pattern table and per-part ID checks;
+  0.5.1 completes the ID checks.
 - The native validator checks formula content against the W3C MathML 3
   grammar, including root formulas. Legacy x-formula parts keep their
   warning.
