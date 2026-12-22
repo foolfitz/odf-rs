@@ -3,45 +3,45 @@ use super::{OdfVersion, Rule};
 
 #[rustfmt::skip]
 pub(super) fn rule(version: OdfVersion, uri: &[u8], name: &[u8], filter: bool) -> Option<Rule> {
-    use OdfVersion::{V1_1, V1_2, V1_3, V1_4};
+    use OdfVersion::{V1_0, V1_1, V1_2, V1_3, V1_4};
     match (version, uri, name) {
-        (V1_1, b"urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0",
+        (V1_0 | V1_1, b"urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0",
             b"cube" | b"extrude" | b"rotate" | b"scene" | b"sphere")
             => Some(Rule::Id(b"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0")),
-        (V1_1, b"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0",
+        (V1_0 | V1_1, b"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0",
             b"caption" | b"circle" | b"connector" | b"control" | b"custom-shape" | b"ellipse" |
             b"frame" | b"g" | b"line" | b"measure" | b"page" | b"page-thumbnail" | b"path" |
             b"polygon" | b"polyline" | b"rect" | b"regular-polygon")
             => Some(Rule::Id(b"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0")),
-        (V1_1, b"urn:oasis:names:tc:opendocument:xmlns:form:1.0",
+        (V1_0 | V1_1, b"urn:oasis:names:tc:opendocument:xmlns:form:1.0",
             b"button" | b"checkbox" | b"combobox" | b"date" | b"file" | b"fixed-text" |
             b"formatted-text" | b"frame" | b"generic-control" | b"grid" | b"hidden" | b"image" |
             b"image-frame" | b"listbox" | b"number" | b"password" | b"radio" | b"text" |
             b"textarea" | b"time" | b"value-range")
             => Some(Rule::Id(b"urn:oasis:names:tc:opendocument:xmlns:form:1.0")),
-        (V1_1, b"urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+        (V1_0 | V1_1, b"urn:oasis:names:tc:opendocument:xmlns:office:1.0",
             b"meta")
             => Some(Rule::Wildcard),
-        (V1_1, b"urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+        (V1_0 | V1_1, b"urn:oasis:names:tc:opendocument:xmlns:office:1.0",
             b"annotation")
             => Some(Rule::Id(b"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0")),
-        (V1_1, b"urn:oasis:names:tc:opendocument:xmlns:style:1.0",
+        (V1_0 | V1_1, b"urn:oasis:names:tc:opendocument:xmlns:style:1.0",
             b"chart-properties" | b"drawing-page-properties" | b"graphic-properties" |
             b"header-footer-properties" | b"list-level-properties" | b"page-layout-properties" |
             b"paragraph-properties" | b"ruby-properties" | b"section-properties" |
             b"table-cell-properties" | b"table-column-properties" | b"table-properties" |
             b"table-row-properties" | b"text-properties")
             => Some(Rule::Wildcard),
-        (V1_1, b"urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+        (V1_0 | V1_1, b"urn:oasis:names:tc:opendocument:xmlns:text:1.0",
             b"changed-region")
             => Some(Rule::Id(b"urn:oasis:names:tc:opendocument:xmlns:text:1.0")),
-        (V1_1 | V1_2 | V1_3 | V1_4, b"http://www.w3.org/1998/Math/MathML",
+        (V1_0 | V1_1 | V1_2 | V1_3 | V1_4, b"http://www.w3.org/1998/Math/MathML",
             b"math")
             => Some(Rule::Wildcard),
-        (V1_1 | V1_2 | V1_3 | V1_4, b"http://www.w3.org/2002/xforms",
+        (V1_0 | V1_1 | V1_2 | V1_3 | V1_4, b"http://www.w3.org/2002/xforms",
             b"model")
             => Some(Rule::Wildcard),
-        (V1_1 | V1_2 | V1_3 | V1_4, b"urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+        (V1_0 | V1_1 | V1_2 | V1_3 | V1_4, b"urn:oasis:names:tc:opendocument:xmlns:office:1.0",
             b"script")
             => Some(Rule::Wildcard),
         (V1_2 | V1_3 | V1_4, b"urn:oasis:names:tc:opendocument:xmlns:animation:1.0",

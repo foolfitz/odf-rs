@@ -435,9 +435,25 @@ does not count. Xot refuses a repeated `xml:id` while it parses, before
 the filter can run. The native validator then filters a copy in which
 that attribute has another name, and restores the name before
 validation. `odf-tool` does not do this: its extended profile still
-reports `XML_TREE_PARSE_FAILED`. For ODF 1.1 in both modes, a successful
-filter is followed by removal of the extension attribute `xml:id` from
-the native conformance copy before validation.
+reports `XML_TREE_PARSE_FAILED`.
+
+Four more rules of the native report follow the ODF Toolkit validator and
+differ from `odf-tool`:
+
+- ODF 1.0 documents are validated, with the ODF 1.0 schemas. A document
+  without a version is ODF 1.1. Any other declared version, such as 1.5,
+  leaves the report undetermined with `ODF_VERSION_UNSUPPORTED`.
+- `date`, `time` and `dateTime` values are checked by shape, not by range:
+  `0000-00-00T10:42:44` is accepted.
+- The foreign-content filter also drops animations, MathML and names in no
+  namespace, and before ODF 1.2 `xml:*`, XHTML, GRDDL and database names.
+  Before ODF 1.2 it keeps the content of a foreign element unless
+  `office:process-content` is present and not `true`.
+- Encryption declared in the manifest stops validation with
+  `UNSUPPORTED_ENCRYPTED_PACKAGE` only when it concerns something the
+  report reads: a part of the document or of a sub-document, `mimetype`, a
+  file in `META-INF/`, a directory or the whole package. A document whose
+  Basic libraries or pictures alone are encrypted is validated as usual.
 
 The tool has three separately scoped code vocabularies.
 Each table below lists every variant of the corresponding enum, in

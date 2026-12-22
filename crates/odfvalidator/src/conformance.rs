@@ -16,7 +16,8 @@
 //! 4. unsafe and duplicate entry names (row 5); encrypted entries (row 8);
 //! 5. the package media type (row 10);
 //! 6. the manifest: presence (row 18), preflight and `check_structure`,
-//!    the manifest reader, its encryption marker (row 8);
+//!    the manifest reader, whether it declares anything this report reads
+//!    encrypted (row 8);
 //! 7. the root `content.xml`, `styles.xml`, `meta.xml` and `settings.xml`:
 //!    read, preflight and `check_structure` (rows 6 and 11), root element
 //!    (row 15), then row 16. MathML content bypasses the office root
@@ -46,7 +47,9 @@ use odf_package::diagnostic::{Diagnostic, PackageError};
 use odf_package::limits::{ExecutionControl, ResourceLimits};
 use odf_package::manifest::{ManifestReport, read_manifest};
 use odf_package::zipraw::{RawEntry, read_raw_zip_with_control};
-use odf_relaxng::{AdapterError, OdfSchema, OdfVersion, SchemaCatalog, SchemaRole, XmlPart};
+use odf_relaxng::{
+    AdapterError, InstantRules, OdfSchema, OdfVersion, SchemaCatalog, SchemaRole, XmlPart,
+};
 use odf_validation::validation::first_office_document_version;
 use odf_xml::xml::preflight_xml_for_part;
 use quick_xml::events::{BytesStart, Event};
@@ -87,6 +90,8 @@ pub const ODF_MEDIA_TYPES: [&str; 18] = [
 
 const MIMETYPE: &str = "mimetype";
 const MANIFEST: &str = "META-INF/manifest.xml";
+/// LibreOffice encrypts a whole package into this one entry.
+const ENCRYPTED_PACKAGE: &str = "encrypted-package";
 const OFFICE_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:office:1.0";
 const META_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
 const MANIFEST_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
@@ -386,7 +391,9 @@ impl SchemaCache {
             btree_map::Entry::Occupied(entry) => Ok(entry.into_mut()),
             btree_map::Entry::Vacant(entry) => {
                 let catalog = load_catalog(&mut self.catalog)?;
-                Ok(entry.insert(adapter(|| catalog.compile(version, role))?))
+                Ok(entry.insert(adapter(|| {
+                    catalog.compile_with(version, role, InstantRules::ShapeOnly)
+                })?))
             }
         }
     }
@@ -749,7 +756,7 @@ impl<R: Read + Seek> Run<'_, R> {
                     }
                     (None, Some(Ok(model))) => {
                         // Row 8.
-                        if model.encryption_marker {
+                        if model.encryption_marker && self.encrypts_what_is_read(&model)? {
                             return Err(stop("UNSUPPORTED_ENCRYPTED_PACKAGE", Some(MANIFEST)));
                         }
                         manifest_model = Some(model);
@@ -995,7 +1002,7 @@ impl<R: Read + Seek> Run<'_, R> {
         for document in &documents {
             // Row 35, for the version the document is validated with:
             // extended conformance always filters foreign content; strict
-            // conformance does too for ODF 1.1. The manifest never is.
+            // conformance does too up to ODF 1.1. The manifest never is.
             let filters = self.options.conformance == Conformance::Extended
                 || document.version <= OdfVersion::V1_1;
             for part in document.parts.iter().filter(|part| part.well_formed) {
@@ -1023,6 +1030,36 @@ impl<R: Read + Seek> Run<'_, R> {
             self.validate_part(schema, part.xml_part, &part.name, &part.bytes, false)?;
         }
         Ok(())
+    }
+
+    /// Whether the manifest declares anything encrypted that the verdict
+    /// rests on (row 8): a part of the root document or of a sub-document,
+    /// `mimetype`, something in `META-INF/`, a whole directory or package, or
+    /// what no file entry names. The other entries, such as Basic libraries
+    /// and pictures, are not read whether they are encrypted or not.
+    fn encrypts_what_is_read(&self, model: &ManifestReport) -> Result<bool, Abort> {
+        if model.stray_encryption_data {
+            return Ok(true);
+        }
+        let mut directories = BTreeSet::from([""]);
+        for selected in self.select_sub_documents(model)? {
+            directories.insert(selected.directory);
+        }
+        Ok(model
+            .file_entries
+            .iter()
+            .filter(|entry| entry.encrypted)
+            .map(|entry| entry.full_path.as_str())
+            .any(|path| {
+                path == ENCRYPTED_PACKAGE
+                    || path == MIMETYPE
+                    || path.starts_with("META-INF/")
+                    || path.ends_with('/')
+                    || DOCUMENT_PARTS.iter().any(|(_, file, _)| {
+                        path.strip_suffix(file)
+                            .is_some_and(|directory| directories.contains(directory))
+                    })
+            }))
     }
 
     /// The directories the manifest declares as sub-documents (rows 27 to
@@ -1785,9 +1822,10 @@ fn is_safe_entry_name(name: &str) -> bool {
         .any(|segment| segment == "." || segment == "..")
 }
 
-/// The accepted set is [`OdfVersion::ALL`]; the comparison is literal.
+/// The accepted set is [`OdfVersion::WITH_SCHEMAS`]; the comparison is
+/// literal.
 fn parse_version(value: &str) -> Option<OdfVersion> {
-    OdfVersion::ALL
+    OdfVersion::WITH_SCHEMAS
         .iter()
         .copied()
         .find(|version| version.as_str() == value)

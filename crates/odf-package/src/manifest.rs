@@ -14,6 +14,10 @@ const MAX_NAMESPACE_DECLARATIONS: usize = 64;
 pub struct ManifestReport {
     pub file_entries: Vec<ManifestEntry>,
     pub encryption_marker: bool,
+    /// An `encryption-data` element is not a child of a `file-entry`, so no
+    /// entry's [`ManifestEntry::encrypted`] stands for it. Not serialized.
+    #[serde(skip)]
+    pub stray_encryption_data: bool,
     pub xml_event_count: u64,
     pub max_depth: u64,
 }
@@ -23,6 +27,9 @@ pub struct ManifestReport {
 pub struct ManifestEntry {
     pub full_path: String,
     pub media_type: String,
+    /// The entry has an `encryption-data` child. Not serialized.
+    #[serde(skip)]
+    pub encrypted: bool,
 }
 
 /// Read-only parser for the package-level required fields of
@@ -39,8 +46,12 @@ pub fn read_manifest<R: BufRead>(input: R, max_file_entries: u64) -> Result<Mani
         .set_max_declarations_per_element(MAX_NAMESPACE_DECLARATIONS);
 
     let mut buffer = Vec::new();
-    let mut file_entries = Vec::new();
+    let mut file_entries: Vec<ManifestEntry> = Vec::new();
+    // The file-entry whose start tag was read last and is still open: its
+    // depth and index. A file-entry inside it replaces it for good.
+    let mut open_entry: Option<(u64, usize)> = None;
     let mut encryption_marker = false;
+    let mut stray_encryption_data = false;
     let mut root_seen = false;
     let mut root_closed = false;
     let mut depth = 0u64;
@@ -85,10 +96,18 @@ pub fn read_manifest<R: BufRead>(input: R, max_file_entries: u64) -> Result<Mani
                     ));
                 }
                 if is_manifest_ns && local.as_ref() == b"file-entry" {
+                    open_entry = Some((depth, file_entries.len()));
                     file_entries.push(parse_file_entry(&element, reader.resolver())?);
                     enforce_entry_limit(file_entries.len() as u64, max_file_entries)?;
                 } else if is_manifest_ns && local.as_ref() == b"encryption-data" {
                     encryption_marker = true;
+                    // This element is one level below its parent.
+                    match open_entry {
+                        Some((parent, index)) if parent + 1 == depth => {
+                            file_entries[index].encrypted = true;
+                        }
+                        _ => stray_encryption_data = true,
+                    }
                 }
             }
             Event::Empty(element) => {
@@ -102,11 +121,20 @@ pub fn read_manifest<R: BufRead>(input: R, max_file_entries: u64) -> Result<Mani
                     enforce_entry_limit(file_entries.len() as u64, max_file_entries)?;
                 } else if is_manifest_ns && local.as_ref() == b"encryption-data" {
                     encryption_marker = true;
+                    match open_entry {
+                        Some((parent, index)) if parent == depth => {
+                            file_entries[index].encrypted = true;
+                        }
+                        _ => stray_encryption_data = true,
+                    }
                 }
             }
             Event::End(_) => {
                 if depth == 0 {
                     return Err(PackageError::code("ODF_MANIFEST_XML_INVALID"));
+                }
+                if open_entry.is_some_and(|(entry, _)| entry == depth) {
+                    open_entry = None;
                 }
                 depth -= 1;
                 if depth == 0 {
@@ -137,6 +165,7 @@ pub fn read_manifest<R: BufRead>(input: R, max_file_entries: u64) -> Result<Mani
     Ok(ManifestReport {
         file_entries,
         encryption_marker,
+        stray_encryption_data,
         xml_event_count,
         max_depth,
     })
@@ -172,6 +201,7 @@ fn parse_file_entry(
         full_path: full_path.ok_or_else(|| PackageError::code("ODF_MANIFEST_FULL_PATH_MISSING"))?,
         media_type: media_type
             .ok_or_else(|| PackageError::code("ODF_MANIFEST_MEDIA_TYPE_MISSING"))?,
+        encrypted: false,
     })
 }
 
@@ -232,6 +262,72 @@ mod tests {
         )
         .unwrap();
         assert!(report.encryption_marker);
+    }
+
+    #[test]
+    fn encryption_data_belongs_to_the_file_entry_it_is_a_child_of() {
+        let read = |body: &str| {
+            let report = parse(&format!(
+                r#"<m:manifest xmlns:m="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">{body}</m:manifest>"#
+            ))
+            .unwrap();
+            assert!(report.encryption_marker, "{body}");
+            let encrypted: Vec<_> = report
+                .file_entries
+                .iter()
+                .filter(|entry| entry.encrypted)
+                .map(|entry| entry.full_path.clone())
+                .collect();
+            (encrypted, report.stray_encryption_data)
+        };
+        let open = |path: &str| format!(r#"<m:file-entry m:full-path="{path}" m:media-type="x">"#);
+        let end = "</m:file-entry>";
+        for data in [
+            "<m:encryption-data/>",
+            "<m:encryption-data><m:algorithm/></m:encryption-data>",
+        ] {
+            let (a, b, c) = (open("a"), open("b"), open("c"));
+            for (body, encrypted, stray) in [
+                (
+                    format!("{a}{end}{b}<m:x/>{data}{end}{c}{end}"),
+                    vec!["b"],
+                    false,
+                ),
+                // Outside every entry, or deeper inside one.
+                (format!("{a}{end}{data}"), vec![], true),
+                (format!("{a}<m:x>{data}</m:x>{end}"), vec![], true),
+                (format!("{a}{end}<m:x>{data}</m:x>"), vec![], true),
+                // An entry inside an entry: each one's own data.
+                (format!("{a}{b}{data}{end}{end}"), vec!["b"], false),
+                (format!("{a}{b}{end}{data}{end}"), vec![], true),
+                (
+                    format!(r#"{a}<m:file-entry m:full-path="b" m:media-type="x"/>{data}{end}"#),
+                    vec!["a"],
+                    false,
+                ),
+            ] {
+                assert_eq!(
+                    read(&body),
+                    (encrypted.into_iter().map(str::to_owned).collect(), stray),
+                    "{body}"
+                );
+            }
+        }
+        // The two fields stay out of the serialized report.
+        let report = parse(&format!(
+            r#"<m:manifest xmlns:m="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">{}<m:encryption-data/>{end}</m:manifest>"#,
+            open("a")
+        ))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(&report).unwrap(),
+            serde_json::json!({
+                "fileEntries": [{"fullPath": "a", "mediaType": "x"}],
+                "encryptionMarker": true,
+                "xmlEventCount": report.xml_event_count,
+                "maxDepth": report.max_depth,
+            })
+        );
     }
 
     #[test]

@@ -36,7 +36,7 @@ pub enum Action {
     Warning,
 }
 
-/// What a version-dependent row reports for ODF 1.1.
+/// What a version-dependent row reports before ODF 1.2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OlderSeverity {
     /// A warning.
@@ -187,7 +187,7 @@ pub fn disposition(code: &str) -> Disposition {
         // Row 7: a declared version without a schema, and no forced version.
         "ODF_VERSION_UNSUPPORTED" => stop(
             7,
-            "The declared ODF version is not 1.1, 1.2, 1.3 or 1.4, and no version was forced",
+            "The declared ODF version is not 1.0, 1.1, 1.2, 1.3 or 1.4, and no version was forced",
         ),
 
         // Row 8: encryption, on a ZIP entry or in the manifest.

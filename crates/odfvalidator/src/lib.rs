@@ -48,7 +48,7 @@ pub fn version_string() -> String {
 /// The conformance class to check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Conformance {
-    /// A conforming document. For ODF 1.1, whose conformance clause allows
+    /// A conforming document. Up to ODF 1.1, whose conformance clause allows
     /// foreign elements and attributes, they are filtered out before the
     /// schema check, as the ODF Toolkit validator does.
     Strict,

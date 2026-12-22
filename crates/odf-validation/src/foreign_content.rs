@@ -11,14 +11,16 @@
 //! validation.
 //!
 //! The filtering rules are ported item-by-item from a reference
-//! implementation (`ForeignContentFilter.java`). **The namespace set is
-//! deliberately different from the reference implementation**: this file
-//! derives its namespace list from the locked schema, so it does not
-//! treat `anim:` / `math:` — which the schema itself defines — as
-//! foreign.
+//! implementation (`ForeignContentFilter.java`). **The namespace set of
+//! [`filter_foreign_content`] is deliberately different from the reference
+//! implementation**: this file derives its namespace list from the locked
+//! schema, so it does not treat `anim:` / `math:` — which the schema
+//! itself defines — as foreign. The conformance report, which has to agree
+//! with that implementation, uses [`filter_as_odf_toolkit`] instead.
 
 use std::collections::BTreeSet;
 
+use odf_relaxng::OdfVersion;
 use xot::{Node, Xot};
 
 use crate::diagnostic::{Diagnostic, PackageError, Result};
@@ -134,6 +136,71 @@ pub fn is_odf_namespace(namespace: &str) -> bool {
     namespace.is_empty() || ODF_NAMESPACES.contains(&namespace)
 }
 
+/// The namespaces the ODF Toolkit validator's filter knows in every
+/// version. Not among them, although the schemas define them:
+/// `animation` and MathML.
+const TOOLKIT_NAMESPACES: &[&str] = &[
+    "http://purl.org/dc/elements/1.1/",
+    "http://www.w3.org/1999/xlink",
+    "http://www.w3.org/2002/xforms",
+    "urn:oasis:names:tc:opendocument:xmlns:chart:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:config:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:form:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:meta:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:script:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:style:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:table:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",
+];
+
+/// The namespaces it knows from ODF 1.2.
+const TOOLKIT_NAMESPACES_1_2: &[&str] = &[
+    "http://www.w3.org/1999/xhtml",
+    "http://www.w3.org/2003/g/data-view#",
+    XML_NAMESPACE,
+    "urn:oasis:names:tc:opendocument:xmlns:database:1.0",
+];
+
+/// What counts as foreign, and what happens to the content of a foreign
+/// element that does not say.
+#[derive(Clone, Copy)]
+enum Rules {
+    /// The schemas' own vocabulary, as the module documentation describes.
+    Schemas,
+    /// The ODF Toolkit validator's, for a document of this version. A name
+    /// in no namespace is foreign.
+    Toolkit(OdfVersion),
+}
+
+impl Rules {
+    fn knows(self, namespace: &str) -> bool {
+        match self {
+            Self::Schemas => is_odf_namespace(namespace),
+            Self::Toolkit(version) => {
+                TOOLKIT_NAMESPACES.contains(&namespace)
+                    || (version >= OdfVersion::V1_2 && TOOLKIT_NAMESPACES_1_2.contains(&namespace))
+            }
+        }
+    }
+
+    /// Whether the content of a foreign element without
+    /// `office:process-content` is kept.
+    fn keeps_content(self, paragraph_ancestor: bool) -> bool {
+        match self {
+            Self::Toolkit(version) if version < OdfVersion::V1_2 => true,
+            _ => paragraph_ancestor,
+        }
+    }
+}
+
 fn element_name(xot: &Xot, node: Node) -> Option<(String, String)> {
     xot.element(node).map(|element| {
         let (local, namespace) = xot.name_ns_str(element.name());
@@ -159,6 +226,7 @@ struct ForeignElement {
 /// these mutations, so splitting into phases is safe; only text nodes
 /// are ever freed, and the decision list holds only elements.
 struct Filter<'a> {
+    rules: Rules,
     control: &'a ExecutionControl,
     elements: u64,
     attributes: u64,
@@ -176,10 +244,10 @@ impl Filter<'_> {
             let Some((namespace, local)) = element_name(xot, child) else {
                 continue; // text / comment / PI: keep as-is
             };
-            if is_odf_namespace(&namespace) {
+            if self.rules.knows(&namespace) {
                 if xot.attributes(child).iter().any(|(name, _)| {
                     let (_, attribute_namespace) = xot.name_ns_str(name);
-                    !is_odf_namespace(attribute_namespace)
+                    !self.rules.knows(attribute_namespace)
                 }) {
                     self.strip.push(child);
                 }
@@ -198,9 +266,7 @@ impl Filter<'_> {
             let keep_content = match attribute(xot, child, OFFICE_NAMESPACE, "process-content") {
                 Some("true") => true,
                 Some(_) => false,
-                // Attribute absent: ODF >= 1.2 falls back to the
-                // paragraph-ancestor flag.
-                None => paragraph_ancestor,
+                None => self.rules.keeps_content(paragraph_ancestor),
             };
             if keep_content {
                 // A foreign element does **not** push onto the
@@ -250,7 +316,7 @@ impl Filter<'_> {
             .iter()
             .filter_map(|(name, _)| {
                 let (_, namespace) = xot.name_ns_str(name);
-                (!is_odf_namespace(namespace)).then(|| (name, namespace.to_owned()))
+                (!self.rules.knows(namespace)).then(|| (name, namespace.to_owned()))
             })
             .collect();
         for (name, namespace) in foreign {
@@ -288,12 +354,32 @@ pub struct Filtered {
 /// documents — a serialize round-trip can never itself become a source
 /// of verdict divergence.
 pub fn filter_foreign_content(xml: &str, control: &ExecutionControl) -> Result<Filtered> {
+    filter_with(xml, Rules::Schemas, control)
+}
+
+/// [`filter_foreign_content`] as the ODF Toolkit validator filters a
+/// document of `version`:
+///
+/// - animations, MathML and names in no namespace are foreign, and before
+///   ODF 1.2 also `xml:*`, XHTML, GRDDL and database names;
+/// - before ODF 1.2 the content of a foreign element is kept unless
+///   `office:process-content` says otherwise.
+pub fn filter_as_odf_toolkit(
+    xml: &str,
+    version: OdfVersion,
+    control: &ExecutionControl,
+) -> Result<Filtered> {
+    filter_with(xml, Rules::Toolkit(version), control)
+}
+
+fn filter_with(xml: &str, rules: Rules, control: &ExecutionControl) -> Result<Filtered> {
     let mut xot = Xot::new();
     let document = xot
         .parse(xml)
         .map_err(|_| filter_error("XML_TREE_PARSE_FAILED"))?;
 
     let mut filter = Filter {
+        rules,
         control,
         elements: 0,
         attributes: 0,
@@ -313,7 +399,7 @@ pub fn filter_foreign_content(xml: &str, control: &ExecutionControl) -> Result<F
     });
     if xot.attributes(root).iter().any(|(name, _)| {
         let (_, namespace) = xot.name_ns_str(name);
-        !is_odf_namespace(namespace)
+        !rules.knows(namespace)
     }) {
         filter.strip.push(root);
     }

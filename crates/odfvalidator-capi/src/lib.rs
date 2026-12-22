@@ -46,6 +46,7 @@ pub const ODFV_CONFORMANCE_STRICT: c_int = 0;
 pub const ODFV_CONFORMANCE_EXTENDED: c_int = 1;
 
 pub const ODFV_FORCE_VERSION_NONE: c_int = 0;
+pub const ODFV_FORCE_VERSION_1_0: c_int = 10;
 pub const ODFV_FORCE_VERSION_1_1: c_int = 11;
 pub const ODFV_FORCE_VERSION_1_2: c_int = 12;
 pub const ODFV_FORCE_VERSION_1_3: c_int = 13;
@@ -284,6 +285,7 @@ unsafe fn validate(
     };
     let schema = match force_version {
         ODFV_FORCE_VERSION_NONE => SchemaSelection::Declared,
+        ODFV_FORCE_VERSION_1_0 => SchemaSelection::Force(OdfVersion::V1_0),
         ODFV_FORCE_VERSION_1_1 => SchemaSelection::Force(OdfVersion::V1_1),
         ODFV_FORCE_VERSION_1_2 => SchemaSelection::Force(OdfVersion::V1_2),
         ODFV_FORCE_VERSION_1_3 => SchemaSelection::Force(OdfVersion::V1_3),
@@ -937,6 +939,7 @@ mod tests {
         let path = fixture(VALID);
         for (force, version) in [
             (ODFV_FORCE_VERSION_NONE, "1.4"),
+            (ODFV_FORCE_VERSION_1_0, "1.0"),
             (ODFV_FORCE_VERSION_1_1, "1.1"),
             (ODFV_FORCE_VERSION_1_2, "1.2"),
             (ODFV_FORCE_VERSION_1_3, "1.3"),
@@ -1126,7 +1129,7 @@ mod tests {
     fn unsupported_arguments_are_undetermined() {
         let validator = validator();
         let valid = fixture(VALID);
-        for force_version in [10, 15, -1] {
+        for force_version in [9, 15, -1] {
             assert_eq!(
                 check(validator, &valid, ODFV_CONFORMANCE_STRICT, force_version),
                 undetermined_with("ODF_VALIDATOR_FAILURE", Some("FORCE_VERSION_UNSUPPORTED")),

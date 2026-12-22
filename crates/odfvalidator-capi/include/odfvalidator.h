@@ -65,6 +65,7 @@ typedef struct odfv_report    odfv_report;
 
 /* odfv_validate_path's force_version */
 #define ODFV_FORCE_VERSION_NONE 0  /* validate against the version the document declares */
+#define ODFV_FORCE_VERSION_1_0  10
 #define ODFV_FORCE_VERSION_1_1  11
 #define ODFV_FORCE_VERSION_1_2  12
 #define ODFV_FORCE_VERSION_1_3  13
@@ -141,9 +142,9 @@ void odfv_validator_free(odfv_validator *validator);
  * can be decoded.
  *
  * conformance:   ODFV_CONFORMANCE_STRICT or ODFV_CONFORMANCE_EXTENDED.
- * force_version: ODFV_FORCE_VERSION_*. ODFV_FORCE_VERSION_1_1 to _1_4
+ * force_version: ODFV_FORCE_VERSION_*. ODFV_FORCE_VERSION_1_0 to _1_4
  *                select the schemas of that version, whatever the document
- *                declares; any value other than the five gives an
+ *                declares; any value other than the six gives an
  *                undetermined report, cause FORCE_VERSION_UNSUPPORTED.
  * deadline_ms:   time budget for this call in milliseconds, counted from
  *                entry, so time spent waiting behind another call on the

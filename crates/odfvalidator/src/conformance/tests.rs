@@ -38,13 +38,17 @@ fn file_report(relative: &str, options: ConformanceOptions) -> ConformanceReport
 }
 
 fn package_report(entries: &[Entry], options: ConformanceOptions) -> ConformanceReport {
+    cached_report(entries, options, &mut SchemaCache::default())
+}
+
+/// [`package_report`] for a test with many packages.
+fn cached_report(
+    entries: &[Entry],
+    options: ConformanceOptions,
+    schemas: &mut SchemaCache,
+) -> ConformanceReport {
     let control = ExecutionControl::new(options.deadline);
-    report_from_reader(
-        &mut Cursor::new(zip(entries)),
-        &options,
-        &control,
-        &mut SchemaCache::default(),
-    )
+    report_from_reader(&mut Cursor::new(zip(entries)), &options, &control, schemas)
 }
 
 fn json(report: &ConformanceReport) -> String {
@@ -328,14 +332,14 @@ fn meta(version: &str, generator: &str) -> String {
 }
 
 /// A manifest listing `/`, `content.xml`, `styles.xml` and `extra` (raw
-/// `file-entry` elements). ODF 1.1 has no `manifest:version`.
+/// `file-entry` elements). ODF 1.0 and 1.1 have no `manifest:version`.
 fn manifest(version: &str, extra: &str) -> String {
     typed_manifest(version, TEXT, extra)
 }
 
 /// [`manifest`] with `media_type` for `/`.
 fn typed_manifest(version: &str, media_type: &str, extra: &str) -> String {
-    let version_attribute = if version == "1.1" {
+    let version_attribute = if ["1.0", "1.1"].contains(&version) {
         String::new()
     } else {
         format!(r#" manifest:version="{version}""#)
@@ -447,12 +451,21 @@ fn with_object(version: &str, media_type: &str, files: &[(&str, &str)]) -> Vec<E
 
 #[test]
 fn synthetic_documents_are_valid_in_every_version_and_mode() {
-    for version in ["1.1", "1.2", "1.3", "1.4"] {
+    for version in ["1.0", "1.1", "1.2", "1.3", "1.4"] {
         for options in [strict(), extended()] {
             let report = package_report(&document(version), options);
             assert_status(&report, Status::Valid);
             assert!(report.diagnostics.is_empty(), "{}", json(&report));
             assert_eq!(report.odf_version.as_deref(), Some(version));
+            let schemas = format!("odf-{version}-");
+            assert!(
+                report
+                    .parts
+                    .iter()
+                    .all(|part| part.schema_asset_id.starts_with(&schemas)),
+                "{}",
+                json(&report)
+            );
             assert_eq!(report.mimetype.as_deref(), Some(TEXT));
             assert_eq!(
                 validated(&report),
@@ -1093,7 +1106,7 @@ fn row_6_a_reference_in_a_namespace_declaration_is_undetermined() {
 
 #[test]
 fn row_7_an_unsupported_declared_version_is_undetermined_unless_forced() {
-    for declared in ["1.0", "1.5"] {
+    for declared in ["1.5", "1", ""] {
         let entries = vec![
             Entry::stored(MIMETYPE, TEXT),
             Entry::stored("content.xml", content(declared)),
@@ -1161,32 +1174,126 @@ fn row_8_an_encrypted_entry_stops_validation() {
     assert_status(&package_report(&entries, extended()), Status::Valid);
 }
 
+const ENCRYPTION_DATA: &str = concat!(
+    r#"<manifest:encryption-data manifest:checksum-type="SHA1/1K" manifest:checksum="AAAA">"#,
+    r#"<manifest:algorithm manifest:algorithm-name="Blowfish CFB" manifest:initialisation-vector="AAAA"/>"#,
+    r#"<manifest:key-derivation manifest:key-derivation-name="PBKDF2" manifest:iteration-count="1024" manifest:salt="AAAA"/>"#,
+    r#"</manifest:encryption-data>"#
+);
+
+fn encrypted_entry(path: &str, media_type: &str) -> String {
+    file_entry(path, media_type).replace("/>", &format!(">{ENCRYPTION_DATA}</manifest:file-entry>"))
+}
+
+fn assert_encrypted_package(entries: &[Entry]) {
+    for options in [strict(), extended()] {
+        let report = package_report(entries, options);
+        let diagnostic = assert_stopped(
+            &report,
+            UndeterminedKind::Other,
+            "UNSUPPORTED_ENCRYPTED_PACKAGE",
+        );
+        assert_eq!(diagnostic.part.as_deref(), Some(MANIFEST));
+        // The reason is the code; there is no further cause.
+        assert_eq!(diagnostic.cause, None);
+        assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+        assert_eq!(report.odf_version, None);
+    }
+}
+
+/// What the verdict rests on, each declared encrypted on its own. The entry
+/// itself is plain here, or absent: the declaration decides.
 #[test]
-fn row_8_a_manifest_encryption_marker_stops_validation() {
-    let encrypted = concat!(
-        r#"<manifest:file-entry manifest:full-path="Pictures/a.png" manifest:media-type="image/png">"#,
-        r#"<manifest:encryption-data manifest:checksum-type="SHA1/1K" manifest:checksum="AAAA">"#,
-        r#"<manifest:algorithm manifest:algorithm-name="Blowfish CFB" manifest:initialisation-vector="AAAA"/>"#,
-        r#"<manifest:key-derivation manifest:key-derivation-name="PBKDF2" manifest:iteration-count="1024" manifest:salt="AAAA"/>"#,
-        r#"</manifest:encryption-data></manifest:file-entry>"#
-    );
-    let entries = with(
-        with(
+fn row_8_an_encrypted_part_stops_validation() {
+    let object =
+        |files: &str| file_entry("Object 1/", "application/vnd.oasis.opendocument.chart") + files;
+    let extras = [
+        encrypted_entry("meta.xml", "text/xml"),
+        encrypted_entry("settings.xml", "text/xml"),
+        object(&encrypted_entry("Object 1/content.xml", "text/xml")),
+        object(&encrypted_entry("Object 1/styles.xml", "text/xml")),
+        object(&encrypted_entry("Object 1/meta.xml", "text/xml")),
+        object(&encrypted_entry("Object 1/settings.xml", "text/xml")),
+        // The order of the declarations does not matter.
+        encrypted_entry("Object 1/content.xml", "text/xml") + &object(""),
+        encrypted_entry("encrypted-package", ""),
+        encrypted_entry("mimetype", ""),
+        encrypted_entry("META-INF/documentsignatures.xml", ""),
+        encrypted_entry("Pictures/", ""),
+        // Declared twice, once encrypted.
+        encrypted_entry("content.xml", "text/xml"),
+        // Outside any file entry.
+        ENCRYPTION_DATA.to_owned(),
+    ];
+    for extra in extras {
+        let entries = with(
             document("1.2"),
-            Entry::stored(MANIFEST, manifest("1.2", encrypted)),
-        ),
-        Entry::stored("Pictures/a.png", PNG),
+            Entry::stored(MANIFEST, manifest("1.2", &extra)),
+        );
+        assert_encrypted_package(&entries);
+    }
+    for path in ["/", "content.xml", "styles.xml"] {
+        let start = format!(r#"<manifest:file-entry manifest:full-path="{path}""#);
+        let xml = manifest("1.2", "");
+        let at = xml.find(&start).unwrap();
+        let end = at + xml[at..].find("/>").unwrap();
+        let xml = format!(
+            "{}>{ENCRYPTION_DATA}</manifest:file-entry>{}",
+            &xml[..end],
+            &xml[end + 2..]
+        );
+        let entries = with(document("1.2"), Entry::stored(MANIFEST, xml));
+        assert_encrypted_package(&entries);
+        // It wins over errors in the parts that can be read.
+        let entries = with(
+            entries,
+            Entry::stored("styles.xml", styles("1.2").replace("styles", "zzz")),
+        );
+        assert_encrypted_package(&entries);
+    }
+}
+
+/// An encrypted entry the report does not read changes nothing.
+#[test]
+fn row_8_an_encrypted_entry_that_is_not_read_does_not_stop_validation() {
+    for path in [
+        "Pictures/a.png",
+        "Basic/Standard/Module1.xml",
+        "manifest.rdf",
+        // Not a sub-document: no such directory is declared.
+        "Object 1/content.xml",
+    ] {
+        let entries = |body: &str| {
+            let mut entries = with(
+                document("1.2"),
+                Entry::stored(MANIFEST, manifest("1.2", &encrypted_entry(path, ""))),
+            );
+            entries.push(Entry::stored(path, [0x8b, 0xff, 0x00, 0x3c]));
+            with(
+                entries,
+                Entry::stored("content.xml", content_with("1.2", body)),
+            )
+        };
+        for options in [strict(), extended()] {
+            let report = package_report(&entries("<text:p>x</text:p>"), options);
+            assert_status(&report, Status::Valid);
+            assert!(report.diagnostics.is_empty(), "{}", json(&report));
+            assert_eq!(validated(&report), [MANIFEST, "content.xml", "styles.xml"]);
+
+            let report = package_report(&entries("<text:zzz/>"), options);
+            assert_status(&report, Status::Invalid);
+            assert!(has_code(&report, "ODF_SCHEMA_INVALID"), "{}", json(&report));
+        }
+    }
+    // The manifest is still checked, its encryption data included.
+    let bad = encrypted_entry("Pictures/a.png", "").replace("manifest:salt=", "manifest:zzz=");
+    let entries = with(
+        document("1.2"),
+        Entry::stored(MANIFEST, manifest("1.2", &bad)),
     );
     let report = package_report(&entries, extended());
-    let diagnostic = assert_stopped(
-        &report,
-        UndeterminedKind::Other,
-        "UNSUPPORTED_ENCRYPTED_PACKAGE",
-    );
-    assert_eq!(diagnostic.part.as_deref(), Some(MANIFEST));
-    // The reason is the code; there is no further cause.
-    assert_eq!(diagnostic.cause, None);
-    assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+    assert_status(&report, Status::Invalid);
+    assert_errors_in(&report, Region::Manifest);
 }
 
 #[test]
@@ -2915,10 +3022,12 @@ fn row_34_inspect_checks_without_a_rule_report_nothing() {
 }
 
 #[test]
-fn row_35_strict_filters_foreign_content_for_odf_1_1_only() {
+fn row_35_strict_filters_foreign_content_before_odf_1_2_only() {
     let foreign = r#"<text:p xmlns:foo="urn:example:foreign" foo:bar="1">x</text:p>"#;
     for (version, options, status) in [
+        ("1.0", strict(), Status::Valid),
         ("1.1", strict(), Status::Valid),
+        ("1.2", strict(), Status::Invalid),
         ("1.3", strict(), Status::Invalid),
         ("1.3", extended(), Status::Valid),
     ] {
@@ -2928,6 +3037,185 @@ fn row_35_strict_filters_foreign_content_for_odf_1_1_only() {
         );
         let report = package_report(&entries, options);
         assert_status(&report, status);
+    }
+}
+
+/// What the ODF Toolkit validator calls foreign, by version; every row was
+/// checked against it.
+#[test]
+fn row_35_the_foreign_vocabulary_is_the_odf_toolkit_validators() {
+    const ALL: [&str; 5] = ["1.0", "1.1", "1.2", "1.3", "1.4"];
+    let page = |body: &str| {
+        format!(
+            r#"<draw:page xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0" draw:master-page-name="M">{body}</draw:page>"#
+        )
+    };
+    // Whether it is valid in extended mode in each version of `ALL`.
+    let mut schemas = SchemaCache::default();
+    let mut outcomes = |entries: &dyn Fn(&str) -> Vec<Entry>, expected: [bool; 5]| {
+        for (version, valid) in ALL.into_iter().zip(expected) {
+            let report = cached_report(&entries(version), extended(), &mut schemas);
+            let status = if valid {
+                Status::Valid
+            } else {
+                Status::Invalid
+            };
+            assert_eq!(report.status, status, "{version}: {}", json(&report));
+        }
+    };
+    // Animations are dropped whole, whatever is wrong with them.
+    for body in ["<anim:par/>", r#"<anim:par anim:zzz="1"/>"#, "<anim:zzz/>"] {
+        outcomes(&|v| presentation_with_ids(v, &page(body)), [true; 5]);
+    }
+    // The content of a foreign element is kept before ODF 1.2, later only
+    // inside a paragraph.
+    let animated = page("<anim:par><text:p>x</text:p></anim:par>");
+    outcomes(
+        &|v| presentation_with_ids(v, &animated),
+        [false, false, true, true, true],
+    );
+    let text = |body: &'static str| {
+        move |version: &str| {
+            with(
+                document(version),
+                Entry::stored("content.xml", content_with(version, body)),
+            )
+        }
+    };
+    let loose = r#"<text:p/><foo:a xmlns:foo="urn:example:foreign">loose</foo:a>"#;
+    outcomes(&text(loose), [false, false, true, true, true]);
+    let inline = r#"<text:p><foo:a xmlns:foo="urn:example:foreign"><text:zzz/></foo:a></text:p>"#;
+    outcomes(&text(inline), [false; 5]);
+    // What an element says itself wins, in every version.
+    let dropped = r#"<text:p/><foo:a xmlns:foo="urn:example:foreign" office:process-content="false">loose</foo:a>"#;
+    outcomes(&text(dropped), [true; 5]);
+    let kept = r#"<text:p/><foo:a xmlns:foo="urn:example:foreign" office:process-content="true">loose</foo:a>"#;
+    outcomes(&text(kept), [false; 5]);
+    // A name in no namespace is foreign; so is MathML.
+    outcomes(&text(r#"<text:p zzz="1">x</text:p>"#), [true; 5]);
+    outcomes(&text("<text:p>x<zzz/></text:p>"), [true; 5]);
+    outcomes(
+        &text(r#"<text:p>x<m:zzz xmlns:m="http://www.w3.org/1998/Math/MathML"/></text:p>"#),
+        [true; 5],
+    );
+    // XHTML, GRDDL, database and xml:* names are known from ODF 1.2.
+    for body in [
+        r#"<text:p>x<h:zzz xmlns:h="http://www.w3.org/1999/xhtml"/></text:p>"#,
+        r#"<text:p>x<g:zzz xmlns:g="http://www.w3.org/2003/g/data-view#"/></text:p>"#,
+        r#"<text:p>x<db:zzz xmlns:db="urn:oasis:names:tc:opendocument:xmlns:database:1.0"/></text:p>"#,
+        r#"<text:p xml:zzz="1">x</text:p>"#,
+    ] {
+        outcomes(&text(body), [true, true, false, false, false]);
+    }
+    // The rest of the schemas' vocabulary stays checked in every version.
+    for namespace in [
+        "http://purl.org/dc/elements/1.1/",
+        "http://www.w3.org/1999/xlink",
+        "http://www.w3.org/2002/xforms",
+        "urn:oasis:names:tc:opendocument:xmlns:chart:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:config:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:form:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:meta:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:script:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:style:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:table:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+        "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",
+    ] {
+        let body = format!(r#"<text:p>x<q:zzz xmlns:q="{namespace}"/></text:p>"#);
+        let entries = |version: &str| {
+            with(
+                document(version),
+                Entry::stored("content.xml", content_with(version, &body)),
+            )
+        };
+        outcomes(&entries, [false; 5]);
+    }
+    // The root element's own attributes are filtered too.
+    let on_the_root = |version: &str| {
+        let xml = content(version).replacen(" office:version=", r#" zzz="1" office:version="#, 1);
+        with(document(version), Entry::stored("content.xml", xml))
+    };
+    outcomes(&on_the_root, [true; 5]);
+}
+
+/// Strict conformance filters nothing from ODF 1.2, so animations stay.
+#[test]
+fn row_35_strict_checks_animations_from_odf_1_2() {
+    let body = r#"<draw:page xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0" draw:master-page-name="M"><anim:zzz/></draw:page>"#;
+    for (version, status) in [
+        ("1.0", Status::Valid),
+        ("1.1", Status::Valid),
+        ("1.2", Status::Invalid),
+        ("1.4", Status::Invalid),
+    ] {
+        assert_status(
+            &package_report(&presentation_with_ids(version, body), strict()),
+            status,
+        );
+    }
+}
+
+/// ODF 1.0 has its own schemas: `draw:nav-order` came with 1.1.
+#[test]
+fn odf_1_0_is_validated_with_its_own_schemas() {
+    let body = r#"<draw:page xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" draw:master-page-name="M" draw:id="a" draw:nav-order="a"/>"#;
+    for (version, status) in [("1.0", Status::Invalid), ("1.1", Status::Valid)] {
+        let report = package_report(&presentation_with_ids(version, body), extended());
+        assert_status(&report, status);
+        // Forcing the other version turns the verdict round.
+        let (force, forced) = if version == "1.0" {
+            (OdfVersion::V1_1, Status::Valid)
+        } else {
+            (OdfVersion::V1_0, Status::Invalid)
+        };
+        let options = options(Conformance::Extended, SchemaSelection::Force(force));
+        let report = package_report(&presentation_with_ids(version, body), options);
+        assert_status(&report, forced);
+    }
+}
+
+/// Dates and times are checked for their shape only, as by the ODF Toolkit
+/// validator. LibreOffice has written the first one for a time of day.
+#[test]
+fn dates_and_times_are_checked_by_shape() {
+    let mut schemas = SchemaCache::default();
+    let time = |value: &str| {
+        format!(r#"<text:p><text:time text:time-value="{value}">x</text:time></text:p>"#)
+    };
+    let date = |value: &str| {
+        format!(
+            r#"<text:p><office:annotation><dc:date xmlns:dc="http://purl.org/dc/elements/1.1/">{value}</dc:date></office:annotation></text:p>"#
+        )
+    };
+    for (body, status) in [
+        (time("0000-00-00T10:42:44"), Status::Valid),
+        (time("25:61:61"), Status::Valid),
+        (time("2025-01-01"), Status::Invalid),
+        (time("10:42"), Status::Invalid),
+        (date("0000-00-00T00:00:00"), Status::Valid),
+        (date(" 2025-13-45T99:99:99.5+99:99\n"), Status::Valid),
+        (date("2025-01-01"), Status::Invalid),
+        (date("2025-1-1T00:00:00"), Status::Invalid),
+        (date(""), Status::Invalid),
+    ] {
+        for version in ["1.0", "1.2", "1.4"] {
+            for options in [strict(), extended()] {
+                let entries = with(
+                    document(version),
+                    Entry::stored("content.xml", content_with(version, &body)),
+                );
+                let report = cached_report(&entries, options, &mut schemas);
+                assert_eq!(report.status, status, "{version} {body}: {}", json(&report));
+            }
+        }
     }
 }
 

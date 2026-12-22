@@ -7,7 +7,7 @@ use super::{ConformanceDiagnostic, Region, in_namespace, new_diagnostic};
 use odf_package::diagnostic::PackageError;
 use odf_package::limits::ExecutionControl;
 use odf_relaxng::OdfVersion;
-use odf_validation::foreign_content::filter_foreign_content;
+use odf_validation::foreign_content::filter_as_odf_toolkit;
 use quick_xml::events::Event;
 use quick_xml::name::{Namespace, ResolveResult};
 use quick_xml::reader::{NsReader, Reader};
@@ -32,7 +32,7 @@ pub(super) fn check(
     control: &ExecutionControl,
     diagnostics: &mut Vec<ConformanceDiagnostic>,
 ) -> Result<(), PackageError> {
-    // No eligible attribute in any of the four grammars can lack a prefix.
+    // No eligible attribute in any of the grammars can lack a prefix.
     if !xml.contains(":id") {
         return Ok(());
     }
@@ -116,49 +116,35 @@ pub(super) fn check(
     Ok(())
 }
 
-/// The shared foreign-content filter, for a part that may repeat an
-/// `xml:id` and, in ODF 1.1, without that attribute.
+/// The ODF Toolkit validator's foreign-content filter, for a part that may
+/// repeat an `xml:id`.
 ///
 /// Xot refuses a repeated `xml:id` while it parses, before the filter can
 /// drop foreign content. If that parse fails, filter a copy in which the
 /// attribute has a name Xot gives no meaning, then restore the name.
 /// Uniqueness is left to `check`, which sees only what the filter kept.
 /// The preflight has already refused one element with the attribute twice.
-///
-/// The JAR treats `xml:id` as an extension attribute in ODF 1.1, so there
-/// it is removed after the filter succeeds.
 pub(super) fn filter(
     xml: &str,
     version: OdfVersion,
     control: &ExecutionControl,
 ) -> Result<Option<String>, PackageError> {
-    let (text, alias) = match filter_foreign_content(xml, control) {
-        Ok(filtered) => (filtered.xml, None),
-        Err(error) => {
-            if error.diagnostic().code != "XML_TREE_PARSE_FAILED" {
-                return Err(error);
-            }
-            let alias = unused_name(xml, control)?;
-            let Some(masked) = replace_attribute(xml, XML_ID, &alias, control)? else {
-                return Err(error);
-            };
-            (filter_foreign_content(&masked, control)?.xml, Some(alias))
-        }
+    let error = match filter_as_odf_toolkit(xml, version, control) {
+        Ok(filtered) => return Ok(filtered.xml),
+        Err(error) if error.diagnostic().code != "XML_TREE_PARSE_FAILED" => return Err(error),
+        Err(error) => error,
+    };
+    let alias = unused_name(xml, control)?;
+    let Some(masked) = replace_attribute(xml, XML_ID, &alias, control)? else {
+        return Err(error);
     };
     // If nothing was filtered, the caller's own text keeps its names.
-    let id = match (&text, &alias) {
-        (Some(_), Some(alias)) => alias,
-        _ => XML_ID,
+    let Some(text) = filter_as_odf_toolkit(&masked, version, control)?.xml else {
+        return Ok(None);
     };
-    let rename = if version == OdfVersion::V1_1 {
-        ""
-    } else {
-        XML_ID
-    };
-    if id == rename {
-        return Ok(text);
-    }
-    Ok(replace_attribute(text.as_deref().unwrap_or(xml), id, rename, control)?.or(text))
+    Ok(Some(
+        replace_attribute(&text, &alias, XML_ID, control)?.unwrap_or(text),
+    ))
 }
 
 /// A short attribute name that starts like `xml:id` and does not occur in
@@ -181,8 +167,8 @@ pub(super) fn unused_name(xml: &str, control: &ExecutionControl) -> Result<Strin
     Ok(format!("{prefix}{free}"))
 }
 
-/// `xml` with every attribute named `name` renamed, or removed if `rename`
-/// is empty; `None` if there is none. All other bytes are unchanged.
+/// `xml` with every attribute named `name` renamed; `None` if there is
+/// none. All other bytes are unchanged.
 fn replace_attribute(
     xml: &str,
     name: &str,
@@ -215,12 +201,7 @@ fn replace_attribute(
         let key = id.key.as_ref().as_ptr_range();
         out.push_str(xml.get(cursor..offset(key.start)?).ok_or_else(failed)?);
         out.push_str(rename);
-        cursor = if rename.is_empty() {
-            // Skip through the closing quote, leaving surrounding space.
-            offset(id.value.as_ptr_range().end)? + 1
-        } else {
-            offset(key.end)?
-        };
+        cursor = offset(key.end)?;
     }
     if cursor == 0 {
         return Ok(None);

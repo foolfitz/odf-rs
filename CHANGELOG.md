@@ -11,15 +11,26 @@ assets are recorded here.
   value in a document part. It covers every attribute the schema types as
   ID (87 elements in ODF 1.2–1.4; 0.5.0 covered 16), except on
   animations, which the ODF Toolkit validator ignores in extended mode
-  and in ODF 1.1. Each use is confirmed against that validator.
+  and before ODF 1.2. Each use is confirmed against that validator.
   References to missing IDs remain unchecked.
 - A repeated `xml:id` no longer leaves extended validation undetermined.
   The foreign-content filter runs first, and only the IDs it keeps are
   compared. ODF 1.1 ignores the extension attribute `xml:id`.
-- `odfvalidator` and `odfvalidator-capi` are now at 0.5.1. The C header
+- The native validator gives the ODF Toolkit validator's verdict in four
+  more cases (0.5.2); `odf-tool` is unchanged:
+  - ODF 1.0 documents are validated, with the schemas OASIS published for
+    that version. The C ABI gains `ODFV_FORCE_VERSION_1_0`.
+  - Dates and times are checked by shape, so the `0000-00-00T…` values
+    LibreOffice has written are accepted.
+  - The foreign-content filter uses that validator's namespace list: it
+    also drops animations, MathML and names in no namespace.
+  - A document of which only Basic libraries, pictures or other entries
+    the report does not read are encrypted is validated. One whose own
+    content is encrypted stays undetermined.
+- `odfvalidator` and `odfvalidator-capi` are now at 0.5.2. The C header
   and `odfv_version()` report the same version. 0.5.0 introduced the
   arena-based validator, a larger pattern table and per-part ID checks;
-  0.5.1 completes the ID checks.
+  0.5.1 completes the ID checks; 0.5.2 adds the four cases above.
 - The native validator checks formula content against the W3C MathML 3
   grammar, including root formulas. Legacy x-formula parts keep their
   warning.

@@ -22,7 +22,8 @@ is now being prepared for use as an independent library.
   actually mutated and re-serialized.
 - **RELAX NG validation** against the OASIS ODF 1.1, 1.2, 1.3, and 1.4
   schemas, which are vendored under `schemas/odf/` and integrity-checked
-  against a lock file before use.
+  against a lock file before use. The native validator also checks ODF 1.0
+  documents.
 - **A fixed JSON protocol** (see [`docs/protocol.md`](docs/protocol.md))
   through which an untrusted or automated caller — for example, a host
   process driven by a large language model — can inspect a document,

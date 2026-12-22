@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 RNG = "{http://relaxng.org/ns/structure/1.0}"
-VERSIONS = ("1.1", "1.2", "1.3", "1.4")
+VERSIONS = ("1.0", "1.1", "1.2", "1.3", "1.4")
 
 
 def derive(schema):
@@ -66,9 +66,9 @@ def derive(schema):
                     wildcard.add(name)
 
     # Every ID the schemas type is confirmed by a JAR duplicate/distinct
-    # pair, except ODF 1.1 animations: the JAR filters them in both modes.
+    # pair, except animations before ODF 1.2: the JAR filters them in both modes.
     # A schema change alters the table, so new uses need new pairs.
-    anim = "anim:" if schema.parent.name == "1.1" else None
+    anim = "anim:" if schema.parent.name in ("1.0", "1.1") else None
     result = {expand(name): "" for name in wildcard}
     for (element, attribute), typed in kinds.items():
         assert len(typed) == 1, (element, attribute)
@@ -95,7 +95,7 @@ def generate():
     yield ""
     yield "#[rustfmt::skip]"
     yield "pub(super) fn rule(version: OdfVersion, uri: &[u8], name: &[u8], filter: bool) -> Option<Rule> {"
-    yield "    use OdfVersion::{V1_1, V1_2, V1_3, V1_4};"
+    yield "    use OdfVersion::{V1_0, V1_1, V1_2, V1_3, V1_4};"
     yield "    match (version, uri, name) {"
     for (versions, uri, attr), names in sorted(groups.items()):
         action = "Rule::Wildcard" if not attr else f'Rule::Id(b"{attr}")'

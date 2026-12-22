@@ -129,7 +129,8 @@ is reachable as `odf_core::<module>`.
   modulo an expected, declared delta), used to check that a mutation
   changed only what it claimed to change.
 - **`foreign_content`** (`odf-validation`) — filters non-ODF-namespace elements and
-  attributes for the `extended-odf` conformance profile.
+  attributes for the `extended-odf` conformance profile. The native
+  conformance report uses its second rule set, `filter_as_odf_toolkit`.
 
 **Validation:**
 
@@ -172,6 +173,18 @@ is reachable as `odf_core::<module>`.
 
 ## Native schema selection
 
+`OdfVersion::ALL` is what `odf-tool` and the editing gate accept: ODF 1.1
+to 1.4. `OdfVersion::WITH_SCHEMAS` adds ODF 1.0, which only the native
+conformance report selects, by declaration or by force.
+
+The native report follows the ODF Toolkit validator in two places where
+that validator is not the schemas' plain reading. It compiles the locked
+schemas with `InstantRules::ShapeOnly`: `date`, `time` and `dateTime` are
+checked by shape, without ranges. And it filters foreign content with that
+validator's namespace list, in which animations, MathML and names in no
+namespace are foreign. `odf-tool` keeps the XSD types and the namespaces of
+the schemas.
+
 The native conformance report reads formula `content.xml` through the same
 bounded XML preflight as an office document. Its root belongs to MathML
 and does not supply an ODF version. The W3C MathML 3 grammar is shared by
@@ -202,7 +215,7 @@ its dev-dependencies for tests. Its public API
 - `SCHEMA_LOCK_REVISION`, `SCHEMA_LOCK_SHA256`, `SchemaAssetIdentity`,
   `SchemaCatalog` (from `schema_lock.rs`)
 - `OdfVersion`, `SchemaRole`, `XmlPart` (from `types.rs`)
-- `OdfSchema`, `ValidationReport`, `EngineTextFinding`, `EngineTextReport`,
+- `InstantRules`, `OdfSchema`, `ValidationReport`, `EngineTextFinding`, `EngineTextReport`,
   `ENGINE_TEXT_MAX_BYTES` (from `validator.rs`)
 
 None of these types, and no public function signature in the crate,
