@@ -48,9 +48,11 @@ assets are recorded here.
   `oxixml-relaxng`.** Upstream `5bcd8b2` treats `^` and `$` in XSD
   patterns as literals so that cell addresses such as `$Sheet1.$A$1`
   match. The pinned fork accepts literal brackets in `anyURI` queries
-  and fragments and raises the pattern limit from 65,536 to 1,048,576
+  and fragments, raises the pattern limit from 65,536 to 1,048,576, and
+  raises the limits on one attribute value and one typed text node from
+  1 MiB to 8 MiB, for `odf-tool` too
   (`third-party/licenses/crates/relaxng-0.1.0/UPSTREAM-SOURCE.json`).
-  `odfvalidator` reports it as `relaxng 0.1.0 git:8a9fbb6900eb`.
+  `odfvalidator` reports it as `relaxng 0.1.0 git:1c35daab47d1`.
 - **Two kinds of verdict change.** An `xlink:href` the previous engine
   wrongly rejected as `anyURI` is accepted: a fragment
   with non-ASCII characters, unencoded or `%hh` (for example an internal

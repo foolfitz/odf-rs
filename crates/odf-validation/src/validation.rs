@@ -2795,15 +2795,18 @@ mod tests {
                 valid,
             ),
             (
-                "WITNESS-LIMIT-ATTRIBUTE-VALUE.odt",
+                "WITNESS-LIMIT-ATTRIBUTE-VALUE-8MIB.odt",
                 Err("ENGINE_LIMIT_ATTRIBUTE_VALUE"),
                 Err("ENGINE_LIMIT_ATTRIBUTE_VALUE"),
             ),
             (
-                "WITNESS-LIMIT-TEXT.odt",
+                "WITNESS-LIMIT-TEXT-8MIB.odt",
                 Err("ENGINE_LIMIT_TEXT"),
                 Err("ENGINE_LIMIT_TEXT"),
             ),
+            // Over the former limits of 1 MiB.
+            ("WITNESS-LIMIT-ATTRIBUTE-VALUE.odt", valid, valid),
+            ("WITNESS-LIMIT-TEXT.odt", valid, valid),
             // The error comes before the limit: the verdict stands.
             ("WITNESS-ERROR-THEN-LIMIT.odt", Ok(false), Ok(false)),
         ];

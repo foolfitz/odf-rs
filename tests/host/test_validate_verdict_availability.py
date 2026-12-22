@@ -136,16 +136,16 @@ class ValidateVerdictAvailabilityTests(unittest.TestCase):
         self.assertEqual(missing_result, [], "the protocol surface is missing a verdict")
         self.assertEqual(mismatched, [], "the two delivery surfaces disagree on the verdict")
         # Only the fixtures built to hit an engine limit may go without a
-        # verdict, each with the limit its name gives: WITNESS-LIMIT-TEXT.odt
-        # with ENGINE_LIMIT_TEXT.
+        # verdict. Two files named after a limit are within it since it was
+        # raised.
+        witnesses = "fixtures/engine-witnesses/WITNESS-LIMIT-"
         self.assertEqual(
             engine_limited,
             [
-                (
-                    str(path.relative_to(ROOT)),
-                    "ENGINE_LIMIT_" + path.stem.removeprefix("WITNESS-LIMIT-").replace("-", "_"),
-                )
-                for path in sorted((ROOT / "fixtures/engine-witnesses").glob("WITNESS-LIMIT-*"))
+                (f"{witnesses}ATTRIBUTE-VALUE-8MIB.odt", "ENGINE_LIMIT_ATTRIBUTE_VALUE"),
+                (f"{witnesses}ATTRIBUTES.odt", "ENGINE_LIMIT_ATTRIBUTES"),
+                (f"{witnesses}PATTERNS.odt", "ENGINE_LIMIT_PATTERNS"),
+                (f"{witnesses}TEXT-8MIB.odt", "ENGINE_LIMIT_TEXT"),
             ],
             "the documents without a verdict are not exactly the engine-limit witnesses",
         )

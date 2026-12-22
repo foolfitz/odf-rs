@@ -37,7 +37,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The RELAX NG engine behind `odf-relaxng`, as `<crate> <version>
 /// git:<first 12 characters of the commit>`. A test pins it to the package
 /// resolved in `Cargo.lock`.
-pub const ENGINE: &str = "relaxng 0.1.0 git:8a9fbb6900eb";
+pub const ENGINE: &str = "relaxng 0.1.0 git:1c35daab47d1";
 
 /// `odfvalidator <version>; engine <engine>; schemas <schema lock revision>`.
 #[must_use]

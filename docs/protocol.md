@@ -575,8 +575,8 @@ configurable by a request — they are compiled-in constants.
 | `repair` best-effort validation attempt threshold | 524,288 bytes (512 KiB) of validated XML | Not a rejection: the outcome is reported as undetermined, with cause `VALIDATION_NOT_ATTEMPTED_SIZE_LIMIT`, instead of starting the validation engine (see the `repair` action above) |
 | Validation engine: patterns derived while validating one part | 1,048,576 | `ENGINE_LIMIT_PATTERNS` |
 | Validation engine: attributes of one element, namespace declarations included | 256 | `ENGINE_LIMIT_ATTRIBUTES` |
-| Validation engine: one attribute value | 1,048,576 bytes (1 MiB) | `ENGINE_LIMIT_ATTRIBUTE_VALUE` |
-| Validation engine: one text node of typed content (for example `office:binary-data`) | 1,048,576 bytes (1 MiB) | `ENGINE_LIMIT_TEXT` |
+| Validation engine: one attribute value | 8,388,608 bytes (8 MiB) | `ENGINE_LIMIT_ATTRIBUTE_VALUE` |
+| Validation engine: one text node of typed content (for example `office:binary-data`) | 8,388,608 bytes (8 MiB) | `ENGINE_LIMIT_TEXT` |
 | Validation engine: element nesting | 1,024 (the XML nesting depth limit above stops a package first) | `ENGINE_LIMIT_DEPTH` |
 
 The last five are the RELAX NG engine's own (`relaxng`, see

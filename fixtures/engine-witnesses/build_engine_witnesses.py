@@ -17,15 +17,18 @@ copied unchanged. The witnesses pin what the engine must decide:
   before any error: derived patterns, attributes of one element (300
   foreign attributes: an error under ``strict-odf``, but the engine stops
   at the 257th before it checks any; ``extended-odf`` filters them out), one
-  attribute value over 1 MiB, one typed text node (``office:binary-data``)
-  over 1 MiB. Apart from that, each part is valid. (The fifth limit,
+  attribute value over 8 MiB, one typed text node (``office:binary-data``)
+  over 8 MiB. Apart from that, each part is valid. (The fifth limit,
   nesting depth, is beyond the package reader's own depth limit and is
   witnessed at the adapter level in odf-relaxng's tests.)
+- ``WITNESS-LIMIT-ATTRIBUTE-VALUE.odt`` and ``WITNESS-LIMIT-TEXT.odt``: the
+  exceptions. They are over 1 MiB, the limit when they were made, and are
+  valid now that it is 8 MiB. The ``-8MIB`` files took their place.
 - ``WITNESS-ERROR-THEN-LIMIT.odt``: a real error before the same long
   sequence of styles. The part stays invalid when the pattern table fills.
 
-Over 1 MiB of one repeated character compresses past the package reader's
-1000:1 ratio limit, so those parts also carry a paragraph of pseudo-random
+Megabytes of one repeated character compress past the package reader's
+1000:1 ratio limit, so those parts also carry paragraphs of pseudo-random
 letters; the script checks every entry's ratio. Deterministic: a fixed
 seed, no network, no corpus. Writes the fixtures and fixtures-lock.json;
 with ``--parts DIR`` it also writes each witness's content.xml there.
@@ -170,22 +173,23 @@ def many_attributes(count: int = 300) -> bytes:
     return content(f"<text:p{attributes}>x</text:p>")
 
 
-def long_value() -> bytes:
-    name = "S" + "a" * MIB
-    return content(f'<text:p text:style-name="{name}">x</text:p>{filler(2)}')
+def long_value(limit: int = MIB, fillers: int = 1) -> bytes:
+    name = "S" + "a" * limit
+    letters = "".join(filler(2 + index) for index in range(fillers))
+    return content(f'<text:p text:style-name="{name}">x</text:p>{letters}')
 
 
-def long_text() -> bytes:
+def long_text(limit: int = MIB, fillers: int = 1) -> bytes:
     """Only typed text is buffered whole by the engine, so the long text
     node is base64 data, as an image embedded in the part would be."""
-    data = "A" * (MIB + 4)
+    data = "A" * (limit + 4)
     frame = (
         '<text:p><draw:frame draw:name="F1" text:anchor-type="as-char" '
         'svg:width="1cm" svg:height="1cm"><draw:image>'
         f"<office:binary-data>{data}</office:binary-data>"
         "</draw:image></draw:frame></text:p>"
     )
-    return content(frame + filler(3))
+    return content(frame + "".join(filler(3 + index) for index in range(fillers)))
 
 
 WITNESSES = {
@@ -201,6 +205,8 @@ WITNESSES = {
     "WITNESS-LIMIT-ATTRIBUTES.odt": ("odt", many_attributes),
     "WITNESS-LIMIT-ATTRIBUTE-VALUE.odt": ("odt", long_value),
     "WITNESS-LIMIT-TEXT.odt": ("odt", long_text),
+    "WITNESS-LIMIT-ATTRIBUTE-VALUE-8MIB.odt": ("odt", lambda: long_value(8 * MIB, 3)),
+    "WITNESS-LIMIT-TEXT-8MIB.odt": ("odt", lambda: long_text(8 * MIB, 3)),
     "WITNESS-ERROR-THEN-LIMIT.odt": ("odt", lambda: many_patterns(error_first=True)),
 }
 
@@ -240,7 +246,7 @@ def main() -> int:
         print(f"{target} {len(payload)} {fixtures[name]['sha256']}")
     lock = {
         "schemaVersion": 1,
-        "revision": "2026-12-22.1",
+        "revision": "2026-12-23.1",
         "bases": {
             kind: {"path": str(base), "sha256": hashlib.sha256(base.read_bytes()).hexdigest()}
             for kind, base in sorted(BASES.items())

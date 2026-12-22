@@ -1083,10 +1083,13 @@ mod tests {
                 Err(crate::ENGINE_LIMIT_ATTRIBUTES),
             ),
             (
-                "WITNESS-LIMIT-ATTRIBUTE-VALUE.odt",
+                "WITNESS-LIMIT-ATTRIBUTE-VALUE-8MIB.odt",
                 Err(crate::ENGINE_LIMIT_ATTRIBUTE_VALUE),
             ),
-            ("WITNESS-LIMIT-TEXT.odt", Err(crate::ENGINE_LIMIT_TEXT)),
+            ("WITNESS-LIMIT-TEXT-8MIB.odt", Err(crate::ENGINE_LIMIT_TEXT)),
+            // Over the former limits of 1 MiB.
+            ("WITNESS-LIMIT-ATTRIBUTE-VALUE.odt", Ok(true)),
+            ("WITNESS-LIMIT-TEXT.odt", Ok(true)),
             ("WITNESS-ERROR-THEN-LIMIT.odt", Ok(false)),
         ]);
         let locked = lock["fixtures"].as_object().unwrap();

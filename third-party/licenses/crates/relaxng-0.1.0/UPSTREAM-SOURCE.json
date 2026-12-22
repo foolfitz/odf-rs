@@ -2,7 +2,7 @@
   "crate": "relaxng",
   "version": "0.1.0",
   "git": "https://github.com/foolfitz/relaxng-rust",
-  "rev": "8a9fbb6900eb2ba69427473252a7b35dc79828b0",
+  "rev": "1c35daab47d15b5e9eada0cb01e692cf03411175",
   "upstream": "https://github.com/dholroyd/relaxng-rust",
   "upstreamBase": "5bcd8b2e2183dbd908af3219d2ace8107894e9de",
   "changes": [
@@ -17,7 +17,14 @@
         "src/validator/schema.rs"
       ],
       "summary": "Widen pattern IDs and the associated span and coverage keys to u32 and cap the pattern table at 1,048,576 entries."
+    },
+    {
+      "paths": [
+        "src/validator/infoset/mod.rs",
+        "src/validator/mod.rs"
+      ],
+      "summary": "Raise the limits on one attribute value and one typed text run from 1 MiB to 8 MiB, from one constant."
     }
   ],
-  "note": "The rev is two commits on top of upstreamBase. Each entry describes one commit in order. Both license files are unchanged from upstream."
+  "note": "The rev is three commits on top of upstreamBase. Each entry describes one commit in order. Both license files are unchanged from upstream."
 }
