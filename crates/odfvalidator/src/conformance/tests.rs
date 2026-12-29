@@ -1317,7 +1317,7 @@ fn row_6_an_ascii_declaration_is_read_if_every_byte_is_ascii() {
         }
     }
     // Other names, though every byte is ASCII.
-    for encoding in ["ISO-8859-1", "windows-1252", "ANSI_X3.4-1968", "Big5", ""] {
+    for encoding in ["ISO-8859-1", "windows-1252", "ANSI_X3.4-1968", "Big5"] {
         let entries = with(
             document("1.3"),
             Entry::stored("content.xml", declared(encoding, body)),
@@ -2056,9 +2056,8 @@ fn row_11_a_part_that_is_not_well_formed_is_an_error_and_the_rest_is_validated()
     assert!(!parts.contains(&"content.xml"), "{}", json(&report));
 }
 
-/// The declared XML version: 1.0 and 1.1 are the only ones there are.
 #[test]
-fn row_11_another_xml_version_is_not_well_formed() {
+fn row_11_the_xml_declaration_must_be_well_formed() {
     let schemas = &mut SchemaCache::default();
     for part in ["content.xml", "styles.xml", MANIFEST] {
         let with_declaration = |declaration: &str| {
@@ -2073,17 +2072,21 @@ fn row_11_another_xml_version_is_not_well_formed() {
             entries
         };
         // XML 1.1 is read, but not by the foreign-content filter.
-        let report = cached_report(
-            &with_declaration(r#"<?xml version="1.1"?>"#),
-            strict(),
-            schemas,
-        );
-        assert_status(&report, Status::Valid);
+        for declaration in [
+            r#"<?xml version="1.1"?>"#,
+            "<?xml version='1.1' encoding='UTF-8' standalone='yes'?>",
+        ] {
+            let report = cached_report(&with_declaration(declaration), strict(), schemas);
+            assert_status(&report, Status::Valid);
+        }
         for options in [strict(), extended()] {
             for declaration in [
                 "",
+                "<?xml-stylesheet type='text/css' href='a'?>",
                 "<?xml version='1.0'?>",
                 r#"<?xml version="1.0" standalone="yes"?>"#,
+                "<?xml version='1.0' encoding='UTF-8' ?>",
+                "<?xml\tversion = '1.0'\r\nencoding= \"utf-8\"\tstandalone ='no'  ?>",
             ] {
                 let report = cached_report(&with_declaration(declaration), options, schemas);
                 assert_status(&report, Status::Valid);
@@ -2095,6 +2098,30 @@ fn row_11_another_xml_version_is_not_well_formed() {
                 r#"<?xml version="1.0 "?>"#,
                 r#"<?xml version=""?>"#,
                 r#"<?xml encoding="UTF-8"?>"#,
+                "<?XML version='1.0'?>",
+                "<?xml version='1.0'?><?xml version='1.0'?>",
+                r#"<?xml version="1.0"encoding="us-ascii"?>"#,
+                "<?xml version='1.0'standalone='no'?>",
+                "<?xml version='1.0' encoding='UTF-8'standalone='yes'?>",
+                "<?xml encoding='UTF-8' version='1.0'?>",
+                "<?xml version='1.0' standalone='yes' encoding='UTF-8'?>",
+                "<?xml version='1.0' version='1.0'?>",
+                "<?xml version='1.0' encoding='UTF-8' encoding='UTF-8'?>",
+                "<?xml version='1.0' standalone='yes' standalone='no'?>",
+                "<?xml version='1.0' other='x'?>",
+                "<?xml version='1.0' standalone='Yes'?>",
+                "<?xml version='1.0' standalone='no '?>",
+                "<?xml version='1.0' standalone=no?>",
+                "<?xml version='1.0' standalone='yes\"?>",
+                "<?xml version='1.0' standalone 'yes'?>",
+                "<?xml version='1.0' encoding=''?>",
+                "<?xml version='1.0' encoding='1abc'?>",
+                "<?xml version='1.0' encoding='UTF 8'?>",
+                "<?xml version='1.0' encoding='UTF8'?>",
+                "<?xml version='1.0' encoding='utf8'?>",
+                "<?xml version=x1.0x?>",
+                "<?xml version=\u{201c}1.0\u{201d}?>",
+                "<?xml version='1.0' encoding='UTF-8'\u{c}standalone='yes'?>",
             ] {
                 let report = cached_report(&with_declaration(declaration), options, schemas);
                 assert_status(&report, Status::Invalid);
@@ -2669,6 +2696,49 @@ fn row_25_a_missing_or_late_mimetype_is_an_error_from_odf_1_2_and_a_warning_befo
                 [(code, severity, Region::Mimetype, Some(MIMETYPE))]
             );
             assert_eq!(report.mimetype.as_deref(), Some(TEXT));
+        }
+    }
+}
+
+#[test]
+fn row_25_mimetype_must_be_first_in_both_orders() {
+    let schemas = &mut SchemaCache::default();
+    for local_first in [true, false] {
+        let mut entries = document("1.3");
+        if !local_first {
+            entries.swap(0, 1);
+        }
+        for central_first in [true, false] {
+            let mut bytes = zip(&entries);
+            if central_first != local_first {
+                // Exchange only the two central headers, keeping their local offsets.
+                let start = bytes.len() - 6;
+                let offset = u32::from_le_bytes(bytes[start..start + 4].try_into().unwrap());
+                let first = 46 + entries[0].name.len();
+                let both = first + 46 + entries[1].name.len();
+                bytes[offset as usize..][..both].rotate_left(first);
+            }
+            let report = report_from_reader(
+                &mut Cursor::new(bytes),
+                &strict(),
+                &ExecutionControl::default(),
+                schemas,
+            );
+            if local_first && central_first {
+                assert_status(&report, Status::Valid);
+                assert!(report.diagnostics.is_empty());
+            } else {
+                assert_status(&report, Status::Invalid);
+                assert_eq!(
+                    findings(&report),
+                    [(
+                        "ODF_MIMETYPE_NOT_FIRST",
+                        Severity::Error,
+                        Region::Mimetype,
+                        Some(MIMETYPE)
+                    )]
+                );
+            }
         }
     }
 }

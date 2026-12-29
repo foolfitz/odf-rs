@@ -871,7 +871,7 @@ impl<R: Read + Seek> Run<'_, R> {
                     self.error("ODF_MIMETYPE_EXTRA_FIELD", Region::Mimetype, Some(MIMETYPE));
                 }
                 // Row 25, second half.
-                if entry.local_order != 0 {
+                if entry.local_order != 0 || entry.central_index != 0 {
                     self.by_version(
                         "ODF_MIMETYPE_NOT_FIRST",
                         Region::Mimetype,

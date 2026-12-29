@@ -466,8 +466,15 @@ differ from `odf-tool`:
   the central directory are `ZIP_LOCAL_CENTRAL_SIZE_CRC_MISMATCH`. Either
   leaves the report undetermined.
 - An XML part may declare `US-ASCII` or `ASCII` if every byte of it is
-  ASCII. A declaration without a version, or with one other than 1.0 and
-  1.1, is `XML_MALFORMED`.
+  ASCII. A declaration that is not at the start of the part, has a version
+  other than 1.0 and 1.1 or is malformed in another way is `XML_MALFORMED`.
+  So are the encoding name `UTF8` and a processing instruction whose target
+  is `xml` in any case.
+- `mimetype` must come first in the central directory as well as in the
+  file; otherwise the report has `ODF_MIMETYPE_NOT_FIRST`.
+- If the archive comment holds a second end record that has the wrong
+  comment length or describes an empty directory, the report is undetermined
+  with `ZIP_EOCD_MISSING`.
 - More than 256 namespace declarations on one element of a part the report
   reads, the manifest included, leave the report undetermined with
   `XML_LIMIT_NAMESPACES`. The ODF Toolkit validator has no such limit.

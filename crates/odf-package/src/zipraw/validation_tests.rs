@@ -764,6 +764,55 @@ fn an_archive_comment_may_follow_zip64_records() {
     assert_eq!(read(&bytes).unwrap().report.archive_comment_bytes, 3);
 }
 
+fn commented(comment: &[u8]) -> Vec<u8> {
+    let mut bytes = archive(&plain(), &CLASSIC_END);
+    let at = bytes.len() - 2;
+    bytes[at..].copy_from_slice(&(comment.len() as u16).to_le_bytes());
+    bytes.extend(comment);
+    bytes
+}
+
+#[test]
+fn a_second_end_record_can_hide_the_directory() {
+    let mut second = [0; 22];
+    second[..4].copy_from_slice(&EOCD_SIGNATURE.to_le_bytes());
+    for comment in [b"ordinary comment".as_slice(), &second[..4], &second[..21]] {
+        let report = read(&commented(comment)).unwrap().report;
+        assert_eq!(report.entry_count, 1);
+        assert_eq!(report.archive_comment_bytes, comment.len() as u64);
+    }
+    // A full record with a comment one byte shorter or longer than what
+    // follows it. The exact reader still finds the original directory.
+    let plain = commented(&[]);
+    let mut short = plain[plain.len() - 22..].to_vec();
+    short.push(0);
+    second[20] = 1;
+    for comment in [short.as_slice(), &second] {
+        let bytes = commented(comment);
+        assert_eq!(read(&bytes).unwrap_err(), "ZIP_EOCD_MISSING");
+        assert_eq!(
+            read_raw_zip(&mut Cursor::new(bytes)).unwrap().entry_count,
+            1
+        );
+    }
+    // A complete, empty directory at the end hides the entry as well.
+    let offset = plain.len() as u32;
+    second[16..20].copy_from_slice(&offset.to_le_bytes());
+    second[20] = 0;
+    assert_eq!(read(&commented(&second)).unwrap_err(), "ZIP_EOCD_MISSING");
+}
+
+/// An archive stored in the package has an end record of its own.
+#[test]
+fn an_end_record_inside_an_entry_is_not_the_archives() {
+    let mut member = plain();
+    member.local_extra = [0x99, 0x99, 22, 0].to_vec();
+    member.local_extra.extend(EOCD_SIGNATURE.to_le_bytes());
+    member.local_extra.extend([0; 18]);
+    let bytes = archive(&member, &CLASSIC_END);
+    assert_eq!(read(&bytes).unwrap().report.entry_count, 1);
+}
+
 #[test]
 fn an_archive_too_short_for_a_locator_is_read() {
     let mut bytes = EOCD_SIGNATURE.to_le_bytes().to_vec();

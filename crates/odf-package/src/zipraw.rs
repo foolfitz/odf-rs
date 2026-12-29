@@ -160,6 +160,9 @@ pub fn read_raw_zip_with_control<R: Read + Seek>(
 /// An archive in one of these forms is not one to rewrite: [`read_raw_zip`]
 /// refuses them all. A ZIP64 end record with more than `max_entries`
 /// entries is refused before its central directory is read.
+///
+/// It refuses one form that [`read_raw_zip`] reads: an archive comment with
+/// a second end record that has the wrong comment length or no entries.
 #[doc(hidden)]
 pub fn read_raw_zip_for_validation<R: Read + Seek>(
     reader: &mut R,
@@ -221,18 +224,24 @@ fn read_eocd<R: Read + Seek>(reader: &mut R, source_bytes: u64, reading: Reading
         .read_exact(&mut tail)
         .map_err(|_| PackageError::code("ZIP_IO_ERROR"))?;
 
-    let mut chosen = None;
-    for pos in (0..=tail_len - 22).rev() {
-        if le_u32(&tail[pos..pos + 4]) != EOCD_SIGNATURE {
-            continue;
+    let mut ends = (0..=tail_len - 22)
+        .rev()
+        .filter(|&pos| le_u32(&tail[pos..]) == EOCD_SIGNATURE);
+    let reaches_end = |&pos: &usize| pos + 22 + usize::from(le_u16(&tail[pos + 20..])) == tail_len;
+    let missing = || PackageError::code("ZIP_EOCD_MISSING");
+    let pos = if reading == Reading::Exact {
+        ends.find(reaches_end).ok_or_else(missing)?
+    } else {
+        // The ODF Toolkit uses the last signature with room for a record.
+        // Do not fall back to an earlier one if its comment length is wrong,
+        // or if its directory is empty and hides another one.
+        let last = ends.next().ok_or_else(missing)?;
+        let empty = le_u16(&tail[last + 10..]) == 0;
+        if !reaches_end(&last) || empty && ends.next().is_some() {
+            return Err(missing());
         }
-        let comment_len = usize::from(le_u16(&tail[pos + 20..pos + 22]));
-        if pos + 22 + comment_len == tail_len {
-            chosen = Some(pos);
-            break;
-        }
-    }
-    let pos = chosen.ok_or_else(|| PackageError::code("ZIP_EOCD_MISSING"))?;
+        last
+    };
     let end = ClassicEnd {
         offset: source_bytes - tail_len as u64 + pos as u64,
         disk: le_u16(&tail[pos + 4..pos + 6]),

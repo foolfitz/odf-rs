@@ -117,12 +117,12 @@ pub fn preflight_xml_for_part(
 }
 
 /// [`preflight_xml_for_part`] for a caller that only validates the part. It
-/// differs in the XML declaration and in one limit:
+/// differs in the XML declaration, processing instructions and one limit:
 ///
 /// - The encoding may also be `US-ASCII` or `ASCII`, if every byte of the
 ///   part is ASCII: such a part is the same text in UTF-8.
-/// - A declaration without a version, or with one other than 1.0 and 1.1,
-///   is `XML_MALFORMED`.
+/// - Only a well-formed declaration at the start may use the reserved
+///   target `xml`. Its version must be 1.0 or 1.1.
 /// - Too many namespace declarations on one element are
 ///   `XML_LIMIT_NAMESPACES` rather than `XML_MALFORMED`: the part may well
 ///   be well-formed.
@@ -176,8 +176,6 @@ fn preflight_xml_with_limits_for_part(
         max_name_bytes: 0,
     };
     let mut depth = 0_u64;
-    // Asked once: a malformed part can have any number of declarations.
-    let mut is_ascii = None;
 
     loop {
         control.check()?;
@@ -198,9 +196,7 @@ fn preflight_xml_with_limits_for_part(
         match event {
             Event::Decl(declaration) => {
                 if purpose == Purpose::Validation
-                    && !declaration
-                        .version()
-                        .is_ok_and(|version| matches!(version.as_ref(), b"1.0" | b"1.1"))
+                    && (report.event_count != 1 || !valid_declaration(&declaration))
                 {
                     return Err(part_error("XML_MALFORMED"));
                 }
@@ -213,7 +209,7 @@ fn preflight_xml_with_limits_for_part(
                     let supported = is_one_of(["utf-8", "utf8"])
                         || purpose == Purpose::Validation
                             && is_one_of(["us-ascii", "ascii"])
-                            && *is_ascii.get_or_insert_with(|| xml.is_ascii());
+                            && xml.is_ascii();
                     if !supported {
                         return Err(part_error("XML_ENCODING_UNSUPPORTED"));
                     }
@@ -268,6 +264,9 @@ fn preflight_xml_with_limits_for_part(
             Event::PI(pi) => {
                 let target =
                     std::str::from_utf8(pi.target()).map_err(|_| part_error("XML_MALFORMED"))?;
+                if purpose == Purpose::Validation && target.eq_ignore_ascii_case("xml") {
+                    return Err(part_error("XML_MALFORMED"));
+                }
                 if !is_ncname(target) {
                     return Err(part_error("XML_ILLEGAL_QNAME"));
                 }
@@ -282,6 +281,49 @@ fn preflight_xml_with_limits_for_part(
         return Err(part_error("XML_MALFORMED"));
     }
     Ok(report)
+}
+
+/// The declaration's pseudo-attributes have a fixed order and need white
+/// space between them. The reader's attribute accessors check neither.
+fn valid_declaration(bytes: &[u8]) -> bool {
+    const SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let Some(mut rest) = text.strip_prefix("xml") else {
+        return false;
+    };
+    // Consume a whole pseudo-attribute or leave the input untouched.
+    let mut value = |name: &str| {
+        let next = rest.trim_start_matches(SPACE);
+        if next.len() == rest.len() {
+            return None;
+        }
+        let quoted = next
+            .strip_prefix(name)?
+            .trim_start_matches(SPACE)
+            .strip_prefix('=')?
+            .trim_start_matches(SPACE);
+        let quote = quoted.chars().next()?;
+        if !matches!(quote, '\'' | '"') {
+            return None;
+        }
+        let (value, tail) = quoted[1..].split_once(quote)?;
+        rest = tail;
+        Some(value)
+    };
+    matches!(value("version"), Some("1.0" | "1.1"))
+        && value("encoding").is_none_or(valid_encoding_name)
+        && matches!(value("standalone"), None | Some("yes" | "no"))
+        && rest.trim_start_matches(SPACE).is_empty()
+}
+
+/// XML EncName. The ODF Toolkit validator also rejects the alias UTF8.
+fn valid_encoding_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        && !name.eq_ignore_ascii_case("utf8")
 }
 
 fn inspect_start(
@@ -834,13 +876,19 @@ mod tests {
     use std::path::PathBuf;
     use zip::ZipArchive;
 
-    /// Whether the whole part is ASCII is asked once, not per declaration.
     #[test]
-    fn many_ascii_declarations_take_linear_time() {
+    fn many_processing_instructions_and_declarations_take_linear_time() {
         let declaration = r#"<?xml version="1.0" encoding="us-ascii"?>"#;
-        let xml = format!("<a>{}</a>", declaration.repeat(200_000));
+        let xml = format!(
+            "{declaration}<a>{}</a>",
+            "<?xml-stylesheet?>".repeat(200_000)
+        );
         let control = ExecutionControl::new(std::time::Duration::from_secs(10));
         preflight_xml_for_validation(xml.as_bytes(), "content.xml", &control).expect("in time");
+        let xml = format!("{}<a/>", declaration.repeat(200_000));
+        let error =
+            preflight_xml_for_validation(xml.as_bytes(), "content.xml", &control).unwrap_err();
+        assert_eq!(error.to_string(), "XML_MALFORMED");
     }
 
     // ---- Fidelity of already-parsed values ----
@@ -1563,6 +1611,45 @@ mod tests {
             for_any_purpose("<?xml version='1.0' encoding='utf8'?><a/>"),
             [Ok(()), Ok(())]
         );
+        for xml in [
+            "<?XML version='1.0'?><a/>",
+            "<a/><?xml version='1.0'?>",
+            "<?xml version='1.0'encoding='UTF-8'?><a/>",
+            "<?xml version='1.0' standalone='maybe'?><a/>",
+        ] {
+            assert_eq!(for_any_purpose(xml), [Ok(()), Ok(())], "{xml}");
+        }
+    }
+
+    #[test]
+    fn only_the_initial_declaration_may_use_the_xml_target() {
+        let check = |xml: &str| {
+            preflight_xml_for_validation(xml.as_bytes(), "p", &ExecutionControl::default())
+        };
+        for xml in [
+            "<?XML version='1.0'?><a/>",
+            "<?xMl?><a/>",
+            "<a><?Xml data?></a>",
+            "<a/><?xmL?>",
+            " <?xml version='1.0'?><a/>",
+            "<!--a--><?xml version='1.0'?><a/>",
+            "<?p?><?xml version='1.0'?><a/>",
+            "<a><?xml version='1.0'?></a>",
+            "<a/><?xml version='1.0'?>",
+        ] {
+            assert_eq!(
+                check(xml).unwrap_err().to_string(),
+                "XML_MALFORMED",
+                "{xml}"
+            );
+        }
+        for xml in [
+            "\u{feff}<?xml version='1.0'?><a/>",
+            "<?xml-stylesheet href='a'?><a><?XMLdata?></a><?xmlfoo?>",
+            "<!--<?XML?>--><a><![CDATA[<?xml?>]]></a>",
+        ] {
+            assert!(check(xml).is_ok(), "{xml}");
+        }
     }
 
     #[test]

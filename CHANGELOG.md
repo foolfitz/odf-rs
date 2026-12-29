@@ -61,6 +61,12 @@ assets are recorded here.
 - From ODF 1.2 the native validator checks package signature files against
   the OASIS signature schema. This checks XML structure only. The shared
   schema lock revision and its protocol digest change.
+- The native validator checks that `mimetype` comes first both in the file
+  and in the ZIP central directory. A second end record in the archive
+  comment that hides the directory leaves validation undetermined.
+- The native validator reports `XML_MALFORMED` for a misplaced or malformed
+  XML declaration and for a processing instruction whose target is `xml` in
+  any case. These checks leave `odf-tool` unchanged.
 
 ### Validation engine
 
