@@ -50,11 +50,12 @@ assets are recorded here.
   profile, takes linear time on text split by many foreign elements and
   checks the deadline while it removes them. A 19 KB package could hold it
   for 20 seconds.
-- `odfvalidator` and `odfvalidator-capi` are now at 0.5.3. The C header
+- `odfvalidator` and `odfvalidator-capi` are now at 0.5.4. The C header
   and `odfv_version()` report the same version. 0.5.0 introduced the
   arena-based validator, a larger pattern table and per-part ID checks;
   0.5.1 completes the ID checks; 0.5.2 adds the four cases above; 0.5.3
-  reads more packages, as described above.
+  reads more packages, as described above; 0.5.4 adds the stricter checks
+  below.
 - The native validator checks formula content against the W3C MathML 3
   grammar, including root formulas. Legacy x-formula parts keep their
   warning.
@@ -62,7 +63,7 @@ assets are recorded here.
   the OASIS signature schema. This checks XML structure only. The shared
   schema lock revision and its protocol digest change.
 - The native validator checks that `mimetype` comes first both in the file
-  and in the ZIP central directory. A second end record in the archive
+  and in the ZIP central directory (0.5.4). A second end record in the archive
   comment that hides the directory leaves validation undetermined.
 - The native validator reports `XML_MALFORMED` for a misplaced or malformed
   XML declaration and for a processing instruction whose target is `xml` in
